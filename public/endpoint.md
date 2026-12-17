@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 906 · 2026-12-17
+Endpoint version: 907 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -550,6 +550,32 @@ that say "God menu ▸ …" or "Tab → …" are cards in it. For filming, prefe
 card also shows its gca command); `registry` prints every registered god item with its owner.
 
 <!-- features:begin -->
+
+### ASK-T2 · Gulliver: giant people
+
+**The size ray works on walking people.** Aim it at a passer-by: they grow like anything
+else (spring, glow, neighbours shoved), keep walking their route with long slow strides, and stay spawned while
+they are giants (within 2 km). From ×1.8 (absolute) their shins are a solid capsule: cars crash into them, props get
+kicked. From ×3 every footstep is a **stomp**: a dust puff, a sub thud heard and felt within 45 × size metres
+(camera shake), people around the sole popped off their feet as ragdolls. From ×4 the sole **crushes** (a D01 crush
+under the foot: parked cars cave in, props break). People see a walking giant coming and dive out of its path
+(C08). A knocked giant becomes a giant ragdoll; a grown thing landing hard still gets the size ray's meteor impact.
+Shrink someone below ×0.05 and they pop out of existence.
+
+**You on foot** (`become foot`): the size ray's ME bigger / smaller grows the player: body, stride (feet planted),
+speed (× s^0.75), jump (× √s), step height (a giant steps onto cars and bus shelters), camera distance. Your own
+steps stomp and crush from ×3 / ×4, a giant's jump landing thuds (×6+: a small shockwave ring). Giants are not
+run over or thrown by small blasts.
+
+- `gulliver [k=8]` · the nearest person within 90 m of you grows to ×k (k < 1 shrinks)
+- `gulliver crowd [k=6] [n=5]` · the n nearest people
+- `gulliver me [k=6]` · you on foot (same as `size` ME)
+- `gulliver reset` · everything the size ray holds back to ×1 · `gulliver status` (people, giants, stomps, crushes)
+- Agent state: `gulliver` in `gca.json().features`.
+
+Filmable: `teleport city; become foot; wait 1; gulliver 10; wait 8` then orbit the giant as it strolls down the
+sidewalk with people diving away and parked cars crumpling under its shoes; then `gulliver me 8; wait 2` and walk
+the player through the traffic.
 
 ### ASK-T2 · Planes rewind whole
 
@@ -8323,12 +8349,12 @@ a director "reveal" cut and a beat of slow-mo. Below ×0.05 a thing **pops out o
   rebuilt at the new size with their wheels, so they still drive), sky-traffic planes (part colliders and mass follow,
   within 50 kg–400 t: a jumbo shrinks to a toy, a small plane grows to an airliner; a resized plane breaks into
   resized pieces), plane wreck pieces, debris and any other moving body whose visual can be found, **farm animals**
-  (a 30 m cow, up to ×24) and **people** (a walking person is knocked loose, then grows / shrinks as a ragdoll, up to
-  ×12). Static things (buildings, terrain, trees) answer with a "rooted" fizzle. City parked cars and road traffic:
+  (a 30 m cow, up to ×24) and **people** (a walking person keeps walking and grows into a striding giant, see
+  ASK-T2 · Gulliver; a flying / lying ragdoll grows / shrinks as a ragdoll, up to ×12). Static things (buildings, terrain, trees) answer with a "rooted" fizzle. City parked cars and road traffic:
   not yet (their owner's hook is pending: the ray says so).
 - Range ×0.05 … ×24 (phones ×16). Up to 24 things at a non-unit size (phones 10); the next one "bakes" the oldest
   (it keeps its size and leaves the list).
-- "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form). The chase
+- "Me": your own size, when what you are exposes a `setScale` hook (the hero: ME bigger = the Atlas form; on foot: you, see Gulliver). The chase
   camera pulls back with your size. Cars / planes: not yet (says so).
 
 Controls: PC **5** fires at the crosshair with the current mode (mouse wheel while 5 is held = mode: GROW ×2 · GROW ×4
@@ -11929,6 +11955,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v907 · 2026-12-17:** The size ray now turns walking people into striding giants (stomps, dust, crushed cars, people diving away); on foot, the ray's ME bigger makes YOU the giant. Try: become foot; gulliver 10 (or aim the size ray, 5, at a passer-by).
 
 - **v906 · 2026-12-17:** Thin Ice compiles its hut / pole shaders behind the loading bar and only scans for shores on phones (the FREEZE ❄️ button), so the first freeze no longer stutters.
 

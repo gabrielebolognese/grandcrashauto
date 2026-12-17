@@ -772,6 +772,7 @@ export class NpcSystem implements INpcSystem {
       n.app = randomAppearance(Rng.from(CONFIG.game.seed, chunk, this.spawnSeq++, 0x4e5043));
     }
     n.scale = n.app.scale;
+    n.giant = 1;
     n.active = true;
     n.gen++;
     n.x = x;
@@ -2500,7 +2501,7 @@ export class NpcSystem implements INpcSystem {
     for (const n of this.npcs) {
       if (!n.active || n.reactT >= 0) continue;
       const st = n.st;
-      if (st === S.Knocked || st === S.Settle || st === S.Evade || st === S.Lying || st === S.GetUp || st === S.Fall || st === S.Flee || st === S.Ragdoll) continue;
+      if (st === S.Knocked || st === S.Settle || st === S.Evade || st === S.Lying || st === S.GetUp || st === S.Fall || st === S.Flee || st === S.Ragdoll || n.giant >= 2.5) continue;
       const dx0 = n.x - c.x, dz0 = n.z - c.z;
       if (dx0 * dx0 + dz0 * dz0 > reach * reach) continue;
       let tHit = this.pathHit(c, n.x, n.y, n.z, margin);
@@ -2967,6 +2968,49 @@ export class NpcSystem implements INpcSystem {
     return true;
   }
 
+  // ── ASK-T2 · Gulliver (src/features/gulliver): the size ray on people ──
+  /** The person's absolute scale (look × ray), 0 = gone / not an NPC ref. */
+  personScale(ref: number): number {
+    const n = this.npcOfRef(ref);
+    return n ? n.scale : 0;
+  }
+
+  /** Re-size a person (absolute). A flying C03 body is rescaled too. Giants (≥ ×2.5 their look) stay spawned within
+   *  2 km, walk with long strides, ignore car knocks (their proxy capsule is the wall) and domino hits. */
+  setPersonScale(ref: number, s: number): boolean {
+    const n = this.npcOfRef(ref);
+    if (!n || !(s > 0)) return false;
+    n.scale = s;
+    const k = s / Math.max(0.05, n.app.scale);
+    n.giant = Math.abs(k - 1) < 0.02 ? 1 : k;
+    if (n.st === S.Ragdoll && n.ragId >= 0) this.ctx.ragdolls?.rescale?.(n.ragId, s);
+    return true;
+  }
+
+  /** Feet (upright: 1) or pelvis (down / flying: 2) of a person → out (LOCAL); 0 = gone. */
+  personFeet(ref: number, out: THREE.Vector3): number {
+    const n = this.npcOfRef(ref);
+    if (!n) return 0;
+    if (n.st === S.Ragdoll) return n.ragId >= 0 && this.ctx.ragdolls?.pelvisOf(n.ragId, out) ? 2 : 0;
+    if (n.body) {
+      out.set(n.px, n.py, n.pz);
+      return 2;
+    }
+    out.set(n.x, n.y, n.z);
+    return n.st === S.Lying || n.st === S.GetUp || n.st === S.Fall || n.st === S.Settle ? 2 : 1;
+  }
+
+  /** Facing yaw of a person (0 when gone). */
+  personYaw(ref: number): number {
+    return this.npcOfRef(ref)?.yaw ?? 0;
+  }
+
+  /** Remove a person now (the size ray's pop). */
+  personRemove(ref: number): void {
+    const n = this.npcOfRef(ref);
+    if (n) this.despawn(n);
+  }
+
   personWithin(x: number, y: number, z: number, r: number, minSpeed = 0.8): boolean {
     const r2 = r * r;
     for (const n of this.npcs) {
@@ -3229,7 +3273,7 @@ export class NpcSystem implements INpcSystem {
     let n = 0;
     const r2 = r * r;
     for (const o of this.npcs) {
-      if (!o.active || o.body || o.hitCd > 0 || o.st === S.Knocked || o.st === S.Settle || o.st === S.Ragdoll || o.st === S.Lying || o.st === S.GetUp) continue;
+      if (!o.active || o.body || o.hitCd > 0 || o.giant >= 2.5 || o.st === S.Knocked || o.st === S.Settle || o.st === S.Ragdoll || o.st === S.Lying || o.st === S.GetUp) continue;
       if ((o.x - x) ** 2 + (o.z - z) ** 2 > r2 || y < o.y - 0.3 || y > o.y + 2.2 * o.scale) continue;
       this.knock(o, vx, vy + 1.5, vz, rr(-4, 4), rr(-3, 3), rr(-4, 4), false, 'domino');
       n++;
@@ -3433,7 +3477,7 @@ export class NpcSystem implements INpcSystem {
     for (const n of this.npcs) {
       if (!n.active) continue;
       if (n.hitCd > 0) n.hitCd -= 1 / 60;
-      if (n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll || n.hitCd > 0) continue;
+      if (n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll || n.hitCd > 0 || n.giant >= 2.5) continue; // giants: their proxy capsule is a wall
       const dx = n.x - t.x, dz = n.z - t.z;
       if (dx * dx + dz * dz > reach2) continue;
       const lying = n.st === S.Lying || n.st === S.GetUp || n.st === S.Fall;
@@ -3694,7 +3738,7 @@ export class NpcSystem implements INpcSystem {
       // recycle far NPCs
       const fx = n.body ? n.px : n.x, fz = n.body ? n.pz : n.z;
       const d2 = (fx - this.focus.x) ** 2 + (fz - this.focus.z) ** 2;
-      if (d2 > despR2 && n.st !== S.Knocked) {
+      if (d2 > despR2 && n.st !== S.Knocked && !(n.giant !== 1 && d2 < 4e6)) {
         if (n.vis && n.fade > 0.5) n.fadeTo = 0;
         else this.despawn(n);
       }
@@ -3705,7 +3749,7 @@ export class NpcSystem implements INpcSystem {
       let excess = Math.min(3, regular - desired);
       for (let pass = 0; pass < 2 && excess > 0; pass++) {
         for (const n of this.npcs) {
-          if (!n.active || excess <= 0 || n.st === S.Knocked || n.st === S.Ragdoll || n.fadeTo === 0 || n.act === ACT.Crowd || n.act === ACT.Hold || n.act === ACT.Gather) continue;
+          if (!n.active || excess <= 0 || n.st === S.Knocked || n.st === S.Ragdoll || n.fadeTo === 0 || n.act === ACT.Crowd || n.act === ACT.Hold || n.act === ACT.Gather || n.giant !== 1) continue;
           if (pass === 0 && n.vis) continue;
           if (pass === 1 && n.dist < 50) continue;
           if (pass === 0) this.despawn(n);
@@ -3914,6 +3958,7 @@ export class NpcSystem implements INpcSystem {
 
   /** Steer toward (tx,tz) at `speed`, with separation and avoidance. */
   private steer(n: Npc, tx: number, tz: number, speed: number, dt: number, arrive = 0): number {
+    if (n.giant !== 1) speed *= Math.pow(n.giant, 0.6); // Gulliver: longer strides, slower cadence (locomotion keeps the feet planted)
     let dx = tx - n.x, dz = tz - n.z;
     const d = len2(dx, dz);
     if (d > 1e-4) {
@@ -4650,7 +4695,8 @@ export class NpcSystem implements INpcSystem {
     const shadowD = C.shadowDist;
     for (let k = 0; k < nv; k++) {
       const n = this.npcs[this.visIdx[k]];
-      const lod = n.dist < lod0D && this.lods[0].count < maxLod0 ? 0 : n.dist < lod1D ? 1 : 2;
+      const ld = n.giant > 1 ? n.dist / n.giant : n.dist; // Gulliver: a giant keeps its detail far away
+      const lod = ld < lod0D && this.lods[0].count < maxLod0 ? 0 : ld < lod1D ? 1 : 2;
       this.writeInstance(n, this.lods[lod]);
       if (n.dist < shadowD && nb < this.poolSize) this.writeBlob(n, blobArr, nb++);
     }

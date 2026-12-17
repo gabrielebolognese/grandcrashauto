@@ -1137,6 +1137,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     hold; resumeFromCut / the post-slam ramp respect the hush. Exodus holds from runLastStand until eta 0 (+20 frames)
     / lastStandUntil / clear / reset. Command `music hold on|off`, state `music.hush`.
 
+- **ASK-T2 Gulliver: the size ray on people** (2026-12-17). `src/features/gulliver/` (feature 'gulliver', preVehicle,
+  `ctx.features.gulliver`): registers god-size scalable 'walkers' (T2's own 'people' in god-size builtins = other C03 ragdolls via ragdolls.rescale; our pick only takes walking NPCs or ones we already hold). People have no bodies, so T2's registry got an
+  optional `pick(o, d, maxDist)` (T8 hook in `Size.aim()`: asked before sky planes / the Rapier hit; `capture()` now
+  refuses 'npc' tags only when no owner matched) → `npcs.personRay` → a PROXY kinematic capsule per person (tag 'npc'
+  flesh, groups PROP: ghost (filter 0) until abs scale ≥ `solidAt` 1.8 and upright → solid vs everything but WORLD;
+  follows feet + 0.875 s upright / pelvis down; GC 4 s after back at its first scale). NpcSystem API: `personScale /
+  setPersonScale / personFeet / personYaw / personRemove` (+ `Npc.giant` = ray multiplier: ≥ 2.5 skips car contact,
+  ragdollHit dominoes and C08 threat reactions; ≠ 1: no recycling < 2 km / no density drop, steer speed × giant^0.6,
+  LOD by dist / giant). Bare C03 bodies: `ragdolls.rescale` (fails when frozen → the ray drops it).
+  Stomps (abs s ≥ 3 NPC giants, `walker.sizeScale` ≥ 3 for you): stride 0.72 s → dust, `StompSound` (sub thump +
+  crunch, d/343 delay, 6/s bucket), shake (walker.shake on foot else cameraRig.blastShake), `ragdollHit` around the
+  sole, ≥ 4: D01 'crush' (dmgK·s², pushK·s²). Giant walkers = C08 threats (`npcs.addThreat`, speed reported ≥ 6 m/s).
+  Walker `setScale(s)` / `sizeScale` / `giantLanded` (world modes only; cabin ×1): avatar matrix × s, speed × s^0.75,
+  clip rate / s (feet planted), jump × √s, knee ray 0.5 s, step-up 0.6 s, camera × s, near × clamp(s, .25, 4),
+  ragdoll launch at its scale, giants ≥ 2.5 land on their feet (any landing > 4 m/s → stomp), no run-over, small
+  blasts ignored. footPlayable (T1) marked hook: `setScale` → walker. Command `gulliver`, state, Codex.
+  Follow-ups: no proxy for giant-YOU (the aim ray / roof ray would hit it: needs an exclude); C01 CharacterPool actors
+  and static crowd members are not pickable (personRay covers NPCs + C03 only); far giants still LOD to boxes at
+  lod1/2 × giant.
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),

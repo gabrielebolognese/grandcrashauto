@@ -47,6 +47,7 @@ const _q2 = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _m2 = new THREE.Matrix4();
 const _s = new THREE.Vector3();
+const _sc = new THREE.Vector3();
 const _hp = { x: 0, y: 0, z: 0 };
 const _hr = { x: 0, y: 0, z: 0, w: 1 };
 /** C03: what can run the player over (cars, trucks, planes, flying props). */
@@ -148,6 +149,11 @@ declare module '../game/contracts' {
     readonly canDoorJump?: boolean;
     doorJump?(force?: boolean): boolean;
     shake?(k: number, t: number): void;
+    /** ASK-T2 · Gulliver: your size on foot (the size ray's ME). */
+    readonly sizeScale?: number;
+    setScale?(s: number): void;
+    /** Gulliver: the last giant landing speed not yet consumed (the stomp feature zeroes it). */
+    giantLanded?: number;
   }
 }
 
@@ -545,6 +551,22 @@ export class Walker implements IWalker {
     this.hand?.punch(k);
     this.strikeT = 0.3;
     this.avatar?.play(k > 1.2 ? 'hook' : 'jabR', 0.05, 1.25, true);
+  }
+
+  // ── ASK-T2 · Gulliver: the size ray's ME on foot (world modes; the cabin stays ×1) ──
+  private sz = 1;
+  /** Gulliver: the last giant landing speed (m/s) not yet consumed by the stomp feature (0 = none). */
+  giantLanded = 0;
+  /** Your size on foot (1 = normal). */
+  get sizeScale(): number {
+    return this.sz;
+  }
+
+  /** Grow / shrink the player on foot: body, stride, jump, step height, camera (src/features/gulliver stomps). */
+  setScale(s: number): void {
+    if (!(s > 0)) return;
+    this.sz = Math.max(0.05, Math.min(64, s));
+    if (this.ragId >= 0) this.ctx.ragdolls?.rescale?.(this.ragId, (this.avatar?.appearance?.scale ?? 1) * this.sz);
   }
 
   /** H06: camera shake (k 0..1.2 for t s). */
@@ -1305,30 +1327,31 @@ export class Walker implements IWalker {
       }
       // T7 hook (X03): a heavy gun firing on foot (the minigun) slows the walker (ctx.weapons.moveK, 1 = none)
       const gunK = this.ctx.weapons?.moveK ?? 1;
-      const speed = (inp.run ? W.run : W.walk) * W.outsideMul * (this.inWater ? 0.5 : 1) * gunK;
+      const sz = this.sz;
+      const speed = (inp.run ? W.run : W.walk) * W.outsideMul * (this.inWater ? 0.5 : 1) * gunK * Math.pow(sz, 0.75);
       if (this.landStage === 0) {
-        wv.x = approach(wv.x, mx * speed, W.accel * dt);
-        wv.z = approach(wv.z, mz * speed, W.accel * dt);
+        wv.x = approach(wv.x, mx * speed, W.accel * Math.max(1, Math.sqrt(sz)) * dt);
+        wv.z = approach(wv.z, mz * speed, W.accel * Math.max(1, Math.sqrt(sz)) * dt);
       }
       // buildings / props in the way (knee-high ray)
       const hs = len2(wv.x, wv.z);
       if (hs > 0.05) {
-        const o = _v.set(wp.x, wp.y + 0.5, wp.z);
+        const o = _v.set(wp.x, wp.y + 0.5 * sz, wp.z);
         const d = _v2.set(wv.x / hs, 0, wv.z / hs);
-        const hit = this.ctx.physics.raycast(o, d, hs * dt + R + 0.05);
+        const hit = this.ctx.physics.raycast(o, d, hs * dt + R * sz + 0.05);
         if (hit) {
           wv.x = 0;
           wv.z = 0;
         }
       }
       // C07: stand on roofs / props / parked cars (rooftop landings, walking a roof); falling off one = a base jump
-      const roof = this.roofBetween(wp.x, wp.z, wp.y + 0.6, wp.y - 1.2);
+      const roof = this.roofBetween(wp.x, wp.z, wp.y + 0.6 * sz, wp.y - 1.2 * Math.max(1, sz));
       if (roof > gy) {
         gy = roof;
         this.inWater = false;
       }
       const airborne = wp.y > gy + 0.02 || wv.y > 0;
-      if (airborne && wv.y < -6 && wp.y - gy > 12 && this.landStage === 0 && this.fallHook) {
+      if (airborne && wv.y < -6 && wp.y - gy > 12 * Math.max(1, sz) && this.landStage === 0 && this.fallHook) {
         this.mode = 'fall';
         this.fallTop = wp.y;
         this.fallHook.started?.('world');
@@ -1339,11 +1362,11 @@ export class Walker implements IWalker {
       if (airborne) wv.y -= gWalk(this.ctx, wp) * dt;
       else {
         wv.y = 0;
-        if (inp.jump && !this.jumpHeld && this.landStage === 0 && !this.inWater) wv.y = W.jump;
+        if (inp.jump && !this.jumpHeld && this.landStage === 0 && !this.inWater) wv.y = W.jump * Math.sqrt(sz);
       }
       wp.addScaledVector(wv, dt);
       if (wp.y < gy) {
-        if (wv.y < -W.hardLanding) this.land(gy);
+        if (wv.y < -(sz >= 2.5 ? 4 : W.hardLanding)) this.land(gy); // Gulliver: a giant's every landing thuds
         wp.y = gy;
         if (wv.y < 0) wv.y = 0;
       }
@@ -1383,6 +1406,7 @@ export class Walker implements IWalker {
     const ref = { id: -1 };
     const id = rd.launch({
       look: a.appearance,
+      scale: (a.appearance.scale ?? 1) * this.sz,
       from: { matrix: _m, clip: a.clipId ?? 0, t: a.clipTime ?? 0 },
       velocity: { x: vx, y: vy, z: vz },
       spin: { x: (Math.random() - 0.5) * 6, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 6 },
@@ -1429,7 +1453,7 @@ export class Walker implements IWalker {
     }
     this.landStage = 3;
     this.landT = 0;
-    this.ragShift = (r.front ? -0.3 : 0.42) * (this.avatar?.appearance?.scale ?? 1);
+    this.ragShift = (r.front ? -0.3 : 0.42) * (this.avatar?.appearance?.scale ?? 1) * this.sz;
     this.avatar?.play(r.front ? 'getUpFront' : 'getUpBack', 0, 1, true);
   }
 
@@ -1460,7 +1484,7 @@ export class Walker implements IWalker {
 
   /** Run over: anything fast (car, truck, plane, flying prop) overlapping the body → ragdoll with its velocity. */
   private checkHits(): void {
-    if (this.ragId >= 0 || !this.ctx.ragdolls || this.landStage > 0) return;
+    if (this.ragId >= 0 || !this.ctx.ragdolls || this.landStage > 0 || this.sz >= 2.5 || this.sz < 0.6) return; // giants: cars hit the shin capsule; tiny: under everything
     this.ragBall ??= new RAPIER.Ball(0.5);
     _hp.x = this.wp.x;
     _hp.y = this.wp.y + 0.9;
@@ -1484,6 +1508,7 @@ export class Walker implements IWalker {
     const dx = this.wp.x - pos.x, dy = this.wp.y + 0.9 - pos.y, dz = this.wp.z - pos.z;
     const d = len3(dx, dy, dz);
     if (d < 1.5 || d > radius * 1.1) return;
+    if (this.sz >= 2.5 && radius < 5 * this.sz) return; // Gulliver: small blasts don't move a giant
     const f = Math.pow(Math.max(0, 1 - d / (radius * 1.1)), 0.7);
     const sp = blastSpeed(radius) * f + 3;
     this.toRagdoll(this.wv.x + (dx / d) * sp, this.wv.y + Math.max(0, dy / d) * sp + sp * 0.5, this.wv.z + (dz / d) * sp, 'blast');
@@ -1505,6 +1530,13 @@ export class Walker implements IWalker {
     this.wp.y = gy;
     this.mode = 'ground';
     // C03: a landing above 25 m/s is a ragdoll slam (bounce, crumple, get up)
+    if (this.sz >= 2.5) {
+      // Gulliver: a giant lands on its feet and keeps striding (src/features/gulliver hears the thud: `giantLanded`)
+      this.wv.y = 0;
+      this.landStage = 0;
+      this.giantLanded = impact;
+      return;
+    }
     if (!this.inWater && impact > 25 && this.toRagdoll(this.wv.x, this.wv.y, this.wv.z, 'fall')) {
       ctx.fx.dust(this.wp, Math.min(3, 0.8 + impact / 20), 0xcbb89a);
       this.shakeT = 0.6;
@@ -1550,6 +1582,9 @@ export class Walker implements IWalker {
       vz = this.wv.z;
     }
     const sp = len2(vx, vz);
+    // Gulliver: strides ∝ size (feet planted), thresholds on the scaled gait
+    const szA = this.mode === 'cabin' ? 1 : this.sz;
+    const szG = Math.pow(szA, 0.75);
     // C02 cape: hangs still standing, streams behind from a run on (√ curve: 6 m/s ≈ 0.55), falling = full
     a.setCape?.(Math.min(1, Math.sqrt((this.mode === 'fall' ? Math.max(sp, 20) : len3(vx, this.mode === 'cabin' ? 0 : this.wv.y, vz)) / 20)));
     // C07: the skydive feature poses the falling body (box position, dive, wingsuit, under the canopy)
@@ -1569,8 +1604,8 @@ export class Walker implements IWalker {
       /* sequence clips set in updateWorld */
     } else if (this.mode === 'ground' && !this.onGround && this.wv.y < -4) {
       a.play('tumble', 0.2);
-    } else if (sp > 2.4) a.play('run', 0.2, (0.66 * sp) / 2.7);
-    else if (sp > 0.15) a.play('walk', 0.2, (this.inWater ? 0.7 : 1) * Math.max(0.5, sp / 1.36));
+    } else if (sp > 2.4 * szG) a.play('run', 0.2, (0.66 * sp) / (2.7 * szA));
+    else if (sp > 0.15 * szG) a.play('walk', 0.2, (this.inWater ? 0.7 : 1) * Math.max(0.5, sp / (1.36 * szA)));
     else a.play('idle', 0.3);
     if (sp > 0.3 && this.seat < 0 && this.landStage === 0) this.bodyYaw = dampAngle(this.bodyYaw, Math.atan2(vx, vz), 10, dt);
     _m.makeRotationY(this.bodyYaw);
@@ -1582,6 +1617,7 @@ export class Walker implements IWalker {
         a.setMatrix(_m2);
       }
     } else {
+      if (this.sz !== 1) _m.scale(_sc.set(this.sz, this.sz, this.sz));
       _m.setPosition(this.wp);
       a.setMatrix(_m);
     }
@@ -1645,18 +1681,18 @@ export class Walker implements IWalker {
       if (rag) {
         // C03: ragdolled: a wider third-person view around the tumbling pelvis
         const tgt = _v3.copy(this.focusV).setY(this.focusV.y + 0.35);
-        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * 1.45);
-        eye.y += 1.1;
+        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * 1.45 * this.sz);
+        eye.y += 1.1 * this.sz;
         const gy = this.surfaceAt(eye.x, eye.z) + 0.5;
         if (eye.y < gy) eye.y = gy;
       } else if (this.firstPerson) {
-        const ey = lying ? 0.35 : this.mode === 'fall' ? 0.9 : this.inWater ? 1.4 : W.eye;
+        const ey = (lying ? 0.35 : this.mode === 'fall' ? 0.9 : this.inWater ? 1.4 : W.eye) * this.sz;
         eye.copy(this.wp).setY(this.wp.y + ey).addScaledVector(dir, 0.1);
         this.applyBob(eye);
       } else {
-        const tgt = _v3.copy(this.wp).setY(this.wp.y + 1.2);
-        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld);
-        eye.y += 0.5;
+        const tgt = _v3.copy(this.wp).setY(this.wp.y + 1.2 * this.sz);
+        eye.copy(tgt).addScaledVector(dir, -W.tpDistWorld * this.sz);
+        eye.y += 0.5 * this.sz;
         const gy = this.surfaceAt(eye.x, eye.z) + (this.inWater ? 1.6 : 0.4);
         if (eye.y < gy) eye.y = gy;
       }
@@ -1673,9 +1709,10 @@ export class Walker implements IWalker {
       if (this.shakeT <= 0) this.shakeK = 0;
     }
     const fov = hookFov > 0 ? hookFov : this.firstPerson && this.ragId < 0 ? W.fovFP : W.fovTP;
-    if (Math.abs(cam.fov - fov) > 0.01 || Math.abs(cam.near - 0.05) > 1e-4) {
+    const near = this.mode === 'cabin' ? 0.05 : 0.05 * Math.min(4, Math.max(0.25, this.sz)); // Gulliver
+    if (Math.abs(cam.fov - fov) > 0.01 || Math.abs(cam.near - near) > 1e-4) {
       cam.fov = fov;
-      cam.near = 0.05;
+      cam.near = near;
       cam.updateProjectionMatrix();
     }
     cam.updateMatrixWorld();

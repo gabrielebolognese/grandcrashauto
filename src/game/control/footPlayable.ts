@@ -111,5 +111,7 @@ export function footPlayable(ctx: GameContext): Playable {
       return true;
     },
   };
+  // T8 hook (ASK-T2 Gulliver): the size ray's ME on foot grows / shrinks the walker (god-size reads control.active.setScale)
+  Object.assign(self, { setScale: (s: number) => walker.setScale?.(s) });
   return self;
 }

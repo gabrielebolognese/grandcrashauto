@@ -35,6 +35,8 @@ export class Npc {
   gen = 0;
   app!: Appearance;
   scale = 1;
+  /** ASK-T2 (Gulliver): the size ray's multiplier on top of the look's own scale (1 = untouched). */
+  giant = 1;
   // canonical transform (origin on the ground between the feet)
   x = 0;
   y = 0;

@@ -515,6 +515,20 @@ export class SizeSystem implements FeatureSystem, SizeApi {
     }
     const toi = hit ? hit.toi : range;
     pk.point.copy(_o).addScaledVector(_d, toi);
+    // T8 hook (ASK-T2 Gulliver): walking people → giant walkers (their owner's proxy body), asked first
+    for (const sd of scalables()) {
+      if (!sd.pick) continue;
+      try {
+        const r = sd.pick(_o, _d, Math.min(toi, 300), ctx);
+        if (r) {
+          pk.body = r.body;
+          pk.point.copy(r.point);
+          return pk;
+        }
+      } catch {
+        /* an owner's pick failed: next */
+      }
+    }
     // animals and people in front of whatever the ray met (they are not Rapier bodies)
     if (this.freePick(_o, _d, Math.min(toi, 300), pk)) return pk;
     // sky planes in the cone
@@ -663,7 +677,6 @@ export class SizeSystem implements FeatureSystem, SizeApi {
   private capture(body: RAPIER_T.RigidBody, collider: number): Entry | string {
     const ctx = this.ctx;
     const tag = collider !== -1 ? ctx.physics.tagOf(collider) : null;
-    if (tag?.kind === 'npc') return 'error: people need their owner\'s size hook (coming)';
     let def: ScalableDef | null = null;
     let h: unknown = null;
     for (const d of scalables()) {
@@ -678,6 +691,7 @@ export class SizeSystem implements FeatureSystem, SizeApi {
         /* an owner's matcher failed: next */
       }
     }
+    if (!def && tag?.kind === 'npc') return 'error: people need their owner\'s size hook (coming)'; // T8 hook (ASK-T2): owners first
     const gen = GenericShape.capture(body);
     let obj: THREE.Object3D | null = null;
     let sky: SkyPlane | null = null;

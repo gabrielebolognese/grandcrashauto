@@ -40,6 +40,9 @@ export interface ScalableDef<H = unknown> {
   anchored?: boolean;
   /** The owner rebuilds bodies (slower collider cadence: SZ.rebuildHzOwner). */
   heavy?: boolean;
+  /** T8 (ASK-T2): body-less things (people): the crosshair ray (LOCAL origin, unit dir) meets one before `maxDist`?
+   *  Return a body standing for it (the owner's proxy; `match` must accept it) + the hit point, else null. */
+  pick?(o: THREE.Vector3, d: THREE.Vector3, maxDist: number, ctx: GameContext): { body: RAPIER.RigidBody; point: THREE.Vector3 } | null;
 }
 
 const defs: ScalableDef[] = [];
