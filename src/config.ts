@@ -2498,6 +2498,9 @@ export const CONFIG = {
     // the nearest missing 4 km cover tile is built on the main thread (60–200 ms behind the warp), up to n per arrival
     emergencyCoverMs: 600,
     emergencyCover: 9,
+    // Z09-m: the uncarved coarse tiles (cover / fast lane) skip the W05 landmark pads: a cold 4 km tile computes the
+    // landmark lattice of its whole area with them (1.2–1.9 s instead of 20–70 ms); pads are < one 32–128 m cell there
+    coverPads: false,
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles

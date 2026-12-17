@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1010 · 2026-12-17
+Endpoint version: 1011 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13172,6 +13172,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1011 · 2026-12-17:** Long teleports (Tab → Teleport, or 'teleport ring.4') now cover the whole view with terrain the moment you get control: the coarse distant terrain no longer waits on landmark placement (a cold tile went from ~1.9 s to ~60 ms).
 
 - **v1010 · 2026-12-17:** New playable Gyre AC-9 gunship (Become ▸ Planes ▸ Gyre gunship, map ▸ Gunship orbit here, or 'gyre downtown 2500'): it circles 2.5 km up while you aim a stabilised sensor camera, with 25/40/105 mm guns that lead automatically, brass rain, T = thermal white/black-hot, G = pylon lock on moving things, SAMs + H flares and a slow-mo long fall (X).
 

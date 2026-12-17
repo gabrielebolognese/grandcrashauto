@@ -24,6 +24,8 @@ const cold = process.argv.includes('--cold');
 // Z09-k: --far = the horizon ring (HorizonRing: 192 × 19 samples out to the horizon) and the giants job (horizon + 2 km)
 // per spot, ground (60 km, quality high) and air (500 m: 70 km); the in-flight job that held a worker 10–80 s
 const far = process.argv.includes('--far');
+// Z09-m: the terrain worker imports sites/lattice (W05 landmark pads blended into every height sample); --no-lattice = without
+const noLattice = process.argv.includes('--no-lattice');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -36,6 +38,7 @@ import { corridorsInRect } from '${root}/src/highway/net/corridors';
 import { buildRing } from '${root}/src/terrain/gen/ring';
 import { giantsAround } from '${root}/src/terrain/giants/gen';
 import { CONFIG } from '${root}/src/config';
+${noLattice ? '' : `import '${root}/src/terrain/sites/lattice'; // Z09-m: the worker imports it (landmark pads in every height sample)`}
 const seed = CONFIG.game.seed;
 const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
 buildTile(6, 0, 0, seed); buildChunk(0, 0, seed); buildTile(3, 0, 0, seed); // JIT + home region

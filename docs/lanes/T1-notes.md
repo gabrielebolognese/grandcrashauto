@@ -645,6 +645,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deadline). Script prints `fast N` (fast lane job ms) and `here N` (emergency tiles this hop). NOT measured (budget
   spent). Next (Z09-m): re-run; expect holes@ctl 0; if `here` is high every hop, find what pins the tile workers
   (first-touch corridors in chunk jobs: split corridor routing, T5 corridorsInRect) and what pins the fast lane.
+- **Z09-m GPU timing re-run** (2026-12-17, with Z09-l): FAIL, much better on voids. 20 hops, no hang, 264 s.
+  **holes@ctl 0 in 19 of 20** (Z09-l: 9 holed; the one left = hop 5, air r4, 3 holes). Ground control median cold
+  3.69 s / prefetch 4.11 (gain −11 %), air 1.83 / 2.06, complete 7.98, ~7 fps median (machine loaded: frame counts
+  22–40). `here` 4–8 on EVERY r2–r4 ground hop, 0 on r0/r1; `fast` 1–3.6 s on those hops (= `oldest` in 5 of them):
+  the fast lane itself was pinned. Cause (genbench): the worker imports `terrain/sites/lattice` (W05 landmark pads
+  in every height sample: LM_PAD.fn) and genbench did NOT → a cold L6 cover tile = **1.2–1.9 s with the lattice,
+  20–70 ms without** (the pads compute every 3 km lattice cell of each 1 km bucket the 4 km tile touches, with
+  natural-terrain placement + corridor clearance). Fixed (T1 hook, src/terrain/gen/tile.ts `buildTile` wrapper):
+  uncarved coarse tiles (level > carveMaxLevel) build with LM_PAD.off++ (pads < one 32–128 m cell there; heights
+  aren't cached per point, so carved tiles + collider chunks keep the pads); `CONFIG.streaming.coverPads` = true
+  restores. genbench now imports the lattice (`--no-lattice` = without): cold L6 back to 25–86 ms.
+  Main-thread hitch owners: span:other 32.7 s, **wondersUi 12.7 s = its provider sweep calling biome-mushrooms'
+  place provider (6.3 s in one call: anchor moves on every teleport → giants.ensureAround + landmarkAtCell ×81 cells
+  × 3 types on the main thread)** → asked T3 (lazy provider), capvillage 462 ms too. teleport 9.7 s, terrain 3.8.
+  NOT measured after the fix (one smoke run spent). Next (Z09-n): re-run; expect `fast` < 0.2 s and `here` ~0;
+  if ground control is still > 2 s with holes 0, the wall is the collider chunks' cold lattice + corridors on the
+  tile workers (chunk 476 ms cold with the lattice) and the main-thread providers (T3 ask).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
@@ -893,3 +910,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - From HEALTH-962 (v977): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 78–86 % CPU).
   Calls 143 / 138, tris 660k / 552k (flat vs v957). Fixed 1 undocumented alias (E07 `lavaflow`). Open WARN:
   capvillage D01 restore listener ignores `e.near` (harmless full rebuild, T4's).
+
+- From HEALTH-982 (v997): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 88–93 % CPU).
+  Calls 138 / 133, tris 639k / 548k (flat vs v977). 744 command names / aliases all documented. Nothing to fix.

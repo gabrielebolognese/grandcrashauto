@@ -4,6 +4,7 @@ import { CorridorSet } from './carve';
 import { beginGenRect, endGenRect, genRectBiome, InfoGrid, lakesInRect, newInfo, sampleTerrain, type Lake } from './height';
 import { buildVoxelTile, voxelBiomeIndex } from './voxelTile'; // T4 hook (B22)
 import { hash2 } from './noise';
+import { LM_PAD } from '../sites/padHook'; // T1 hook (Z09-m)
 
 /**
  * Render-tile mesh builder (runs in a worker). A level-L tile is a (N+1)² INDEXED grid of (2·2^L) m cells with skirts.
@@ -38,7 +39,25 @@ export const tileSize = (level: number, cells = CONFIG.terrain.tileCells) => cel
 
 const INFO = newInfo();
 
+/**
+ * T1 hook (Z09-m): the uncarved coarse tiles (level > carveMaxLevel: the teleport cover / fast lane, ≥ 32 m cells,
+ * ≥ ~1 km away) skip the W05 landmark pads. In a worker the pads compute the landmark lattice cells of every 1 km
+ * bucket the tile touches (3 km cells, natural-terrain placement + corridor clearance): a cold 4 km L6 cover tile cost
+ * 1.2–1.9 s with them, 20–70 ms without (genbench --cold), and the Z09-l GPU run's fast lane sat 1–3.6 s on one.
+ * Deterministic (every worker skips them the same way); heights aren't cached per point, so the carved tiles and the
+ * collider chunks still get the pads. `CONFIG.streaming.coverPads` = true puts them back.
+ */
 export function buildTile(level: number, tx: number, tz: number, seed: number): TileMesh {
+  if (level <= CONFIG.terrain.carveMaxLevel || CONFIG.streaming.coverPads) return buildTileInner(level, tx, tz, seed);
+  LM_PAD.off++;
+  try {
+    return buildTileInner(level, tx, tz, seed);
+  } finally {
+    LM_PAD.off--;
+  }
+}
+
+function buildTileInner(level: number, tx: number, tz: number, seed: number): TileMesh {
   const N = CONFIG.terrain.tileCells;
   const cell = tileCellSize(level);
   const size = N * cell;
