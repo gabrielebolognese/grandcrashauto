@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1023 · 2026-12-17
+Endpoint version: 1024 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13314,6 +13314,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1024 · 2026-12-17:** Planned: a city-sized supercell that hunts you with ice boulders, downbursts and tornadoes (ride the updraft and fall back as a hailstone), a drivable whirlpool that swallows ships, drains lakes and spits them out of a blowhole, and a crystal eruption that spears the city until you honk it into a shard storm.
 
 - **v1023 · 2026-12-17:** Docs only: the coming volcanic lands (B09) will take over contact for E07 lava flows. Nothing changes in game yet.
 
