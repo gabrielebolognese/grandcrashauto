@@ -25,4 +25,40 @@ export const CFG = defineFeatureConfig('swamp', {
     sprayEvery: 0.09,
     color: 0x4a3c2a,
   },
+  gas: {
+    /** an explosion ignites the nearest pocket within its radius + this (m), if it is ≤ 25 m (or 1.6 r) over the water */
+    reach: 45,
+    /** the same spot can't flash again for `cool` s within `coolRadius` m */
+    cool: 20,
+    coolRadius: 120,
+    /** the sheet's reach (m, hashed per ignition) and its timing (s): spread, burn on, fade */
+    minRadius: 150,
+    maxRadius: 250,
+    spreadS: 3,
+    burnS: 4,
+    fadeS: 2.5,
+    /** flame curtain height (m) */
+    height: 6,
+    /** pockets bubble within this radius of the camera (m), one bubble burst every N s (round-robin) */
+    bubbleRadius: 220,
+    bubbleEvery: 0.12,
+  },
+  wisps: {
+    enabled: true,
+    /** they come out when env.nightFactor is above this */
+    night: 0.55,
+    /** spawn distance ahead (m), lead distance (you within it → they drift on), lose distance (→ respawn ahead) */
+    ahead: 70,
+    lead: 55,
+    lose: 420,
+    /** drift speed (m/s; faster when you drive faster) */
+    speed: 7,
+    /** riverboat search radius (m) */
+    boatReach: 9000,
+    /** swirl at the wreck (s), then they're out for `cool` s */
+    swirlS: 5,
+    cool: 45,
+    /** point size scale */
+    size: 1,
+  },
 });

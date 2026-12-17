@@ -1,0 +1,198 @@
+import { CONFIG } from '../../config';
+import { hash2, mix, noiseFor } from '../../terrain/gen/noise';
+import { SWAMP, swampLand } from '../../terrain/gen/swamp';
+import { wetlandAt } from '../../terrain/gen/wetland';
+
+/**
+ * B10 · Swamp sites (main thread, ABSOLUTE, deterministic from the seed): methane pockets under the water, the sunken
+ * riverboat's lagoon, the bayou village's hummock. Everything is hash + the swamp's land function (gen/swamp.ts), so
+ * no terrain sampling: cheap and identical in every session.
+ */
+
+// ─────────────────────────────── gas pockets ───────────────────────────────
+
+export interface GasPocket {
+  /** ABSOLUTE position (y = the water level). */
+  ax: number;
+  az: number;
+  /** Water depth over it (m). */
+  depth: number;
+  /** 0.6..1.4 bubbling strength. */
+  size: number;
+  key: number;
+}
+
+/** Pocket lattice (m) and the share of cells with a pocket. */
+export const GAS_CELL = 60;
+const GAS_CHANCE = 0.34;
+
+/** Pockets in an ABSOLUTE rect (60 m lattice, under ≥ 0.15 m of swamp water), appended to `out` (cleared first). */
+export function gasPocketsInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: GasPocket[], max = 96, seed = CONFIG.game.seed): GasPocket[] {
+  out.length = 0;
+  const n = noiseFor(seed);
+  const i0 = Math.floor(minX / GAS_CELL);
+  const i1 = Math.floor(maxX / GAS_CELL);
+  const j0 = Math.floor(minZ / GAS_CELL);
+  const j1 = Math.floor(maxZ / GAS_CELL);
+  for (let i = i0; i <= i1; i++) {
+    for (let j = j0; j <= j1; j++) {
+      if (hash2(seed, i, j, 5201) > GAS_CHANCE) continue;
+      const ax = (i + 0.15 + 0.7 * hash2(seed, i, j, 5202)) * GAS_CELL;
+      const az = (j + 0.15 + 0.7 * hash2(seed, i, j, 5203)) * GAS_CELL;
+      if (ax < minX || ax > maxX || az < minZ || az > maxZ) continue;
+      const h = swampLand(n, ax, az, seed);
+      if (h > -0.15) continue;
+      if (!wetlandAt(ax, az, seed)) continue;
+      out.push({ ax, az, depth: -h, size: 0.6 + 0.8 * hash2(seed, i, j, 5204), key: i * 73856093 + j * 19349663 });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+
+/** Is an ABSOLUTE point swamp water (depth m > 0) by the swamp's land function? Returns the depth (≤ 0 = dry). */
+export function swampDepth(ax: number, az: number, seed = CONFIG.game.seed): number {
+  return CONFIG.world.waterLevel - swampLand(noiseFor(seed), ax, az, seed);
+}
+
+// ─────────────────────────────── the sunken riverboat ───────────────────────────────
+
+export interface RiverboatSite {
+  key: string;
+  /** ABSOLUTE centre (the lagoon's), heading of the bow (rad, yaw convention: forward = (sin, cos)). */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Lagoon radius (m). */
+  R: number;
+  name: string;
+}
+
+/** One riverboat per 6 km cell (80 %): the biggest, deepest lagoon among 14 hashed pond cells of the cell. */
+export const BOAT_CELL = 6000;
+const boatMemo = new Map<string, RiverboatSite | null>();
+const BOAT_NAMES = ['Delta Belle', 'Magnolia Queen', 'Cypress Star', 'Bayou Lady', 'Evangeline', 'Pearl of the Marsh', 'Southern Mist', 'Heron Queen'];
+
+export function boatCached(i: number, j: number): boolean {
+  return boatMemo.has(`${i},${j}`);
+}
+
+export function riverboatInCell(i: number, j: number, seed = CONFIG.game.seed): RiverboatSite | null {
+  const k = `${i},${j}`;
+  if (boatMemo.has(k)) return boatMemo.get(k) ?? null;
+  let site: RiverboatSite | null = null;
+  if (hash2(seed, i, j, 5301) < 0.8) {
+    const n = noiseFor(seed);
+    const P = SWAMP.pond;
+    const C = P.cell;
+    let best = -1;
+    for (let t = 0; t < 14; t++) {
+      const pi = Math.floor((i * BOAT_CELL + hash2(seed, i * 31 + t, j, 5302) * BOAT_CELL) / C);
+      const pj = Math.floor((j * BOAT_CELL + hash2(seed, i, j * 31 + t, 5303) * BOAT_CELL) / C);
+      if (hash2(seed, pi, pj, 5101) > P.chance) continue;
+      const R = mix(P.rMin, P.rMax, hash2(seed, pi, pj, 5104));
+      if (R < 70) continue;
+      const px = (pi + 0.2 + 0.6 * hash2(seed, pi, pj, 5102)) * C;
+      const pz = (pj + 0.2 + 0.6 * hash2(seed, pi, pj, 5103)) * C;
+      if (swampLand(n, px, pz, seed) > -1.0) continue;
+      if (!wetlandAt(px, pz, seed)) continue;
+      if (R > best) {
+        best = R;
+        site = { key: `boat.${i}.${j}`, x: px, z: pz, yaw: hash2(seed, pi, pj, 5304) * Math.PI * 2, R, name: `the ${BOAT_NAMES[Math.floor(hash2(seed, i, j, 5305) * BOAT_NAMES.length)]}` };
+      }
+    }
+  }
+  if (boatMemo.size > 512) boatMemo.clear();
+  boatMemo.set(k, site);
+  return site;
+}
+
+/** The nearest riverboat to an ABSOLUTE point within `radius` (rings of cells; memoized). */
+export function nearestRiverboat(ax: number, az: number, radius = 9000, seed = CONFIG.game.seed): RiverboatSite | null {
+  const ci = Math.floor(ax / BOAT_CELL);
+  const cj = Math.floor(az / BOAT_CELL);
+  const rings = Math.ceil(radius / BOAT_CELL) + 1;
+  let best: RiverboatSite | null = null;
+  let bd = radius * radius;
+  for (let ring = 0; ring <= rings; ring++) {
+    for (let i = ci - ring; i <= ci + ring; i++) {
+      for (let j = cj - ring; j <= cj + ring; j++) {
+        if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
+        const s = riverboatInCell(i, j, seed);
+        if (!s) continue;
+        const d = (s.x - ax) ** 2 + (s.z - az) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = s;
+        }
+      }
+    }
+    if (best && ring >= 1) break;
+  }
+  return best;
+}
+
+// ─────────────────────────────── the bayou village ───────────────────────────────
+
+export interface VillageSite {
+  key: string;
+  /** ABSOLUTE centre (a low hummock beside the water) and the village's facing (toward the water). */
+  x: number;
+  z: number;
+  yaw: number;
+  /** Houses 6–14. */
+  houses: number;
+  name: string;
+}
+
+export const VILLAGE_CELL = 5000;
+const villageMemo = new Map<string, VillageSite | null>();
+const VILLAGE_NAMES = ['Bayou Gris', 'Pointe-aux-Herons', 'Cypremort', 'Grand Marais', 'Lac Noir', 'Belle Ride', 'Isle Mouton', 'Chenier Rouge'];
+
+export function villageCached(i: number, j: number): boolean {
+  return villageMemo.has(`${i},${j}`);
+}
+
+/**
+ * One village per 5 km cell (75 %): the best of 16 hashed candidates = dry centre (0.25–1.6 m) with water on 3–6 of 8
+ * directions at 45 m (a hummock on a bayou bend), inside the wetland. Faces the open water.
+ */
+export function villageInCell(i: number, j: number, seed = CONFIG.game.seed): VillageSite | null {
+  const k = `${i},${j}`;
+  if (villageMemo.has(k)) return villageMemo.get(k) ?? null;
+  let site: VillageSite | null = null;
+  if (hash2(seed, i, j, 5401) < 0.75) {
+    const n = noiseFor(seed);
+    let bestScore = 0;
+    for (let t = 0; t < 16; t++) {
+      const x = (i + 0.12 + 0.76 * hash2(seed, i * 17 + t, j, 5402)) * VILLAGE_CELL;
+      const z = (j + 0.12 + 0.76 * hash2(seed, i, j * 17 + t, 5403)) * VILLAGE_CELL;
+      const h = swampLand(n, x, z, seed);
+      if (h < 0.25 || h > 1.6) continue;
+      let wet = 0;
+      let wx = 0;
+      let wz = 0;
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const c = Math.cos(ang);
+        const s = Math.sin(ang);
+        if (swampLand(n, x + c * 45, z + s * 45, seed) < -0.2) {
+          wet++;
+          wx += c;
+          wz += s;
+        }
+      }
+      if (wet < 3 || wet > 6) continue;
+      if (!wetlandAt(x, z, seed)) continue;
+      const score = 10 - Math.abs(wet - 4) - Math.abs(h - 0.8);
+      if (score > bestScore) {
+        bestScore = score;
+        // yaw: local +Z (the front) points at the water
+        site = { key: `village.${i}.${j}`, x, z, yaw: Math.atan2(wx, wz), houses: 6 + Math.floor(hash2(seed, i, j, 5404) * 9), name: VILLAGE_NAMES[Math.floor(hash2(seed, i, j, 5405) * VILLAGE_NAMES.length)] };
+      }
+    }
+  }
+  if (villageMemo.size > 512) villageMemo.clear();
+  villageMemo.set(k, site);
+  return site;
+}

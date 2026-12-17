@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1166 · 2026-12-17
+Endpoint version: 1167 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1350,12 +1350,33 @@ never snow. Roads cross on raised levees and plank bridges.
 - **Water**: shallow water (< 1.1 m) is wadeable (spray sheets when you drive through it); a lagoon's middle is
   deeper (the O01 float → sink → reset). `oceanDistance > 0` on swamp water, 0 on the hummocks.
 
+- **Swamp gas** (the destructive touch): methane pockets lie under the water on a 60 m lattice; the ones within
+  ~220 m of the camera **bubble** visibly. Any explosion, beam or lightning over the swamp within ~45 m of a pocket
+  (and ≤ ~25 m above the water) ignites it: a methane **whump** (flash, a spray pillar, a jolt of slow-mo within 160 m),
+  then a **fire sheet** — a curtain of flame, methane-blue at its foot, orange tongues on top, a glowing carpet behind —
+  rolls out across the water surface 150–250 m in ~3 s, clipped to the water (it stops at every shore), burns on along
+  its edge 4 s and dies away. Where it reaches a bank, D05 fire seeds (~every 15 m) set the reeds, trees and stilt
+  houses alight; D01 'fire' damage along the edge; a few fuel fires keep floating on the water. The same spot can't
+  flash again for 20 s.
+- **Wisps** (the surprise): after dark (or with `wisps`), eight pale blue lights drift ~70 m ahead of you, bobbing over
+  the water between the cypresses. They are guides: while you follow (within ~55 m) they drift on — faster if you drive
+  faster — wait when you fall behind, come back if you lose them, and **always lead to the nearest sunken riverboat**,
+  where they spiral up around the wreck and go out one by one. **Shoot one** (bullet / blast / beam) and it pops into a
+  blue flash that **ignites the swamp gas** under it.
+
 Commands:
 - `biome go swamp` — teleport into the swamp (ring 1, NE).
 - `swamp` (alias `bayou`) — status: swamp weight around you, wetland water under you (depth, oceanDistance), the
   bayou / pond, the mud. `swamp mud` — the mud state only (sunk m, stuck s, cars swallowed).
-- `gca.json().features.swamp` = `{ near, weight, mud: { on, sunk, stuck, swallowing, swallowed } }`;
+- `gasflash [r]` (alias `swampgas`) — ignite the nearest gas pocket within r m (default 300, ≥ 25 m away) now.
+- `wisps [on|off|info]` (alias `wisp`) — light the wisps now (day or night) and see where they lead; off; info.
+- `gca.json().features.swamp` = `{ near, weight, mud: { on, sunk, stuck, swallowing, swallowed }, gas: { pockets,
+  burning, flashes }, wisps: { phase: 'off'|'guide'|'swirl', popped, arrivals, boat } }`;
   `gca.json().features.world.biome === 'swamp'` inside it.
+
+Filmable scene — "Gas flash": `time 22:00; biome go swamp; wait 4; gasflash; cam director; wait 10` (the sheet rolls
+across the black water under the mist). "Follow the lights": `time 23:00; biome go swamp; wisps; wait 3`, then drive
+after them.
 
 Filmable scene — "Swallowed by the bayou": `time 06:30; weather fog; biome go swamp; wait 4` then drive off the levee
 into the mud and stop: the car settles to the doors in ~3 s; wait 10 s and the swamp swallows it.
@@ -15322,6 +15343,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1167 · 2026-12-17:** B10: explosions over the swamp ignite methane pockets — a blue-orange fire sheet rolls 200 m across the water and lights the banks. After dark pale wisps lead you to a sunken riverboat; shoot one to ignite the gas. Try: biome go swamp; gasflash (or wisps)
 
 - **v1166 · 2026-12-17:** Things falling into a Void now leave violet light trails down the shaft, and the rims crumble, dropping clods of earth into the dark (desktop). Map: draw a line → 🕳 Erase this line.
 
