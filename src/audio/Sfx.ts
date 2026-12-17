@@ -2010,6 +2010,56 @@ export class Sfx {
     this.play(v, d, t + 0.3, pick(this.bank.debris), rnd(0.8, 0.95), a * 0.5);
   }
 
+  /** T8-N04 · the earth tears: a long low rip rising in pitch (brown → pink sweep), crackles, a sub heave. k 0.3..1.5 (size). */
+  groundTear(pos: Vec3Like, k: number): void {
+    const s = clamp(k, 0.3, 1.5);
+    const v = this.voice('sfx', 10, pos, { send: 0.65, ref: 40 + 40 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('groundTear');
+    const t = this.now + 0.005;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.5 + 0.4 * s);
+    const L = 1.6 + 0.8 * s;
+    this.noise(v, d, t, 'brown', 'lowpass', 90, 420, 0.8, a, 0.25, L * 0.5, L * 0.4);
+    this.noise(v, d, t + 0.1, 'pink', 'bandpass', 180, 1500, 2.2, a * 0.45, 0.6, L * 0.35, L * 0.3);
+    this.osc(v, d, t, 'sine', 32, 48, L, a * 0.7, 0.3, L * 0.4, L * 0.3);
+    for (let i = 0; i < 5; i++) this.noise(v, d, t + 0.15 + i * L * 0.16 + Math.random() * 0.1, 'white', 'highpass', 900 + 500 * i, 1200, 0.9, a * 0.35, 0.002, 0.05);
+    this.play(v, d, t + 0.05, pick(this.bank.crunch), rnd(0.35, 0.45), a * 0.6, 3000);
+    this.play(v, d, t + L * 0.6, pick(this.bank.debris), rnd(0.6, 0.75), a * 0.55);
+  }
+
+  /** T8-N04 · a city block thrown: a huge low whoosh (the air shoved aside), rock grinding in it. k 0.3..1.5. */
+  slabWhoosh(pos: Vec3Like, k: number): void {
+    const s = clamp(k, 0.3, 1.5);
+    const v = this.voice('sfx', 8, pos, { send: 0.4, ref: 30 + 30 * s, maxDist: 3000 });
+    if (!v) return;
+    this.count('slabWhoosh');
+    const t = this.now + 0.005;
+    const d = v.out;
+    const a = CONFIG.audio.plane.boomLevel * (0.4 + 0.35 * s);
+    this.noise(v, d, t, 'pink', 'bandpass', 160, 900, 1.1, a, 0.18, 0.7, 0.2);
+    this.noise(v, d, t, 'brown', 'lowpass', 220, 90, 0.7, a * 0.8, 0.1, 0.9);
+    this.play(v, d, t + 0.05, pick(this.bank.debris), rnd(0.45, 0.55), a * 0.4);
+  }
+
+  /** T8-N04 · a slab lands / shatters: the crunch of a thousand tons of rock, a sub drop, a long gravel tail. k 0.3..2. */
+  slabCrunch(pos: Vec3Like, k: number): void {
+    const s = clamp(k, 0.3, 2);
+    const v = this.voice('sfx', 10, pos, { send: 0.75, ref: 50 + 50 * s, maxDist: CONFIG.audio.farMaxDistance });
+    if (!v) return;
+    this.count('slabCrunch');
+    const t = this.now + 0.004;
+    const d = this.farLp(v, this.sp.dist);
+    const a = CONFIG.audio.plane.boomLevel * (0.6 + 0.3 * s);
+    this.noise(v, d, t, 'white', 'highpass', 1200, 1200, 0.7, a * 0.6, 0.0005, 0.05);
+    this.thump(v, d, t, a, 60, 20, 0.5 + 0.3 * s);
+    this.play(v, d, t, pick(this.bank.boom), rnd(0.7, 0.85), a * 0.9);
+    this.play(v, d, t + 0.01, pick(this.bank.crunch), rnd(0.4, 0.55), a * 0.85, 4000);
+    this.play(v, d, t + 0.12, pick(this.bank.crunch), rnd(0.55, 0.7), a * 0.6, 3000);
+    this.noise(v, d, t + 0.2, 'brown', 'lowpass', 300, 120, 0.7, a * 0.7, 0.2, 1.2 + s, 0.4);
+    this.play(v, d, t + 0.5, pick(this.bank.debris), rnd(0.7, 0.85), a * 0.5);
+  }
+
   /**
    * H06 · the hull gives way at altitude: the crack of the skin tearing, a pressure "pop" in your ears, then the roar of
    * the cabin air rushing out through the hole (a falling, howling band) with paper and debris rattling in it. k 0..1.2.

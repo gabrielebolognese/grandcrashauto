@@ -658,6 +658,26 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     return lot ? this.activateLot(lot) : false;
   }
 
+  // T8 hook (T8-N04): the hero tears an intact lot out WITH the ground (Groundbreaker draws it on his slab). Hidden,
+  // collider off, handle killed silently, `ruined` without a rubble pile: D01's restore brings it back like a ruin.
+  takeLot(set: string, lotId: number): LotRec | null {
+    const lot = this.lotOf(set, lotId);
+    if (!lot || lot.live || lot.ruined || lot.pendingAct || lot.ruinQueued) return null;
+    lot.ruined = true;
+    try {
+      lot.set.spec.hide(lot.id, true);
+    } catch {
+      /* generator gone */
+    }
+    this.lotCollider(lot)?.setEnabled(false);
+    try {
+      if (lot.handle && !lot.handle.dead) lot.handle.kill(undefined, { silent: true });
+    } catch {
+      /* handle */
+    }
+    return lot;
+  }
+
   collapse(set: string, lotId: number, slab?: number): void {
     const lot = this.lotOf(set, lotId);
     if (!lot || lot.ruined) return;

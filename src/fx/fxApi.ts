@@ -38,6 +38,8 @@ declare module '../game/contracts' {
     readonly paint?: PaintLayer | null;
     /** T8-N05 · a coloured powder cloud (LOCAL, sRGB hex); fall > 0 = fallout drifting down at that speed (m/s). */
     powder?(pos: THREE.Vector3, radius: number, color: number, count?: number, life?: number, fall?: number): void;
+    /** T8-N04 · soil + gravel pouring off a lifted slab (LOCAL point, its velocity, chip count, chip size m, sRGB hex). */
+    dirtFall?(pos: THREE.Vector3, vel: THREE.Vector3, n: number, size: number, color: number): void;
     borrowLight?(x: number, y: number, z: number, intensity: number, r: number, g: number, b: number, distance: number): boolean;
   }
 }

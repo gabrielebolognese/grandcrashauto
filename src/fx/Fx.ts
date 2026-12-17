@@ -1116,6 +1116,48 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     }
   }
 
+  /**
+   * T8-N04 · soil and gravel pouring off something lifted (LOCAL point, its velocity): `n` falling chips (main pool,
+   * gravity, tinted `color` sRGB hex) + a dusty trail every third one. size = chip size (m).
+   */
+  dirtFall(pos: THREE.Vector3, vel: THREE.Vector3, n: number, size: number, color: number): void {
+    if (!this.ok) return;
+    const { s, wind } = this;
+    _c.setHex(color);
+    const floor = this.ground(pos.x, pos.z);
+    const total = Math.max(1, count(n, this.q, 60));
+    for (let i = 0; i < total; i++) {
+      s.reset().pos(pos);
+      s.x += rndS() * size * 3;
+      s.z += rndS() * size * 3;
+      s.vx = vel.x + rndS() * 1.2;
+      s.vy = vel.y - rnd(0, 2);
+      s.vz = vel.z + rndS() * 1.2;
+      s.air(0.15, wind, this.gravity);
+      s.floor = floor;
+      s.life = rnd(2.5, 4.5);
+      s.size0 = s.size1 = rnd(0.5, 1.2) * size;
+      s.rot = rnd(0, 6.28);
+      s.spin = rndS() * 6;
+      s.cell = CELL.CHIP;
+      s.ramp = RAMP.SOLID;
+      const sh = rnd(0.7, 1.05);
+      s.tint(_c.r * sh, _c.g * sh, _c.b * sh, 1);
+      this.main.emit(s, this.time);
+      if (i % 3 === 0) {
+        s.cell = pick(CELL.DUST, CELL.SMOKE_B);
+        s.ramp = RAMP.DUST;
+        s.size0 = size * 2;
+        s.size1 = size * 7;
+        s.spin = rndS() * 0.5;
+        s.air(1.2, wind, this.gravity * 0.25);
+        s.life = rnd(2, 3.5);
+        s.tint(_c.r * 1.2 + 0.08, _c.g * 1.2 + 0.07, _c.b * 1.2 + 0.05, 0.55);
+        this.main.emit(s, this.time);
+      }
+    }
+  }
+
   dust(pos: THREE.Vector3, intensity: number, color?: THREE.ColorRepresentation): void {
     if (!this.ok) return;
     const { s, wind } = this;

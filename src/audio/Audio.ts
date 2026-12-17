@@ -21,6 +21,7 @@ import { CircusSounds } from './cine/CircusSounds';
 import { ParadeSounds } from './cine/ParadeSounds';
 import { FestivalSounds } from './cine/FestivalSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
+import { GroundSounds } from './cine/GroundSounds';
 import { SirenSounds } from './cine/SirenSounds';
 import { TrafficSounds } from './cine/TrafficSounds';
 import { WeaponSounds } from './cine/WeaponSounds';
@@ -125,6 +126,8 @@ export class Audio implements IAudio {
   cineFestival: FestivalSounds | null = null;
   /** T8-N06: Exodus (jam horn chorus, alarm wave, panic bed, air-raid poles). */
   cineExodus: ExodusSounds | null = null;
+  /** T8-N04: Groundbreaker (earth tearing, held rock groan, slab whoosh / crunch). */
+  cineGround: GroundSounds | null = null;
   /** F11 core mix: sub layer, pressure duck + ear ring + glass rain, slow-mo stretch, sonic booms, Doppler, hits. */
   cineMix: CineMix | null = null;
   /** F14: the dynamic soundtrack (music bus). Null until the AudioContext exists. */
@@ -940,6 +943,7 @@ export class Audio implements IAudio {
       this.cineParade = new ParadeSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
+      this.cineGround = new GroundSounds(ac, this.mixer, this.sfx, this.bank);
       this.cineMix = new CineMix(this.ctx, ac, this.mixer, this.sfx, this.listener, (pos, fn, maxDist) => this.later(pos, fn, maxDist), () => this.delayed.length);
       this.music = new MusicEngine(this.ctx, ac, this.mixer, this.bank);
       this.music.onState(this.state);
@@ -1602,6 +1606,7 @@ export class Audio implements IAudio {
     this.music?.dispose();
     this.music = null;
     this.heroWind?.dispose();
+    this.cineGround?.dispose();
     this.skyWind?.dispose();
     this.galeWind?.dispose();
     this.crowdBed?.dispose();
