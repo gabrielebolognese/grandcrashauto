@@ -148,6 +148,8 @@ export function registerMega(getSys: () => ShipsSystem | null, getCtx: () => Gam
   registerAgentCommand('carrier', carrierCmd, 'carrier launch [n] [viper|hammerhead|wraith] (AI jets off the catapults, 2 every 8 s, forming a vee that flies past the island) · carrier strike <place> (the vee flies there and dives in) · carrier defence on|off (point defence: 4 mounts fire at planes diving at her within 2 km) · carrier cookoff (a parked jet catches fire: the deck park cooks off one by one, the deck floods) · carrier land [viper|hammerhead|wraith] (you in a jet on final 2.2 km astern, the LSO autopilot flies it down onto an arresting wire: TRAPPED, slow-mo, then full throttle = taxi to a catapult) · carrier approach [jet] (the same, you fly it: hook drops by itself) · carrier reset (24 jets back) · carrier info', { feature: NAME });
 
   registerAgentCommand('catapult', (a, _raw, ctx) => {
+    const hal = ctx.features.halcyon?.catapult(); // T7-N02: on a Halcyon deck / its trap the Halcyon's catapult fires
+    if (hal) return hal;
     const sys = getSys();
     if (!sys) return 'error: the ships feature is off';
     const r = nearCarrier(sys, ctx);
