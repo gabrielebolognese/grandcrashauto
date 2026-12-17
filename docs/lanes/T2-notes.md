@@ -1231,6 +1231,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   ('fleet.<def>')`, then `control.place` at its pose; sky = `skyTraffic.board`. Ships can't be become'd from the table.
   With the table down, a sync order ≥ bigOrder asks the director (`request` predictedAt) ~4 s out. Not smoke-tested
   (build-don't-test).
+- **T2-N17 World clipboard** (feature `src/features/god-clipboard/`, name 'clipboard', ids ['T2-N17'], slot postVehicle
+  order 14, `ctx.features.clipboard: ClipboardApi`; config `CB` = CONFIG.features.clipboard). `Scan.ts` ScanJob (ctx.tasks,
+  ≤ 2 ms slices): scene walk (skips owners env / vehicle / fx…, names water / sky / smoke…, transparent / additive /
+  no-depthWrite materials, skinned meshes, non-instanced 'terrain' tiles = replaced by the ground skirt), Mesh /
+  InstancedMesh (instance bounds centre inside) / BatchedMesh (`_instanceInfo`), the world's FACADE instances (geometry
+  with `aStyle` / `aExtra`: unit box → floor bands + lit windows, glow in aCol.a), Sutherland–Hodgman clip on the box
+  faces for triangles > 6 m, longest-edge bisection to < 0.9 cell; skirt = groundHeightAt grid (≤ 100²) + strata walls
+  + flat bottom (aCol.a = 1 is the SOIL marker: solid mass, no glow); decimate smallest-first; cells ≤ 600 (phones 200),
+  cell = max(4, longest/40, ∛(volume/maxCells)). Clip geometry: position + Int8 flat normal + aCol RGBA8 + aChunk Uint16.
+  `Look.ts`: a paste = ONE mesh (clip geometry, at the origin, noOriginShift) through a per-paste RGBA32F texture of
+  chunk matrices (4 texels per cell, texelFetch in the vertex shader; standard + custom depth material, shared program
+  'clipboard.paste.1'); reveal clip plane + scan glow; ghost / hologram additive ShaderMaterial. `Paste.ts` Pastes:
+  compound body of ≤ 64 coarse boxes (setMass per collider → Rapier COM), CFE threshold min(1.5 MN, m·100), breaks by
+  Δv of the body or the speed of a dynamic rammer, D01 `register` (kind structure, onHit), `damage.destroyed` nearby,
+  `breakAll`; queue with per-cell `qd` flags, clustered detaches (2³, 4³…) when more cells are due than
+  min(perFrame, debrisBodies − awake chunks); connectivity flood → islands; big landing (> 25 m/s) = scheduled cascade
+  + the rest keeps 55 % of its fall (hits again: floor by floor) + topple angvel, hit-stop / bigMoment / dust / crush
+  apply (sourceRef = Pastes = the pastes' own owner → skipped) / explosionEx (> 5 kt); settled chunks just stay in the
+  paste mesh (frozen / Z05-removed bodies leave their matrix = static rubble, no collider). `Clipboard.ts`: Insert
+  action (Shift = ghost / place, Ctrl = stamp, plain with ghost = flip), raw wheel / R (capture keydown while Insert is
+  held, R ≠ reset) / Esc / pointer capture listeners, pad POWER (`god.power === 'clipboard'`), touch taps (NDC aim),
+  autoBox (D01 handle OBB → dynamic body colliders → building / prop collider → 60 m cube), cut (city lots:
+  `world.setBuildingHidden` + their 'building' colliders disabled, restored on a full `damage.restored`; other D02 sets
+  `cityDamage.collapse`; D01 pushBody / bodies → size-ray `scalables()` despawn; else kill; ground → terrain 'caldera'
+  (W06 knocks the scatter down itself)), stamp line, recipes (bookmark `clip copy box ax ay az w h d`, scanned within
+  700 m), tray of thumbnails (left edge column), chip. `Thumbs.ts` (128 px RT + readPixels → data URL, not an atlas).
+  index.ts: god items World → Clipboard, Codex, map actions `clipboard.paste` / `clipboard.copy`, command `clip`
+  (alias clipboard), agent state, bookmark part. Fragment `public/endpoint/features/T2-N17.md`. The task's one smoke
+  (bm: clip copy ahead 60; clip paste … alt 150): boots clean, the clip + its thumbnail showed in the tray.
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -1354,6 +1383,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- **N17 left**: pinch / twist on the phone ghost (cards + long-press rotate instead); Z05 graveyard `bury` is not used
+  (it pools per geometry: a unique chunk geometry each = a draw call each; our rubble stays in the paste's one draw but
+  has no collider once Z05 removes the body); textured materials are baked to their colour (no texture sampling);
+  ghost has no drop-line / ground ring; matrices are not interpolated between physics steps.
 - **N18 left**: fleet `driveTo?` (asked T6; we write the cruise heading / speed duck-typed: TODO(T2-N18) in
   Orders.takeCar), C04 crowds `crowdTo?` (T8, not asked yet), X01 loadouts firing at the target, a health ARC (rings
   only dim with damage), map box select in 2D (the map only shows the live lines + has 'War table here' / 'Send N

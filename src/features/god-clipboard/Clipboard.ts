@@ -78,6 +78,8 @@ const _up = new THREE.Vector3(0, 1, 0);
 const _xAxis = new THREE.Vector3(1, 0, 0);
 const _dh: DestructibleHandle[] = [];
 const _at = new THREE.Vector3();
+const _rt = { x: 0, y: 0, z: 0 };
+const _rr = { x: 0, y: 0, z: 0, w: 1 };
 
 export class Clipboard implements FeatureSystem, ClipboardApi {
   readonly name = 'clipboard';
@@ -283,7 +285,7 @@ export class Clipboard implements FeatureSystem, ClipboardApi {
   me(out: THREE.Vector3): THREE.Vector3 {
     const b = playerBody(this.ctx);
     if (b) {
-      const t = b.translation();
+      const t = b.translation(_rt);
       return out.set(t.x, t.y, t.z);
     }
     return this.ctx.engine.camera.getWorldPosition(out);
@@ -548,7 +550,7 @@ export class Clipboard implements FeatureSystem, ClipboardApi {
     for (const h of found) {
       const b = w.getRigidBody(h);
       if (!b) continue;
-      const t = b.translation();
+      const t = b.translation(_rt);
       if (!box.containsPoint(_p.set(t.x, t.y, t.z))) continue;
       if (this.despawnBody(b)) gone++;
     }
@@ -1118,7 +1120,8 @@ export class Clipboard implements FeatureSystem, ClipboardApi {
       el.className = 'feat-clipboard-tray fade-cine';
       el.dataset.feature = 'clipboard';
       el.style.cssText =
-        'position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:15;display:flex;gap:6px;' +
+        // middle of the left edge, a column (the phone move stick lives bottom-left)
+        'position:fixed;left:calc(10px + env(safe-area-inset-left));top:50%;transform:translateY(-50%);z-index:15;display:flex;flex-direction:column;gap:5px;' +
         'padding:6px;border-radius:12px;background:rgba(20,30,44,.72);border:1px solid rgba(127,240,255,.35)';
       el.addEventListener('pointerdown', (e) => {
         const t = (e.target as HTMLElement).closest('[data-clip]') as HTMLElement | null;
@@ -1139,7 +1142,7 @@ export class Clipboard implements FeatureSystem, ClipboardApi {
         b.dataset.clip = String(c.id);
         b.title = `${c.name} · ${c.tris.toLocaleString()} tris`;
         b.style.cssText =
-          `width:52px;height:52px;border-radius:8px;cursor:pointer;background:#1c2433 center/cover no-repeat;position:relative;` +
+          `width:${this.phone ? 40 : 52}px;height:${this.phone ? 40 : 52}px;border-radius:8px;cursor:pointer;background:#1c2433 center/cover no-repeat;position:relative;` +
           `border:2px solid ${i === this.active ? '#7ff0ff' : 'transparent'}`;
         if (c.thumb) b.style.backgroundImage = `url(${c.thumb})`;
         const n = document.createElement('span');
@@ -1231,8 +1234,8 @@ function fmtMass(kg: number): string {
 
 /** Grow `out` by a collider's world AABB (cuboid / ball / capsule; else 3 m around it). */
 function colliderBox(c: RAPIER_T.Collider, out: THREE.Box3): void {
-  const t = c.translation();
-  const r = c.rotation();
+  const t = c.translation(_rt);
+  const r = c.rotation(_rr);
   const sh = c.shape as unknown as { halfExtents?: { x: number; y: number; z: number }; radius?: number; halfHeight?: number };
   if (sh.halfExtents) {
     _q.set(r.x, r.y, r.z, r.w);

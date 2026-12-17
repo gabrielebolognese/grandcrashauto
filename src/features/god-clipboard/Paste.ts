@@ -99,6 +99,9 @@ interface BreakItem {
 const _t = { x: 0, y: 0, z: 0 };
 const _r = { x: 0, y: 0, z: 0, w: 1 };
 const _lv = { x: 0, y: 0, z: 0 };
+const _ov = { x: 0, y: 0, z: 0 };
+const _ot = { x: 0, y: 0, z: 0 };
+const _av = { x: 0, y: 0, z: 0 };
 const _p = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s = new THREE.Vector3();
@@ -424,7 +427,7 @@ export class Pastes {
       const oc = w.getCollider(pb.hitOther);
       const ob = oc ? oc.parent() : null;
       if (ob && !this.byBody.has(ob.handle) && ob.isDynamic()) {
-        const ov = ob.linvel();
+        const ov = ob.linvel(_ov);
         const rel = Math.sqrt((ov.x - _lv.x) ** 2 + (ov.y - _lv.y) ** 2 + (ov.z - _lv.z) ** 2);
         if (rel > speed) {
           speed = rel;
@@ -438,7 +441,7 @@ export class Pastes {
       const p = pb.paste;
       const cellR = p.clip.cell * p.scale;
       if (rammer && ob) {
-        const t = ob.translation();
+        const t = ob.translation(_ot);
         _p.set(t.x, t.y, t.z);
         const r = THREE.MathUtils.clamp(1.5 + speed * 0.12 * Math.cbrt(Math.max(1, ram) / 1500), cellR * 0.6, 20);
         this.breakAt(p, _p, r, Math.min(14, speed * 0.25), true);
@@ -457,7 +460,7 @@ export class Pastes {
         // the rest keeps going: it hits again (floor by floor) and topples
         b.setLinvel({ x: pb.vx * CB.keepGoing, y: pb.vy * CB.keepGoing, z: pb.vz * CB.keepGoing }, true);
         const a = Math.random() * Math.PI * 2;
-        const av = b.angvel();
+        const av = b.angvel(_av);
         const tk = CB.topple * Math.min(1.5, speed / 40);
         b.setAngvel({ x: av.x + Math.cos(a) * tk, y: av.y, z: av.z + Math.sin(a) * tk }, true);
       }
@@ -667,7 +670,7 @@ export class Pastes {
       pb.body.translation(_t);
       pb.body.rotation(_r);
       pb.body.linvel(_lv);
-      const av = pb.body.angvel();
+      const av = pb.body.angvel(_av);
       _q.set(_r.x, _r.y, _r.z, _r.w);
       const com = pb.body.worldCom();
       for (let i = 0; i < islands.length; i++) {
