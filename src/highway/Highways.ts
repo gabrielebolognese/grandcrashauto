@@ -28,6 +28,7 @@ import { chunkRowsOf, bridgePlanOf } from './net/bridgePlan';
 import { BRIDGE_HOOK, type BridgeChunk, type BridgeChunkMesh } from './bridgeHook';
 import { len2 } from '../core/math';
 import { townStreetsForRoute, type TownStreet } from '../features/towns/gen';
+import { knotCutsOf, type KnotCut } from './net/knot';
 
 /**
  * Endless highway network (SPEC-PART3 §4, §8). Generation is PURE and ABSOLUTE (src/highway/net — also used by the
@@ -1786,6 +1787,23 @@ export class Highways implements IHighways {
         }
       }
     }
+    // T5-N01: a knot arm is split at its ramp cuts (the knot ramps join the graph there)
+    if (!isMinor(r.cls)) {
+      let cuts: KnotCut[] = [];
+      try {
+        cuts = knotCutsOf(r);
+      } catch {
+        cuts = [];
+      }
+      if (cuts.length) {
+        try {
+          this.addCutGraph(r, A, B, cuts);
+          return;
+        } catch (err) {
+          reportError('[highways] knot cuts graph failed', err);
+        }
+      }
+    }
     const o = this.ctx.origin.offset;
     const pts: Vec3[] = [{ x: A.p.x, y: A.p.y, z: A.p.z }];
     for (let i = 5; i < r.n - 2; i += 5) pts.push({ x: r.x[i] - o.x, y: r.y[i], z: r.z[i] - o.z });
@@ -1874,6 +1892,99 @@ export class Highways implements IHighways {
     }
     for (const n of [A, B, ...J]) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
     this.graphVersion++;
+  }
+
+  /** T5-N01: a knot arm: pieces between its cut nodes (`cut:<cut key>` in graphNodeByKey, where the ramps join). */
+  private addCutGraph(r: EdgeRoute, A: RoadNode, B: RoadNode, cuts: KnotCut[]): void {
+    const o = this.ctx.origin.offset;
+    if (r.desc.a.kind !== 'exit') A.p.y = r.y[0];
+    if (r.desc.b.kind !== 'exit') B.p.y = r.y[r.n];
+    const idx = [0];
+    const J: RoadNode[] = [];
+    const nodes = this.graph.nodes, edges = this.graph.edges;
+    for (const c of cuts) {
+      const i = Math.max(2, Math.min(r.n - 2, Math.round(c.s / r.ds)));
+      if (i <= idx[idx.length - 1] + 1) continue;
+      idx.push(i);
+      const n: RoadNode = { id: nodes.length, p: { x: r.x[i] - o.x, y: r.y[i], z: r.z[i] - o.z }, kind: 'junction', trafficLight: false, edges: [] };
+      nodes.push(n);
+      this.graphNodeByKey.set('cut:' + c.key, n);
+      J.push(n);
+    }
+    idx.push(r.n);
+    const chain = [A, ...J, B];
+    const width = 2 * this.halfAt(r, r.L / 2);
+    const link = r.desc.ref.cls === 'link';
+    const ids: number[] = [];
+    for (let k = 0; k < chain.length - 1; k++) {
+      const na = chain[k], nb = chain[k + 1];
+      const pts: Vec3[] = [{ x: na.p.x, y: na.p.y, z: na.p.z }];
+      for (let i = idx[k] + 5; i < idx[k + 1] - 2; i += 5) pts.push({ x: r.x[i] - o.x, y: r.y[i], z: r.z[i] - o.z });
+      pts.push({ x: nb.p.x, y: nb.p.y, z: nb.p.z });
+      const e: RoadEdge = {
+        id: edges.length, a: na.id, b: nb.id, kind: link ? 'ramp' : 'highway', lanes: r.lanes * 2, width, sidewalk: 0, points: pts, oneWay: false,
+        speedLimitKmh: link ? 80 : 130, laneOffset: laneStart(r.cls) + laneWOf(r.cls) / 2, laneW: laneWOf(r.cls), net: r.net, style: r.style || undefined,
+      };
+      edges.push(e);
+      this.edgeRoute[e.id] = r.key;
+      na.edges.push(e.id);
+      nb.edges.push(e.id);
+      ids.push(e.id);
+    }
+    this.edgeOfRoute.set(r.key, ids[0]);
+    if (ids.length > 1) this.routePieces.set(r.key, ids.slice(1));
+    for (const n of chain) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
+    this.graphVersion++;
+  }
+
+  /** T5-N01: knot ramp edges in the graph (by ramp key), rescanned when the graph object / version changes. */
+  private knotEdgeSeen = new Map<string, RoadEdge>();
+  private knotEdgeVer = -1;
+  private knotEdgeGraph: RoadGraph | null = null;
+
+  /**
+   * T5-N01: make sure every given knot ramp is a one-way graph edge between its two cut nodes (LOCAL points; nav and
+   * the GPS ribbon run over it). Idempotent, cheap when nothing changed; a ramp whose cut nodes are not in the graph
+   * yet (its arm not routed) waits for the next call. Edges belong to the ramp's start route (compaction drops them
+   * with it; the next call re-adds them).
+   */
+  syncKnotEdges(ramps: readonly { key: string; route: string; cutA: string; cutB: string; pts: Vec3[]; kmh: number; lanes: number; width: number; closed: boolean }[]): void {
+    if (this.knotEdgeGraph !== this.graph || this.knotEdgeVer !== this.graphVersion) {
+      this.knotEdgeSeen.clear();
+      for (const e of this.graph.edges) if (e.knot) this.knotEdgeSeen.set(e.knot, e);
+      this.knotEdgeGraph = this.graph;
+    }
+    let added = false;
+    for (const rp of ramps) {
+      const have = this.knotEdgeSeen.get(rp.key);
+      if (have) {
+        const kmh = rp.closed ? 1 : rp.kmh;
+        if (have.speedLimitKmh !== kmh) {
+          have.speedLimitKmh = kmh;
+          added = true;
+        }
+        continue;
+      }
+      if (!this.routes.has(rp.route)) continue;
+      const A = this.graphNodeByKey.get('cut:' + rp.cutA), B = this.graphNodeByKey.get('cut:' + rp.cutB);
+      if (!A || !B) continue;
+      const pts: Vec3[] = rp.pts.map((p) => ({ x: p.x, y: p.y, z: p.z }));
+      pts[0] = { x: A.p.x, y: A.p.y, z: A.p.z };
+      pts[pts.length - 1] = { x: B.p.x, y: B.p.y, z: B.p.z };
+      const e: RoadEdge = {
+        id: this.graph.edges.length, a: A.id, b: B.id, kind: 'ramp', lanes: rp.lanes, width: rp.width, sidewalk: 0, points: pts, oneWay: true,
+        speedLimitKmh: rp.closed ? 1 : rp.kmh, laneOffset: 0, laneW: laneWOf('trunk'), net: 'highway', knot: rp.key,
+      };
+      this.graph.edges.push(e);
+      this.edgeRoute[e.id] = rp.route;
+      A.edges.push(e.id);
+      B.edges.push(e.id);
+      for (const n of [A, B]) n.kind = n.edges.length >= 3 ? 'intersection' : n.edges.length === 2 ? 'junction' : 'end';
+      this.knotEdgeSeen.set(rp.key, e);
+      added = true;
+    }
+    if (added) this.graphVersion++;
+    this.knotEdgeVer = this.graphVersion;
   }
 
   /** S08: graph edge per route key, open speed of the closed ones. S05-b: + the other pieces of a split road. */

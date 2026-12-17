@@ -431,7 +431,7 @@ export class TrafficSim {
       if (dot < (fast ? 0.35 : -0.35)) continue;
       if (long && e.road.kind !== ROAD_HIGHWAY && e.road.vmax < 20 && KINDS[this.kind[i]].id !== 'bus') continue;
       if (e.road.kind === ROAD_TOWN && KINDS[this.kind[i]].len > 7) continue; // no trucks / buses into a cul-de-sac
-      const w = e.road.kind === ROAD_TOWN ? 1 : dot > 0.85 ? 6 : 2;
+      const w = e.road.kind === ROAD_TOWN ? 1 : e.road.knot ? 2 : dot > 0.85 ? 6 : 2; // T5-N01: a quarter take each knot ramp
       if (cRoad.length >= 16) break;
       this.cDir[cRoad.length] = dir;
       this.cW[cRoad.length] = w;
@@ -461,6 +461,7 @@ export class TrafficSim {
     const cross = az * dx - ax * dz; // < 0: right turn
     let idx = Math.min(lane.idx, n - 1);
     if (dot < 0.85) idx = cross < 0 ? n - 1 : 0;
+    if (r.knot && !pick.road.knot) idx = n - 1; // T5-N01: off a knot ramp into the outer lane
     const nl = this.net.lane(pick.road, pick.dir, idx);
     this.nextLane[i] = nl ? nl.id : -1;
   }
@@ -1357,8 +1358,8 @@ export class TrafficSim {
         const ex = r.x[i] - fx, ez = r.z[i] - fz;
         const d = Math.sqrt(ex * ex + ez * ez);
         if (d > R) continue;
-        inLen += sl;
-        bins[Math.min(bins.length - 1, Math.floor(d / binW))] += sl * lanes;
+        inLen += sl * r.dens; // T5-N01: knot ramps are busier
+        bins[Math.min(bins.length - 1, Math.floor(d / binW))] += sl * lanes * r.dens;
       }
       r.inLen = inLen;
     }

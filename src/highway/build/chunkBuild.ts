@@ -5,6 +5,7 @@ import { K_BRIDGE, K_GALLERY, K_ROAD, K_TUNNEL, VISTA_OFF, VISTA_R, laneStart, l
 import { PARK, type Kicker, type Layby, type MegaJump, type RestStop } from '../net/features';
 import { isMinor } from '../net/lattice';
 import { teeDirsAt } from '../net/country';
+import { knotRailGap } from '../net/knot';
 import { spurDirsAt } from '../net/spurs';
 import { CHAIN_BRIDGE, chainHeightAt, LOOK_VARIANT, NEON_FORK, NEON_KIND_LAMP, NEON_KIND_PAVE, NEON_KIND_SOLID, NEON_KIND_TUBE, NEON_MINOR, NEON_VARIANT, mixHex, roadStyle, type RoadStyle } from '../style/styles';
 import { neonDistrictAt, newNeonDistrict } from '../../terrain/neon/districts';
@@ -1092,6 +1093,7 @@ export class ChunkBuilder {
     if ((r.exitA && s < 25) || (r.exitB && s > r.L - 25)) return false;
     if (this.restAt(i, side) || this.megaAt(i, side)) return false;
     if (this.teeGap(i, side, 14)) return false;
+    if (knotRailGap(r, s)) return false; // T5-N01: the knot ramps leave / join here
     return true;
   }
 

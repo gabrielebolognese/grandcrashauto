@@ -7,6 +7,7 @@ import { isMinor } from '../../highway/net/lattice';
 import { isNeonStyle } from '../../highway/style/styles';
 import { len2 } from '../../core/math';
 import { townStreetsForRoute, type TownStreet } from '../towns/gen';
+import { knotCutsOf, type KnotCut } from '../../highway/net/knot';
 
 /**
  * R04 lane network: city streets (CityData road graph) + the streamed highway routes, resampled uniformly in
@@ -82,6 +83,10 @@ export interface Road {
   group: string | null;
   /** T5-N03-b: a megaport access spur ('g:port.<id>'): port trucks, the dead end at the gate is a turnaround. */
   port: boolean;
+  /** T5-N01: a knot ramp (one-way flyover) of this knot node key, managed by the knots feature (null = not a ramp). */
+  knot: string | null;
+  /** T5-N01: spawn density multiplier (knot ramps: rush-hour look). */
+  dens: number;
 }
 
 export interface JEnd {
@@ -147,6 +152,7 @@ export class LaneNetwork {
       tx: new Float32Array(n + 1), tz: new Float32Array(n + 1), bank: null,
       laneW: 3.5, lat0: 1.75, nF: 1, nB: 1, vmax: 13, jA: null!, jB: null!, lanes: [],
       minX: 0, minZ: 0, maxX: 0, maxZ: 0, alive: true, route: null, inLen: 0, neon: false, sOff: 0, group: null, port: false,
+      knot: null, dens: 1,
     };
     this.roads[id] = r;
     this.byKey.set(key, r);
@@ -310,7 +316,7 @@ export class LaneNetwork {
       changed = true;
     }
     for (const r of [...this.byKey.values()]) {
-      if (r.kind === ROAD_CITY || seen.has(r.group ?? r.key)) continue;
+      if (r.kind === ROAD_CITY || r.knot || seen.has(r.group ?? r.key)) continue;
       this.removeRoad(r);
       changed = true;
     }
@@ -340,6 +346,23 @@ export class LaneNetwork {
         for (const r of [...this.byKey.values()]) if (r.group === key) this.removeRoad(r);
         this.groups.delete(key);
         console.warn('[traffic] town streets failed', err);
+      }
+    }
+    // T5-N01: a highway arm of a knot is split at its ramp cuts (exit / entry junctions)
+    let cuts: KnotCut[] = [];
+    try {
+      cuts = knotCutsOf(rt);
+    } catch {
+      cuts = [];
+    }
+    if (cuts.length) {
+      try {
+        this.addCutRoute(rt, key, cuts);
+        return;
+      } catch (err) {
+        for (const r of [...this.byKey.values()]) if (r.group === key) this.removeRoad(r);
+        this.groups.delete(key);
+        console.warn('[traffic] knot cuts failed', err);
       }
     }
     const r = this.routeRoad(rt, key, 0, rt.n);
@@ -491,6 +514,86 @@ export class LaneNetwork {
       group.push(r);
     }
     this.groups.set(key, group);
+  }
+
+  /** T5-N01: a knot arm: pieces between its cut junctions (`k<cut key>`: the knot ramps leave / join there). */
+  private addCutRoute(rt: EdgeRoute, key: string, cuts: KnotCut[]): void {
+    const idx = [0];
+    const js: Junction[] = [];
+    for (const c of cuts) {
+      const i = Math.max(2, Math.min(rt.n - 2, Math.round(c.s / rt.ds)));
+      if (i <= idx[idx.length - 1] + 1) continue;
+      idx.push(i);
+      const j = this.junction('k' + c.key, rt.x[i], rt.z[i]);
+      j.box = Math.max(j.box, 4);
+      js.push(j);
+    }
+    idx.push(rt.n);
+    const group: Road[] = [];
+    for (let k = 0; k < idx.length - 1; k++) {
+      const r = this.routeRoad(rt, `${key}#${k}`, idx[k], idx[k + 1]);
+      r.group = key;
+      r.jA = k === 0 ? this.routeNode(rt, 'a') : js[k - 1];
+      r.jB = k === idx.length - 2 ? this.routeNode(rt, 'b') : js[k];
+      r.jA.ends.push({ road: r, atB: false });
+      r.jB.ends.push({ road: r, atB: true });
+      this.finishRoad(r);
+      this.routeClosures(r, rt);
+      if (rt.down) this.applyDown(r);
+      group.push(r);
+    }
+    this.groups.set(key, group);
+  }
+
+  /**
+   * T5-N01: a knot ramp (one-way, `lanes` lanes, ABSOLUTE samples) from cut junction `cutA` to `cutB` (the same keys
+   * the arm routes were split at: `knotCutsOf`). Kept until `removeKnotRoads(knot)`.
+   */
+  addKnotRoad(key: string, knot: string, x: Float64Array, y: Float64Array, z: Float64Array, n: number, ds: number, lanes: number, vmax: number, cutA: string, cutB: string, dens: number): Road | null {
+    if (this.byKey.has(key) || n < 2) return null;
+    const r = this.allocRoad(key, ROAD_HIGHWAY, n, ds);
+    r.x.set(x.subarray(0, n + 1));
+    r.z.set(z.subarray(0, n + 1));
+    r.y.set(y.subarray(0, n + 1));
+    this.tangents(r);
+    r.knot = knot;
+    r.dens = dens;
+    r.laneW = CONFIG.highway.laneW;
+    r.nF = Math.max(1, lanes);
+    r.nB = 0;
+    r.lat0 = -((r.nF - 1) * r.laneW) / 2;
+    r.vmax = vmax;
+    r.jA = this.junction('k' + cutA, x[0], z[0]);
+    r.jB = this.junction('k' + cutB, x[n], z[n]);
+    r.jA.box = Math.max(r.jA.box, 4);
+    r.jB.box = Math.max(r.jB.box, 4);
+    r.jA.ends.push({ road: r, atB: false });
+    r.jB.ends.push({ road: r, atB: true });
+    this.finishRoad(r);
+    for (const l of r.lanes) l.base = [];
+    return r;
+  }
+
+  /** T5-N01: every ramp road of a knot goes (its cars first). */
+  removeKnotRoads(knot: string): void {
+    for (const r of [...this.byKey.values()]) if (r.knot === knot) this.removeRoad(r);
+  }
+
+  /** T5-N01: a knot ramp's closures (station ranges [s0, s1, …] along the ramp: fallen deck pieces ± a margin). */
+  setKnotClosures(key: string, ranges: number[]): void {
+    const r = this.byKey.get(key);
+    if (!r || !r.alive) return;
+    for (const lane of r.lanes) {
+      const c: number[] = [];
+      for (let q = 0; q + 1 < ranges.length; q += 2) c.push(Math.max(0, ranges[q]), Math.min(r.L, ranges[q + 1]));
+      mergeClosures(c);
+      lane.closures = c;
+    }
+  }
+
+  /** T5-N01: a road by key (knot ramps: their keys). */
+  roadByKey(key: string): Road | null {
+    return this.byKey.get(key) ?? null;
   }
 
   /** S08: a bridge piece of this highway / country route fell or was rebuilt (`rt.down` rows): lanes close over the

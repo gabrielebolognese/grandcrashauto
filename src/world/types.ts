@@ -52,6 +52,8 @@ export interface RoadEdge {
   net?: 'highway' | 'country' | 'spur';
   /** Part 4 (R01 → R02): biome road style id. */
   style?: string;
+  /** Part 4 (T5-N01): the knot ramp this edge is (its key), else undefined. */
+  knot?: string;
 }
 
 export interface RoadGraph {

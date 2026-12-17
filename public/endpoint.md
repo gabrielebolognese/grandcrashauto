@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 917 · 2026-12-17
+Endpoint version: 918 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8550,6 +8550,49 @@ Commands:
 Filmable scene: `teleport city; spawn tnt x8 ahead 40; spawn car x6 ahead 45; wait 2; explode; wait 0.15;
 shrapnel ride wheel; wait 6; shrapnel last` (add `shrapnel bolted on` first for the GoPro version).
 
+### T5-N01 · The Knot (stack interchanges)
+
+**The big highway junctions are stack interchanges**: tangles of curved concrete flyovers on slender piers, every
+ramp full of traffic (rush-hour density), sodium lamps along the parapets glowing at night. **Seaview Junction**
+(~1.3 km east of the city, where the east exit, the beach boulevard and the coastal highway meet) is the hero,
+**"The Knot"**: five levels (ground, 12, 24, 36, 52 m), express flyovers over the through road, U-turn loops and
+sweeping top-level loops, and **the Ramp to Nowhere**: an unfinished flyover that climbs to 64 m and ends in mid-air
+over the junction, aimed at the downtown skyline (rebar sticking out, knocked-over cones, a ROAD CLOSED sawhorse you
+smash through). Every 4-way highway junction is a 3–4-level stack (seeded, ~70 %), some 3-way junctions a 3-level
+trumpet-stack; country junctions stay flat. Ramps leave and join the highways through gaps in the guardrails ~0.5–0.9
+km before / after the node; they are in the nav graph (the GPS ribbon and `drive to` run over them, one-way).
+
+**Destruction**: every ramp is a chain of ~21 m deck pieces on piers (D03). Blow a pier (missile, tank shell, a truck
+at speed, `X` beside it): its spans swing down; **a falling span breaks the deck under it** after a short seeded delay
+(0.6–1.4 s), that one falls onto the next level, and so on: the decks **pancake level by level**, each stage a dust
+ring, a camera shake and a toast (`🏗️ THE KNOT · LEVEL 3 DOWN · STAGE 2`); the first drop within 400 m of you is a
+slow-motion breath. Cars on a falling span ride it down, lanes close over the gap, the lamps on fallen spans go dark.
+Within ~3 km a knot is fully built (decks, colliders, traffic, destructible); 3–7.4 km away it is a far silhouette.
+
+Commands:
+- `knot` / `knot list` → the knots near you: `1. The Knot (jCE) · 5 levels · 9 ramps · top deck 64 m · 1.2 km ·
+  9 ramps live, 0 deck pieces down`.
+- `knot go seaview` → fade, the car on the hero's highest flyover (a third of the way along, standing still).
+- `knot go ramp` → fade, the car on the Ramp to Nowhere 420 m before its lip, facing it (64 m up). Floor it: the
+  barricade bursts, you launch over the whole interchange toward downtown. The 🚧 RAMP context button (car, near the
+  lip) = launch assist (holds ~160 km/h and lifts you at the edge).
+- `knot go nearest` → the nearest knot (teleports there first if it is far; you are put on its top deck once it has
+  streamed in).
+- `knot collapse [level n]` → every pier of the lowest flyover level (or level n) of the nearest built knot blows,
+  0.4 s apart: the cascade. `knot cascade` = the same with the director on.
+- `knot rush` → rush hour: every ramp of the nearest knot packed with cars.
+- `knot rebuild` → every knot ramp restored (also Tab ▸ World ▸ Restore destruction).
+- `target knot` / `fly <jet> target knot` → a pier on the middle level of the nearest knot.
+- God menu: World ▸ Roads (top deck, Ramp to Nowhere, nearest knot, collapse, cascade, rush hour, rebuild);
+  Teleport ▸ Places: "The Knot (Seaview)", "Ramp to Nowhere", the nearest knots.
+- State: `gca.json().features.knots = { near: {key, name, d, built}, levels, ramps, fallen, cascadeStage, carsOnDecks,
+  stats }`.
+
+Filmable scenes:
+- Night launch: `knot go ramp; time 22:30; car; gas 8; turbo 2; wait 5` (five lit levels of traffic under you).
+- The pancake: `knot go seaview; knot rush; wait 4; knot collapse; wait 10` (watch from a plane: `fly hammerhead
+  target knot` first, or `cam orbit`).
+
 ### T5-N02 · Vertigo (helix car park)
 
 **A 40-floor open-sided helix car park in the start city**, on the downtown edge (the block north-west of the garage,
@@ -12072,6 +12115,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v918 · 2026-12-17:** Big highway junctions are now 3–5-level stack interchanges with traffic on every flyover; Seaview Junction east of the city is the 5-level hero with the Ramp to Nowhere (64 m up). Try 'knot go ramp' or Tab ▸ World ▸ Roads ▸ Collapse the nearest knot.
 
 - **v917 · 2026-12-17:** Frozen lakes and spawned ponds now have a hockey rink: painted lines in the ice, breakable boards, goals, floodlights and a 3-on-3 game chasing a real puck. Try 'ice rink go' (run it twice if no lake is frozen yet) and drive through the boards.
 
