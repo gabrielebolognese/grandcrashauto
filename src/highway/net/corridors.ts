@@ -2,7 +2,7 @@ import type { CorridorSegment } from '../../core/genTypes';
 import { allEdgesNearRect } from './net';
 import { KIND_NAMES, getRoute, peekRoute, routeMayMeet, type EdgeRoute } from './route';
 import { checkSeed, onSeedChange } from './terrainSample';
-import { airportPadSegments } from '../../features/airports/gen';
+import { KNOWN_MISS, airportPadSegments } from '../../features/airports/gen';
 import { arenaPadSegments } from '../../features/arenas/gen';
 import { chainPadSegments } from '../../features/chain/gen';
 import { farmPadSegments } from '../../features/farms/gen';
@@ -10,6 +10,20 @@ import { parkPadSegments } from '../../features/themepark/gen';
 import { rocketPadSegments } from '../../features/rocket/gen';
 import { townPadSegments } from '../../features/towns/gen';
 import { portPadSegments } from '../../features/ports/gen';
+
+/** ASK-T1-mxr3fr1o: options of `corridorsInRect` (reuse one object per caller: the call writes the outputs). */
+export interface CorridorQuery {
+  /**
+   * Never route an edge, place an airport cell or settle an S01 site (main-thread callers: no 15–150 ms cold-route
+   * stalls): unrouted edges and unplaced airport cells are skipped and counted in `misses` (S01 pads list only settled
+   * sites, uncounted). A caller seeing misses > 0 keeps its result provisional and asks again later.
+   */
+  cachedOnly?: boolean;
+  /** Out: what cachedOnly skipped (0 = the answer is complete). */
+  misses?: number;
+  /** Out (optional, pass an array): the keys of the skipped edges (route them sliced: `routeGen(key)` + `storeRoute`). */
+  missKeys?: string[];
+}
 
 /** Route keys whose generation threw on this thread: skipped from then on (a throwing route would re-route each query). */
 const FAILED = new Set<string>();
@@ -42,19 +56,34 @@ function report(what: string, err: unknown): void {
 export interface CorridorPeek {
   missed: number;
 }
-export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: number, peek?: CorridorPeek): CorridorSegment[] {
+/** T5 (ASK-T1-mxr3fr1o): the 5th argument is T3's `CorridorPeek` (routes only) or a `CorridorQuery` (cachedOnly: routes + pads). */
+export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: number, arg?: CorridorPeek | CorridorQuery): CorridorSegment[] {
+  const peek = arg && 'missed' in arg ? (arg as CorridorPeek) : undefined;
+  const q = arg && !peek ? (arg as CorridorQuery) : undefined;
   checkSeed();
   const out: CorridorSegment[] = [];
+  const cached = !!q?.cachedOnly;
+  if (q) {
+    q.misses = 0;
+    if (q.missKeys) q.missKeys.length = 0;
+  }
+  const apMiss0 = KNOWN_MISS.n;
   // R01: country roads too (terrain carving, map tiles) — except on huge rectangles (zoomed-out map tiles), where
   // they would be sub-pixel and cost thousands of routes
   const country = Math.max(maxX - minX, maxZ - minZ) <= 24000;
   // every road class and every route on its own (ASK-T4-mxqbfyts): one bad junction / route never costs the rect
   // its other corridors (terrain workers would lose all carving there, B26's main-thread trunks their road clearance)
-  for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country, onError: report })) {
+  for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country, onError: report, known: cached })) {
     if (FAILED.has(e.key)) continue;
     // ASK-T1 (Z09-d): an edge whose conservative hull misses the rect is never routed (a region's first touch routed
     // every edge within ~3 km: 0.5–1.7 s per terrain worker on a teleport arrival)
     if (!routeMayMeet(e.key, minX, minZ, maxX, maxZ)) continue;
+    // ASK-T1-mxr3fr1o: cachedOnly never routes (a cold route = 15–150 ms of terrain samples): skipped + reported
+    if (cached && peekRoute(e.key) === undefined) {
+      q!.misses!++;
+      q!.missKeys?.push(e.key);
+      continue;
+    }
     let r: EdgeRoute | null;
     try {
       if (peek) {
@@ -85,23 +114,24 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   }
   // S02: airport pads as formation strips (no trees on the airport, gravel under it)
   try {
-    airportPadSegments(minX, minZ, maxX, maxZ, out);
+    airportPadSegments(minX, minZ, maxX, maxZ, out, cached);
   } catch {
     /* never break terrain generation */
   }
   // S07: chain-reaction sites (refineries, depots, fireworks, power plants) as level gravel yards (no trees)
-  chainPadSegments(minX, minZ, maxX, maxZ, out);
+  chainPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // S03: big farm yards (+ their dirt tracks to the country road) as level gravel strips (no trees, no farmsteads)
   farmPadSegments(minX, minZ, maxX, maxZ, out);
   // S05: town lots beside the main street, squares, cross streets, water towers (level to the road, no trees)
   townPadSegments(minX, minZ, maxX, maxZ, out);
   // S06: stadiums, racetracks and derby bowls on level pads (no trees; the arena floor sits on top)
-  arenaPadSegments(minX, minZ, maxX, maxZ, out);
+  arenaPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // S10: theme parks on a level pad (no trees; the park floor sits on top)
-  parkPadSegments(minX, minZ, maxX, maxZ, out);
+  parkPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // S12: rocket launch complexes on a level pad (no trees)
-  rocketPadSegments(minX, minZ, maxX, maxZ, out);
+  rocketPadSegments(minX, minZ, maxX, maxZ, out, cached);
   // T5-N03: container terminals on a level pad at the quay (reclaimed shallows, no trees)
   portPadSegments(minX, minZ, maxX, maxZ, out);
+  if (q && cached) q.misses! += KNOWN_MISS.n - apMiss0; // unplaced airport cells (their pads are missing)
   return out;
 }

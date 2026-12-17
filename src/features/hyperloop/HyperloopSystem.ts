@@ -8,6 +8,7 @@ import type { FeatureSystem } from '../../game/features';
 import { earthHidden } from '../../world/flat';
 import type { DestructibleHandle } from '../damage/types';
 import { LOOP } from './config';
+import { AIRPORT_GATE, AirportCellsPending, airportCellKnown, airportSiteAtCell } from '../airports/gen';
 import { cellLinesJob, homeLine, lineY, profileJob, project, stationAtSection, type LoopLine } from './gen';
 import { cabinGeometry, podGeometry, portalGeometry, PYLON_H, pylonGeometry, pylonVariant, shaftGeometry, stationGeometry, tubeGeometry } from './geo';
 import { farLineMaterial, structMaterial, tubeMaterial } from './materials';
@@ -317,15 +318,37 @@ export class HyperloopSystem implements FeatureSystem {
 
   private queueCell(I: number, J: number, key: string): void {
     const seed = CONFIG.game.seed;
-    const job = cellLinesJob(I, J, seed);
+    let job = cellLinesJob(I, J, seed);
     let lines: LoopLine[] | null = null;
     let li = 0;
     let prof: Generator<void, void, void> | null = null;
+    // ASK-T1-mxr3fr1o: the S01 sites of a far 60 km cell need airport cells nobody placed yet (S01's settle reads
+    // them): with AIRPORT_GATE on, a cold one aborts the step (nothing memoized), goes to the placement worker and
+    // the job restarts once it's placed (its settled cells are memo hits). After 8 s: one cell per slice here.
+    let pending: number[] | null = null;
+    let waitT0 = 0;
     this.ctx.tasks.enqueue(NAME, () => {
       const t0 = performance.now();
+      if (pending) {
+        if (!this.cellsReady(pending, t0 - waitT0 > 8000)) return false;
+        pending = null;
+        job = cellLinesJob(I, J, seed);
+      }
       while (performance.now() - t0 < 1.5) {
         if (!lines) {
-          const r = job.next();
+          let r: IteratorResult<void, LoopLine[]>;
+          AIRPORT_GATE.on++;
+          try {
+            r = job.next();
+          } catch (err) {
+            if (!(err instanceof AirportCellsPending)) throw err;
+            pending = err.cells;
+            waitT0 = t0;
+            this.cellsReady(pending, false);
+            return false;
+          } finally {
+            AIRPORT_GATE.on--;
+          }
           if (r.done) lines = r.value.filter((l) => !this.lines.has(l.id));
           continue;
         }
@@ -342,6 +365,18 @@ export class HyperloopSystem implements FeatureSystem {
       }
       return false;
     });
+  }
+
+  /** Airport cells placed? Else they go to the placement worker (or, `sync` / no airports feature, one cell here). */
+  private cellsReady(cells: readonly number[], sync: boolean): boolean {
+    const api = this.ctx.airports;
+    if (api && !sync) return api.prefetchCells(cells);
+    for (let k = 0; k + 1 < cells.length; k += 2) {
+      if (airportCellKnown(cells[k], cells[k + 1])) continue;
+      airportSiteAtCell(cells[k], cells[k + 1]);
+      return false;
+    }
+    return true;
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────

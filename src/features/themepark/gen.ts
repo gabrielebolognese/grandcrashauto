@@ -117,12 +117,12 @@ let busy = false;
 const TYPES = [PARK_TYPE];
 
 /** Parks as flat formation strips (corridorsInRect, terrain workers): level to the floor − PAD_SINK, no trees. */
-export function parkPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
+export function parkPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[], cachedOnly = false): void {
   if (busy) return;
   busy = true;
   try {
     const reach = 300;
-    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, TYPES);
+    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, TYPES, cachedOnly);
     for (const s of list) {
       const hx = PARK_SIZE.hx + PAD_MARGIN, hz = PARK_SIZE.hz + PAD_MARGIN;
       const r = Math.sqrt(hx * hx + hz * hz);

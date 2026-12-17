@@ -149,12 +149,12 @@ let busy = false;
  * Arenas as flat formation strips (corridorsInRect, terrain workers): the terrain is cut / filled level to the floor
  * (minus PAD_SINK: my floor collider + meshes sit on top) under the footprint + a margin; no trees grow there.
  */
-export function arenaPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
+export function arenaPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[], cachedOnly = false): void {
   if (busy) return;
   busy = true;
   try {
     const reach = 560;
-    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, ARENA_TYPE_IDS);
+    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, ARENA_TYPE_IDS, cachedOnly);
     for (const s of list) {
       const k = arenaKindOf(s.type);
       if (!k) continue;

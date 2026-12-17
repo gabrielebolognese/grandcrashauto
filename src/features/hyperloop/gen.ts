@@ -3,6 +3,7 @@ import { Rng } from '../../core/rng';
 import { cellSiteCached, cellSiteJob, guaranteedStructureSites, PROBE, structureTypes } from '../structures/lattice';
 import type { StructureSite } from '../structures/types';
 import { LOOP } from './config';
+import { PAD_STATE } from '../airports/padHook';
 
 /**
  * Y09 · Hyperloop line generation. PURE (no three.js, no DOM, no ctx): ABSOLUTE metres, a function of the seed only,
@@ -169,7 +170,15 @@ export function* cellLinesJob(I: number, J: number, seed = CONFIG.game.seed): Ge
 
 /** Ground floor for the tube: natural height, the sea surface, a lake surface. */
 function floorAt(ax: number, az: number): number {
-  let h = PROBE.height(ax, az);
+  // ASK-T1-mxr3fr1o: NATURAL ground (airport pads off): a 20–60 km line would place every cold airport cell along it
+  // on the main thread (3–15 ms each); pads only level the ground and the tube clears it by LOOP.clearance anyway
+  PAD_STATE.off++;
+  let h: number;
+  try {
+    h = PROBE.height(ax, az);
+  } finally {
+    PAD_STATE.off--;
+  }
   if (!(h > 0)) h = Math.max(h, 0);
   const l = PROBE.lake(ax, az);
   if (l === l && l > h) h = l;

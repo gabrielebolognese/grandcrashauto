@@ -168,6 +168,34 @@ export function airportSiteAtCell(i: number, j: number): AirportSite | null {
   return site;
 }
 
+/**
+ * ASK-T1-mxr3fr1o · far sliced scans (the hyperloop's 60 km cells settling S01 wonder sites) must never place cold
+ * airport cells on the main thread (3–15 ms each, several per candidate: 1.1 s in T1's far-teleport profile). While
+ * `AIRPORT_GATE.on > 0`, `airportCellsGate` (called by S01's settle before any probe) throws `AirportCellsPending` listing
+ * the unplaced cells of its rect: nothing is memoized yet, so the caller requests them from the placement worker and
+ * retries its (memoized) job once they are known.
+ */
+export const AIRPORT_GATE = { on: 0 };
+
+export class AirportCellsPending extends Error {
+  /** Flat (i, j) pairs of the unplaced cells. */
+  constructor(readonly cells: number[]) {
+    super('airport cells pending');
+  }
+}
+
+/** Throws `AirportCellsPending` when the gate is on and a cell overlapping the ABSOLUTE rect is not placed yet. */
+export function airportCellsGate(minX: number, minZ: number, maxX: number, maxZ: number): void {
+  if (AIRPORT_GATE.on <= 0) return;
+  checkMemo();
+  let miss: number[] | null = null;
+  const i0 = Math.floor(minX / CELL), i1 = Math.floor(maxX / CELL);
+  const j0 = Math.floor(minZ / CELL), j1 = Math.floor(maxZ / CELL);
+  for (let j = j0; j <= j1; j++)
+    for (let i = i0; i <= i1; i++) if (!memo.has(cellKey(i, j))) (miss ??= []).push(i, j);
+  if (miss) throw new AirportCellsPending(miss);
+}
+
 /** Z02: is cell (i, j) placed already (memo hit, no placement)? The highway streamer waits for the worker instead. */
 export function airportCellKnown(i: number, j: number): boolean {
   checkMemo();
@@ -435,6 +463,7 @@ export function externalSitesInRect(minX: number, minZ: number, maxX: number, ma
 }
 
 // ─────────────────────────────── queries ───────────────────────────────
+
 /** Every site whose pad centre lies in cells overlapping the rectangle (+ the home airport when it overlaps). */
 export function airportSitesInRect(minX: number, minZ: number, maxX: number, maxZ: number, out: AirportSite[] = []): AirportSite[] {
   checkMemo();
@@ -516,8 +545,8 @@ export function airportPadBlend(ax: number, az: number, h: number): number {
 }
 
 /** Pad formations as corridor segments (trees keep off; road-level gravel under the airport), for corridorsInRect. */
-export function airportPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
-  const list = airportSitesInRect(minX - 2200, minZ - 2200, maxX + 2200, maxZ + 2200);
+export function airportPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[], knownOnly = false): void {
+  const list = knownOnly ? knownAirportSitesInRect(minX - 2200, minZ - 2200, maxX + 2200, maxZ + 2200) : airportSitesInRect(minX - 2200, minZ - 2200, maxX + 2200, maxZ + 2200);
   for (const s of list) {
     if (s.kind === 'branch') continue; // T4 hook (B16): branch strips sit on titan limbs, no ground formation
     if (s.kind === 'island') continue; // T3 hook (O02-b): islands.ts shapes the resort pad itself (no road pad into the sea)
@@ -575,10 +604,13 @@ export function knownAirportSitesInRect(minX: number, minZ: number, maxX: number
     for (let i = i0; i <= i1; i++) {
       const s = memo.get(cellKey(i, j));
       if (s) out.push(s);
+      else if (s === undefined) KNOWN_MISS.n++;
     }
   if (sources.length) externalSitesInRect(minX, minZ, maxX, maxZ, out);
   return out;
 }
+/** ASK-T1-mxr3fr1o: cells `knownAirportSitesInRect` skipped (unplaced) so far: corridorsInRect cachedOnly counts misses. */
+export const KNOWN_MISS = { n: 0 };
 
 /** Inside (or within `margin` m of) any airport pad — the highway planner routes around it. */
 export function insideAirportPad(ax: number, az: number, margin: number): boolean {

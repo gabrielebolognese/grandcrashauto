@@ -577,6 +577,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   window/document = main-thread mode for towns / farms; `iso.ts` lists isolated junctions; `sweep.ts` random rects).
   Main-thread cost stays: an uncached area routes synchronously (cold node: 1–15 s for the first query).
 
+- **Far-scan hitches (ASK-T1-mxr3fr1o, Z09-g profile)**:
+  - `corridorsInRect(minX, minZ, maxX, maxZ, q?: CorridorQuery)`: `q.cachedOnly` = never route (`peekRoute`
+    undefined → skipped, `q.misses++`, `q.missKeys?.push(key)`), spurs `known` only, airport pads from placed cells
+    only (`knownAirportSitesInRect`, misses counted through `KNOWN_MISS`), S01 pads (chain / arenas / parks / rocket,
+    new last param `cachedOnly`) from settled sites only (uncounted). For T3 (Terrain.heightAt far) / T4 (giants,
+    neontitan, neoncity): reuse one query object, treat misses > 0 as provisional. T3 landed `CorridorPeek
+    { missed }` (routes only, used by carve.ts / giants) in the same 5th argument at the same time: the two are told
+    apart by `'missed' in arg`; never add a `missed` field to CorridorQuery.
+  - S01 airport gate: `airports/gen.ts` `AIRPORT_GATE.on` + `airportCellsGate(rect)` (T5 hook at the top of T4's
+    `structures/lattice.ts settle()`, rect = radius + 3400 = what settle + accept read) throws `AirportCellsPending`
+    (flat i,j list) BEFORE any probe: nothing memoized, the job restarts. Only the hyperloop's `queueCell` turns it on
+    (around each `job.next()`); it waits on `ctx.airports.prefetchCells(cells)` (new AirportsApi method: placement
+    worker, ≤ 2 in flight), after 8 s one cell per slice on the main thread. NEVER turn the gate on around code with a
+    catch-all between it and settle (airports `externalSitesInRect` swallows throws → wrong memo).
+  - Hyperloop `profileJob` samples NATURAL ground (`PAD_STATE.off`): a 60 km line no longer places every airport cell
+    along it.
+
 - **S06 Stadiums & arenas** (`src/features/arenas/`, slot postVehicle, `ctx.features.arenas`): three S01 lattice
   types in gen.ts (`arena.stadium|track|derby`, pads = level 'road' corridor strips, R01 gates, guarantees). ArenaSystem
   = shared kit + warm-up, D01 hit dispatch, ragdoll budget, ONE engine voice (nearest `Arena.engine?`). Stadium.ts

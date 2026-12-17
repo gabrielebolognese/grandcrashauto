@@ -12,7 +12,7 @@ import type { AirportData, AirportKind, StandData } from '../../world/types';
 import { planeCfg } from '../../plane/FlightModel';
 import { PlaneGear } from '../../plane/PlaneGear';
 import type { PlaneTypeId, PlaneVisual } from '../../plane/types';
-import { CELL, HOME_SITE, airportSiteAtCell, airportSiteById, externalSitesInRect, padDistance, type AirportSite } from './gen';
+import { CELL, HOME_SITE, airportCellKnown, airportSiteAtCell, airportSiteById, externalSitesInRect, padDistance, type AirportSite } from './gen';
 import { AIRPORTS } from './config';
 import { ApronLife } from './ApronLife';
 import { FarPlanes, STATIC_DMG } from './FarPlanes';
@@ -78,6 +78,12 @@ export interface AirportsApi {
   takeOff(ref: string, type?: string): string;
   /** The plane "Take off here" uses (the last one you flew; god menu World → Airports changes it). */
   takeOffType: string;
+  /**
+   * ASK-T1-mxr3fr1o: get airport cells placed OFF the main thread (flat (i, j) pairs, e.g. AirportCellsPending.cells).
+   * True when they are all placed; else the unplaced ones go to the placement worker (≤ 2 in flight: call again next
+   * frame). Without a worker: one cell per call on the main thread (bounded hitch).
+   */
+  prefetchCells(cells: readonly number[]): boolean;
 }
 
 interface StaticPlane {
@@ -443,6 +449,23 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     const c = this.scanQueue.shift();
     if (!c) return;
     this.knowCell(c[0], c[1]);
+  }
+
+  prefetchCells(cells: readonly number[]): boolean {
+    let ready = true;
+    let sync = false;
+    for (let k = 0; k + 1 < cells.length; k += 2) {
+      const i = cells[k], j = cells[k + 1];
+      if (airportCellKnown(i, j)) continue;
+      ready = false;
+      if (this.placer.ok) {
+        if (!this.placer.isPending(`${i}_${j}`) && !this.placer.request(i, j)) break; // 2 in flight: next frame
+      } else if (!sync) {
+        sync = true;
+        this.knowCell(i, j);
+      }
+    }
+    return ready;
   }
 
   private knowCell(i: number, j: number): AirportSite | null {

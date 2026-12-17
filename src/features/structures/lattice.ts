@@ -3,7 +3,7 @@ import { BIOMES } from '../../terrain/biomes/registry';
 import { ringAt, sampleBiome } from '../../terrain/gen/field';
 import { baseHeight, coastDistance, lakeLevelAt } from '../../terrain/gen/height';
 import { hash2 } from '../../terrain/gen/noise';
-import { airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
+import { airportCellsGate, airportSitesInRect, padDistance, type AirportSite } from '../airports/gen';
 import { PAD_STATE } from '../airports/padHook';
 import type { StructureProbe, StructureSite, StructureType } from './types';
 import { len2 } from '../../core/math';
@@ -127,6 +127,9 @@ function settle(t: StructureType, ax: number, az: number, yaw: number, seed: num
   // ASK-T1-mxr3fqxe: a wonder's accept probes only inside its own radius, and a site whose radius (+400) meets an
   // airport pad + blend is rejected just below: natural heights give the same verdicts without placing the cold 9 km
   // airport cells around every rejected candidate (1.2 s of airportPadBlend in T1's far-teleport profile)
+  // T5 hook (ASK-T1-mxr3fr1o): sliced far scans (AIRPORT_GATE on) never place airport cells here: unplaced cells of
+  // the rect below throw AirportCellsPending before any probe (nothing memoized) and go to the placement worker
+  airportCellsGate(ax - t.radius - 3400, az - t.radius - 3400, ax + t.radius + 3400, az + t.radius + 3400);
   const natural = t.family === 'wonder';
   if (natural) PAD_STATE.off++;
   let ay: number;

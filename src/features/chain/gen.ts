@@ -215,12 +215,12 @@ let busy = false;
  * Chain sites as flat formation strips (corridorsInRect, terrain workers): the terrain is cut / filled level to the
  * site floor under the footprint (+ a margin) and blends out beyond it; no trees grow on corridor strips.
  */
-export function chainPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
+export function chainPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[], cachedOnly = false): void {
   if (busy) return; // a site's own placement queried the corridors (never: accept reads chords, not corridors)
   busy = true;
   try {
     const reach = 420;
-    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, CHAIN_TYPE_IDS);
+    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, CHAIN_TYPE_IDS, cachedOnly);
     for (const s of list) {
       const k = kindOfType(s.type);
       if (!k) continue;

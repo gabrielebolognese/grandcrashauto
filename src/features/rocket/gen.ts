@@ -236,12 +236,12 @@ const PAD_MARGIN = 24;
 let busy = false;
 
 /** The complex as level formation strips (corridorsInRect, terrain workers): cut / fill to the pad floor, no trees. */
-export function rocketPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[]): void {
+export function rocketPadSegments(minX: number, minZ: number, maxX: number, maxZ: number, out: CorridorSegment[], cachedOnly = false): void {
   if (busy) return;
   busy = true;
   try {
     const reach = 640;
-    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, [ROCKET_TYPE]);
+    const list = sitesInRect(minX - reach, minZ - reach, maxX + reach, maxZ + reach, CONFIG.game.seed, SCRATCH, [ROCKET_TYPE], cachedOnly);
     for (const s of list) {
       const hx = SITE.hx + PAD_MARGIN, hz = SITE.hz + PAD_MARGIN;
       const r = Math.sqrt(hx * hx + hz * hz);
