@@ -21,6 +21,7 @@ const _rot = { x: 0, y: 0, z: 0, w: 1 };
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _t = { x: 0, y: 0, z: 0 };
+const _ct = new THREE.Vector3();
 
 export class Elevator {
   readonly cab = new THREE.Group();
@@ -128,6 +129,7 @@ export class Elevator {
     if (this.doors) this.doors.visible = false;
     this.callT = 4;
     this.hold = this.riding;
+    this.z.sound.ding(this.cabPoint(0, 2, 0, _v));
     if (this.riding) {
       this.rides++;
       this.z.ctx.events.emit('toast', { text: s === 2 ? '🏙 Zenith top deck · 1 020 m · the ramp points at the lake (south)' : s === 1 ? '☕ Zenith café deck · 560 m' : '🏙 Zenith plaza', ms: 2600 });
@@ -167,7 +169,7 @@ export class Elevator {
       if (this.riding && this.moving && dy < -0.3) {
         const ch = z.ctx.vehicle?.active ? z.ctx.vehicle.chassis : null;
         if (ch) {
-          const t = ch.translation();
+          const t = ch.translation(_ct);
           _t.x = t.x;
           _t.y = _v.y + 1.2;
           _t.z = t.z;
@@ -202,6 +204,12 @@ export class Elevator {
       if (rem - step < 0.005) this.arrive(stopY === LIFT.lower ? 1 : this.target);
     }
     this.writeBody();
+    // the deck openings are barred unless the cab waits there
+    for (let i = 0; i < 2; i++) {
+      const g = this.z.gates[i];
+      const open = !this.moving && this.at === i + 1;
+      if (g && g.isEnabled() === open) g.setEnabled(!open);
+    }
   }
 
   /** Cab-local point → LOCAL scene through the module the cab is in. */

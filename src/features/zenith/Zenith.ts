@@ -20,6 +20,12 @@ import { Damper } from './Damper';
 import { Fall } from './Fall';
 import { Elevator } from './Elevator';
 import { Cradle } from './Cradle';
+import { ZenSound } from './sound';
+
+/** D02's dust wall (not on ICityDamage: reached structurally, optional). */
+interface DustRing {
+  ring(cx: number, y: number, cz: number, r: number, count: number, speed: number, size0: number, size1: number, life: number, alpha: number, floorY: number, up?: number): void;
+}
 
 const NAME = 'zenith';
 const _v = new THREE.Vector3();
@@ -65,6 +71,8 @@ export class Zenith implements FeatureSystem {
   readonly bodies: (RAPIER_T.RigidBody | null)[] = [];
   readonly handles: (DestructibleHandle | null)[] = [];
   private paneCols: (RAPIER_T.Collider | null)[] = [];
+  /** Barriers across the lift openings (café, top), off while the cab is there. */
+  readonly gates: (RAPIER_T.Collider | null)[] = [null, null];
   readonly paneBroken = new Uint8Array(24);
   readonly damper: Damper;
   readonly fall: Fall;
@@ -94,7 +102,11 @@ export class Zenith implements FeatureSystem {
   private kickZ = 0;
   broken = 0;
 
+  readonly sound: ZenSound;
+  private groanT = 0;
+
   constructor(readonly ctx: GameContext) {
+    this.sound = new ZenSound(ctx);
     for (let i = 0; i < N_MOD; i++) {
       this.modPos.push(new THREE.Vector3(0, modY0(i), 0));
       this.modQ.push(new THREE.Quaternion());
@@ -259,6 +271,7 @@ export class Zenith implements FeatureSystem {
         for (const zs of [-1, 1]) add(RAPIER.ColliderDesc.cuboid(hx, 0.6, 0.15).setTranslation(cx, top + 0.6, zs * (CAFE.halfZ - 0.15)), 'metal');
         const hz = (CAFE.halfZ - LIFT.half - 0.5) / 2;
         for (const zs of [-1, 1]) add(RAPIER.ColliderDesc.cuboid(0.15, 0.6, hz).setTranslation(CAFE.x1 - 0.15, top + 0.6, zs * (LIFT.half + 0.5 + hz)), 'metal');
+        this.gates[0] = add(RAPIER.ColliderDesc.cuboid(0.2, 0.9, LIFT.half + 0.5).setTranslation(CAFE.x1 - 0.25, top + 0.9, 0), 'metal');
       }
       if (k === N_BODY - 1) {
         const top = H_ROOF - y0;
@@ -266,6 +279,7 @@ export class Zenith implements FeatureSystem {
         const ax = (CROWN.armX0 + CROWN.armX1) / 2, ahx = (CROWN.armX1 - CROWN.armX0) / 2;
         add(RAPIER.ColliderDesc.cuboid(ahx, CROWN.thick / 2, CROWN.armHalfZ).setTranslation(ax, top - CROWN.thick / 2, 0), 'concrete');
         for (const zs of [-1, 1]) add(RAPIER.ColliderDesc.cuboid(ahx, 0.6, 0.15).setTranslation(ax, top + 0.6, zs * (CROWN.armHalfZ - 0.15)), 'metal');
+        this.gates[1] = add(RAPIER.ColliderDesc.cuboid(0.2, 0.9, CROWN.armHalfZ - 0.3).setTranslation(CROWN.armX1 - 0.25, top + 0.9, 0), 'metal');
         // parapet
         for (let i = 0; i < 48; i++) {
           const a = ((i + 0.5) / 48) * Math.PI * 2;
@@ -538,6 +552,19 @@ export class Zenith implements FeatureSystem {
     return Math.max(best, lobeW(s) / 2);
   }
 
+  /** A rolling wall of dust (D02's dust wall when it runs, else fx puffs). LOCAL point, radius r. */
+  dustRing(p: THREE.Vector3, r: number, big: number): void {
+    const dw = (this.ctx.cityDamage as unknown as { dust?: DustRing } | undefined)?.dust;
+    try {
+      if (dw) {
+        dw.ring(p.x, p.y + 2, p.z, r, 10 + 14 * big, 14 + 16 * big, 10 + 8 * big, 30 + 30 * big, 9 + 4 * big, 0.85, p.y, 0.5);
+        dw.ring(p.x, p.y + 12 * big, p.z, r * 0.6, 6 + 8 * big, 5 + 6 * big, 14 + 10 * big, 40 + 30 * big, 11, 0.7, p.y, 2.2);
+      } else this.ctx.fx.dust(p, 3 + 3 * big);
+    } catch {
+      /* fx gone */
+    }
+  }
+
   markMask(): void {
     this.maskDirty = true;
   }
@@ -552,6 +579,11 @@ export class Zenith implements FeatureSystem {
     const h = 300 + Math.random() * (H_ROOF - 320);
     const ang = Math.random() * Math.PI * 2;
     this.breakAt(ang, h, Math.random() < 0.3 ? 1 : 0, true);
+    this.groanT -= ZEN.sway.popEvery;
+    if (this.groanT <= 0 && this.dist < 4000) {
+      this.groanT = 7;
+      this.sound.groan(this.localOf(0, 600, 0, _v), 5, Math.min(1.5, A / 5));
+    }
   }
 
   // ─────────────────────────────── LED ───────────────────────────────

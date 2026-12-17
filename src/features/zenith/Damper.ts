@@ -138,6 +138,7 @@ export class Damper {
       /* fx gone */
     }
     if (z.dist < 900) z.ctx.cameraRig.shake(0.25, 0.4);
+    z.sound.snap(_p);
     z.ctx.events.emit('zenith.cable', { cut: this.cut });
     if (this.cut >= ZEN.damper.dropAt) this.drop();
     else z.ctx.events.emit('toast', { text: `⛓ Zenith damper: cable ${this.cut}/8 snapped · the ball swings wider`, ms: 1800 });
@@ -302,6 +303,7 @@ export class Damper {
     for (let i = 0; i < 3; i++) z.breakAt(LOBE_A[i] + (Math.random() - 0.5) * 0.6, h + Math.random() * 4, 1, i < 2);
     z.breakAt(Math.random() * Math.PI * 2, h, 0, false);
     z.modLocal(modOf(h), 0, h, 0, _p);
+    z.sound.crunch(_p, 0.55);
     if (z.dist < 1500) z.ctx.cameraRig.shake(0.18, 0.35);
     z.ctx.events.emit('zenith.floor', { floor: Math.round(h / 5.1) });
   }
@@ -311,6 +313,7 @@ export class Damper {
     this.atriumSmashed = true;
     const z = this.z;
     if (z.atriumGlass) z.atriumGlass.visible = false;
+    z.sound.crunch(z.modLocal(ATRIUM_MOD, 0, DAMPER.anchorY - 20, 0, _p), 0.4, true);
     for (let i = 0; i < 6; i++) {
       const a = ang + (i - 2.5) * 0.9;
       const h = DAMPER.anchorY - 30 + Math.random() * 20;
@@ -350,6 +353,8 @@ export class Damper {
       /* fx gone */
     }
     z.ctx.game.slowMo(0.45, 1.4);
+    z.sound.crunch(_p, 1);
+    z.sound.crunch(_p, 0.5, true);
     if (z.dist < 2500) z.ctx.cameraRig.shake(0.5, 0.8);
     z.ctx.events.emit('zenith.damper', { state: 'out' });
     if (this.body) this.body.setEnabled(true);
@@ -404,6 +409,7 @@ export class Damper {
     } catch (err) {
       reportError('[zenith] ledge impact failed', err);
     }
+    z.sound.crunch(_p, 0.85);
     const ang = Math.atan2(zz, x);
     z.breakAt(ang, y + 2, 3, true);
     z.breakAt(ang + 0.15, y - 6, 2, true);
@@ -430,6 +436,8 @@ export class Damper {
       reportError('[zenith] damper landing failed', err);
     }
     z.ctx.game.slowMo(0.4, 1.2);
+    z.sound.crunch(_p, 1);
+    z.dustRing(_p, 16, 0.6);
     if (z.dist < 4000) z.ctx.cameraRig.shake(Math.min(1, 0.4 + vin / 120), 1.2);
     // roll on: keep the horizontal speed, at least rollSpeed toward the lake
     const vh = Math.sqrt(this.vx * this.vx + this.vz * this.vz);

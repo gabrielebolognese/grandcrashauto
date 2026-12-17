@@ -123,6 +123,17 @@ registerFeature({
       },
       onPress: () => toast(ctx, damperCmd(s, 8), 2600),
     });
+    // HUD: ↔ SWAY 6.8 m while it moves (or the damper is gone), within 3 km
+    const chip = ctx.ui.addButton({
+      id: 'zenith.sway', slot: 'chip', label: 'SWAY', icon: '↔', modes: 'all', priority: 3,
+      visible: () => {
+        if (!driving() || s.dist > 3000 || !s.standing) return false;
+        const a = s.sway.amp;
+        const show = a > 1 || s.damper.state !== 'hung' || s.stormT > 0;
+        if (show) chip.setLabel(`SWAY ${a.toFixed(1)} m${s.damper.state !== 'hung' ? ' · NO DAMPER' : ''}`);
+        return show;
+      },
+    });
     ctx.ui.addButton({
       id: 'zenith.go', slot: 'context', label: '🏙 ZENITH', icon: '🏙', modes: 'all', priority: 1,
       visible: () => driving() && s.standing && s.dist < ZEN.buttonRange && s.dist > 160 && !onTower(s),

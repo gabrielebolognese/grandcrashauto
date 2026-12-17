@@ -141,6 +141,9 @@ export class Fall {
     this.poseSegments(0);
     for (let k = kh + 1; k < N_MOD; k++) this.centre(k, this.prev[k]);
     z.ctx.game.slowMo(ZEN.fall.slowmo, ZEN.fall.slowFor);
+    z.localOf(0, yh + MOD_H, 0, _p);
+    z.sound.groan(_p, 9, 1.6);
+    z.sound.crunch(_p, 1);
     if (z.dist < 4000) z.ctx.cameraRig.shake(0.9, 1.6);
     const compass = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'][((Math.round(dir / (Math.PI / 4)) % 8) + 8) % 8];
     z.ctx.events.emit('zenith.fall', { kind: 'topple', module: kh, why });
@@ -314,6 +317,8 @@ export class Fall {
     } catch {
       /* fx gone */
     }
+    z.sound.crunch(_p, 0.9);
+    z.sound.groan(_p, 4, 1.2);
     z.ctx.events.emit('zenith.fall', { kind: 'joint', module: j, why: 'bend' });
   }
 
@@ -396,7 +401,10 @@ export class Fall {
   }
 
   private release(s: Segment): void {
+    if (s.free) return;
     s.free = true;
+    // whatever hangs on it goes free too (its pivot would freeze in the air)
+    for (const c of this.segs) if (c.parent === s && !c.free) this.release(c);
     for (let k = s.k0; k <= s.k1; k++) {
       const f = this.makeFree(k);
       // velocity from the rigid motion: centre now − before
@@ -516,8 +524,9 @@ export class Fall {
         _v.add(r);
         z.ctx.damage?.apply({ position: _v, radius: ZEN.fall.hitR, impulse: dmg, kind: 'crush', source: 'zenith.fall', sourceRef: z, legacyEvent: i === 0 });
         z.ctx.features.traffic?.blast(_v, ZEN.fall.hitR + 10, 2.5);
-        z.ctx.fx.dust(_v, 6);
+        if (!water) z.dustRing(_v, ZEN.fall.hitR * 0.7, i === 0 ? 1 : 0.6);
       }
+      z.sound.crunch(_v, 1);
       _v.copy(_p).add(r);
       _v.y = g + r.y;
       if (water) {
@@ -610,6 +619,8 @@ export class Fall {
       } catch {
         /* fx gone */
       }
+      z.sound.crunch(_p, 0.8);
+      if (k % 3 === 0) z.dustRing(_p, 45, 0.8);
       // windows pop in rings above the crush line
       for (let r = 1; r <= 3; r++) breakRing(z.U, modY0(k) + MOD_H * (0.5 + r * 0.7), 2);
       z.markMask();
@@ -638,6 +649,8 @@ export class Fall {
       try {
         z.ctx.features.shockwave?.spawn({ position: _p, tier: 'huge', reach: 600, dv: 14, source: 'zenith.implode', strength: 1.2 });
         z.ctx.damage?.rubble.addPile({ center: _p, halfX: 55, halfZ: 55, height: 34, look: 'concrete', smoke: 1 });
+        z.dustRing(_p, 70, 1.4);
+        z.sound.crunch(_p, 1);
         z.ctx.damage?.apply({ position: _p, radius: 90, impulse: 30, kind: 'crush', source: 'zenith.implode', sourceRef: z, legacyEvent: true });
         z.ctx.glass?.shatterSphere(_p, 500, { source: 'zenith.implode' });
       } catch (err) {

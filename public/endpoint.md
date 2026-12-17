@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1206 · 2026-12-17
+Endpoint version: 1207 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10932,14 +10932,15 @@ the horizon (far silhouette beyond ~7 km). Plaza: two fountains, flag poles, a d
 on the east side (from the east street, `zenith-plaza`).
 
 - **Glass car elevator**: drive into the glass cab under the east canopy and stop (1 s), or tap ⬆ ELEVATOR: it rides
-  the outside of the east lobe at 30 m/s with ease, ≈ 45 s to the top, the city shrinking under your wheels. Stops:
+  the outside of the east lobe at 30 m/s with ease, ≈ 45 s to the top, the city shrinking under your wheels. Barriers close the
+  deck openings while the cab is away. Stops:
   plaza · 560 m café deck (parasols, `⏸ STOP 560 m` while rising) · 1 020 m top deck. Waiting at a stop calls it.
 - **Top deck (1 020 m)**: a 72 m disc round the needle, a parapet, a **launch ramp on the south edge pointed at the
   lake** (gas: ~30 m/s at the lip = the longest free fall in the city, slow-mo at the lip, a `zenith` stunt on the
   landing) and a **glass-floored cantilever** on the west edge (24 panes: park on them or land a jump on them and
   they give way: 1 km of nothing).
 - **Sway**: a 2-DOF modal model (11 s period) driven by the wind (mean lean ∝ wind², gusts near the mode) and every
-  F01 blast within 1.5 km. The **900 t gold damper ball** hangs on 8 glowing cables in the glass atrium at
+  F01 blast within 1.5 km (HUD chip `↔ SWAY 2.4 m` within 3 km while it moves). The **900 t gold damper ball** hangs on 8 glowing cables in the glass atrium at
   918–969 m and swings against it.
 - **Cut the damper**: shoot the 8 cable anchors (D01 hp 180 each: one missile into the atrium does it), the
   ⛓ CUT DAMPER context button (on a deck or within 400 m of the atrium) or `zenith damper`. Each cut cable lets it
@@ -15828,6 +15829,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1207 · 2026-12-17:** Zenith now groans as it sways or falls, cables twang when they snap, the damper ball and falling modules crunch, landings roll out wide dust walls; a ↔ SWAY chip shows the roof sway within 3 km, and the elevator openings are barred when the cab is away. Try: zenith storm; zenith cut 8.
 
 - **v1206 · 2026-12-17:** When your Leviathan hits the beach the camera cuts to a ground camera on the shore ahead (letterboxed, slow-mo crunch) for a few seconds, then back. Try 'leviathan here; leviathan beach downtown'.
 
