@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 756 · 2026-12-17
+Endpoint version: 757 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10009,6 +10009,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v757 · 2026-12-17:** Planned: a scrapyard with toppling car towers, a crusher and a shredder; a rocket-sled Crash Lab up to Mach 1; and Colossus, a 240 m bucket-wheel excavator that eats cities.
 
 - **v756 · 2026-12-17:** Planned: wormhole gate portals (7), stasis domes that freeze time and store force (8), and god strings that tie anything to anything (9).
 
