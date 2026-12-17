@@ -706,7 +706,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     34-hole bench + E05 `slides.start` rock 1.6 s later (rockfall fallback)), `saltstop.ts` (SaltRoad lines only on 100 m
     stretches whose ground is within 0.25 m of floorY; SaltStop root at the sampled ground, +Z along the road, road
     centre at local x = +40, facades face +X; `chain.addGasStation` ABSOLUTE; 'chain.blast' within 140 m walks the fire
-    to sign → diner → motel; shared `neonMaterial()` emissive × vColor, buzz flicker), `haboob.ts` (ShaderMaterial shell
+    to sign → diner → motel; shared `neonMaterial()` emissive × vColor, buzz flicker; the MIRAGE = shared ShaderMaterial
+    `mirageMaterial()` on 200 m quads over the asphalt: band 150 m–2 km, grazing only (uCamH / d), noon × dry × !low),
+    `haboob.ts` (ShaderMaterial shell
     with FAR_SQUASH, ABSOLUTE front placed every frame (noOriginShift), sky preset 'desert.haboob' pushed and its weight
     driven through the new `env.setSkyOverrideWeight`, particle override 'dust'), `tumbleweed.ts` (pooled balls, wind
     force on the slip + hops, burst by a fast car), `gauntlet.ts` (plane-crossing test per arch, real-time clock only in
@@ -831,7 +833,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `scripts/scenarios/b04.mjs` not written (user rule: no scenario scripts); S08 picks its own dams (no B04-specific
   250 × 600 m dam above a resort); 4 of 12 bench resorts have no cable car (no clear 1.5–2.5 km line); far silhouettes
   of the jump (W04) not done; cows / cowbells are data for C05 / F11.
-- **B05 follow-ups:** heat shimmer post (postFx owner) not done; S12 launch site / S05 ghost town / V04 drivable haul
+- **B05 follow-ups:** heat shimmer POST (postFx owner) not done (the salt road has its own mirage band); S12 launch site / S05 ghost town / V04 drivable haul
   trucks are data only; `scripts/scenarios/b05.mjs` not written (user rule); haboob audio (wind roar) for F11; F01
   "orange dust skirts" explosion style; G10 must add the 'sandstorm' kind (the desert module starts a haboob when
   `env.weather.kind === 'sandstorm'`, cooldown 240 s); the salt road is a painted strip + line mesh (R01/R02 may route a

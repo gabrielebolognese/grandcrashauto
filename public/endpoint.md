@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 672 · 2026-12-17
+Endpoint version: 673 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8926,6 +8926,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v673 · 2026-12-17:** Internal notes for the red desert (no gameplay change).
 
 - **v672 · 2026-12-17:** Drive the red desert's salt highway at midday (salt go): watery mirage pools shimmer on the asphalt ahead and recede as you close in.
 
