@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 662 · 2026-12-17
+Endpoint version: 663 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1224,7 +1224,8 @@ everything squishes and sprinkles fly. `soda go car; gas; wait 4; geyser`.
 - **Licorice arches:** red twisted licorice arches 25–50 m tall stand alone on the dunes (1 per ~40 ha): fly or drive
   through them; blasts shatter them into candy chips.
 - **Commands:** `candy [status|go|soda|geyser|cake|globe|gumballs|wobble|restore]`, `soda go [car|air]`, `geyser`,
-  `cake go [great] [air|top]`, `cake collapse`, `globe go [air]`, `gumballs`. Target words for `fly … target`: `soda`, `cake`,
+  `cake go [great] [air|top]`, `cake collapse`, `globe go [air]`, `gumballs`. Aliases: `sugarlands` = `candy`,
+  `sodageyser` = `geyser`, `cakemountain` = `cake`, `gumballglobe` = `globe`, `gumballflood` = `gumballs`. Target words for `fly … target`: `soda`, `cake`,
   `globe` / `gumball` (aims at the middle of the glass). `gca.json().features.candy`: `{ cakesCollapsed, near, sodaLakes, geysers,
   eruptions, launched, discs, popped, wobbled, globe, globesBroken, gumballs, gumballsRapier, gumballsFrozen }`;
   `gca.json().features.world.biome` is `'candy'` inside.
@@ -6294,7 +6295,7 @@ vibration). They are heat-seekers: flares (H / pad SPECIAL2 / phone FLARES in a 
 draws them. A hit on an airliner breaks its parts like any missile (engines on fire, wings off).
 
 Commands (`gca.do("…")`):
-- `sam`: list the live sites (rounds, HOSTILE, distance) and the SAMs in flight.
+- `sam` (alias `sams`): list the live sites (rounds, HOSTILE, distance) and the SAMs in flight.
 - `sam here`: a hostile quad site 1.2 km in front of the camera (shoots at you within 6 km). `sam here calm` = sky
   planes only. `sam off` removes it.
 - `gca.json().features.sam` = `{ sites, inFlight, atPlayer, fired }`.
@@ -8829,6 +8830,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v663 · 2026-12-17:** Integration health check: build and desktop + phone smoke clean; the candy (sugarlands, sodageyser, cakemountain, gumballglobe, gumballflood) and SAM (sams) command aliases are now in the endpoint.
 
 - **v662 · 2026-12-17:** While Vantor is on, low taiko-style fight drums keep the beat (tune or mute with rival.drums in ?debug). Spawn him as the hero with `rival spawn`.
 

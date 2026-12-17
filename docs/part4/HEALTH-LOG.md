@@ -20,6 +20,19 @@ reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-pa
 Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs
 `scripts/ownership.mjs`, the cross-lane edit lint).
 
+## 2026-12-17 00:12 UTC · HEALTH-639 · main d3066c4 (endpoint v654) · YELLOW → fixed
+- Checks: typecheck ok (land gate) · build ok · smoke desktop ok (drive, explode, wreck, reset; load 85 s at 95 % CPU,
+  1.8 GB free) · smoke phone ok (load 38 s) · page errors none · overlay none · console: SwiftShader ReadPixels stalls
+  only · alerts.md: no open alert · endpoint: v654 = changelog head · static (`--since e8cdcc4`, 11 commits): 5 FAIL
+  fixed, shared files add-only, ownership 3 cross-lane edits all marked
+- Perf (smoke, quality medium, desktop / phone): 119 / 114 calls · 403k / 299k tris · 454 / 434 bodies · 378 / 364 MB ·
+  149 / 149 programs (phone tris 246k → 299k: at the 300k phone budget; calls +12)
+- Broke: undocumented aliases: B18 `sugarlands` / `sodageyser` / `cakemountain` / `gumballglobe` / `gumballflood`
+  (src/features/biome-candy), S09 `sams` (src/missiles/SamSites.ts)
+- Action: aliases added to public/endpoint/features/B18.md and S09-sam.md
+- Watch: phone triangles at the budget (the smoke spawn is in the city, so not the new candy biome: Z07 should look) ·
+  `dams` (S08) still without `ids` · heap 378 MB. Next run: `--since d3066c4`.
+
 ## 2026-12-17 23:46 UTC · HEALTH-621 · main 9ac9a47 (endpoint v636) · YELLOW → fixed
 - Checks: typecheck ok · build ok · smoke desktop ok (drive, explode, wreck, reset; load 74 s at 95 % machine CPU) ·
   smoke phone INCONCLUSIVE (booted to `driving`, 0 errors, first screenshot starved: machine 98 % CPU, 2.9 GB free) ·

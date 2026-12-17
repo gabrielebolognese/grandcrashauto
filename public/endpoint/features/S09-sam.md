@@ -8,7 +8,7 @@ vibration). They are heat-seekers: flares (H / pad SPECIAL2 / phone FLARES in a 
 draws them. A hit on an airliner breaks its parts like any missile (engines on fire, wings off).
 
 Commands (`gca.do("…")`):
-- `sam`: list the live sites (rounds, HOSTILE, distance) and the SAMs in flight.
+- `sam` (alias `sams`): list the live sites (rounds, HOSTILE, distance) and the SAMs in flight.
 - `sam here`: a hostile quad site 1.2 km in front of the camera (shoots at you within 6 km). `sam here calm` = sky
   planes only. `sam off` removes it.
 - `gca.json().features.sam` = `{ sites, inFlight, atPlayer, fired }`.
