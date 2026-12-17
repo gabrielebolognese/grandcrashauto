@@ -27,6 +27,7 @@ import { seaSigned } from '../../terrain/gen/geo';
 import { hasSkyPreset, SkyOverride, type SkyOverrideHandle, type SkyStateView } from './skyOverride';
 import './api';
 import { len2 } from '../../core/math';
+import { registerCameraFollower } from '../../camera/pip/followers';
 
 /**
  * Environment (SPEC §5 look/water, PART2 ocean & altitude, PART3 §5 day/night + §6 weather + §7 turbo post).
@@ -498,6 +499,7 @@ export class Environment implements IEnvironment {
     scene.add(this.screen.mesh);
     this.particles = new AmbientParticles();
     scene.add(this.particles.mesh);
+    this.registerPipFollowers();
 
     // Clock from the save (legacy timeOfDay presets map onto setTime shortcuts).
     const savedHours = (save.data as { clockHours?: number }).clockHours;
@@ -1343,6 +1345,21 @@ export class Environment implements IEnvironment {
     this.bloomPost?.setTurbo(blur, ab);
     this.turboPost?.setTurbo(blur, ab);
     this.choosePost();
+  }
+
+  /**
+   * T2-N02 live feeds: everything env centres on the MAIN camera by hand follows each picture-in-picture camera for its
+   * pass (the pass calls apply(inset) then apply(main) to put it back). Sky (onBeforeRender), clouds / scenery
+   * (cameraPosition in the shader) and the horizon ring (terrain data centre) need nothing.
+   */
+  private registerPipFollowers(): void {
+    const engine = this.ctx.engine;
+    const off = this.ctx.origin.offset;
+    const ocean = this.ocean, precip = this.precip, particles = this.particles, screen = this.screen;
+    if (ocean) this.unsubs.push(registerCameraFollower(ocean.mesh, (cam) => ocean.follow(cam)));
+    if (precip) this.unsubs.push(registerCameraFollower(precip.mesh, (cam) => precip.follow(cam, off.x, off.z, cam === engine.camera)));
+    if (particles) this.unsubs.push(registerCameraFollower(particles.mesh, (cam) => particles.follow(cam)));
+    if (screen) this.unsubs.push(registerCameraFollower(screen.mesh, (cam) => screen.follow(cam === engine.camera)));
   }
 
   dispose(): void {

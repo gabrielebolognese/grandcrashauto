@@ -8,7 +8,7 @@ import type * as THREE from 'three';
  *
  * `apply(cam)` places the object for `cam`; the PiP pass calls it with each inset camera, then once with the main
  * camera to put it back. Objects that follow `onBeforeRender` (env Sky) or read `cameraPosition` in their shader
- * (env Clouds) need nothing. Until env registers its own, the pass handles a name list (`TODO(T2-N02)` below).
+ * (env Clouds) need nothing. Env registers its own (Environment.registerPipFollowers); the name lists below are empty.
  */
 export interface CameraFollower {
   obj: THREE.Object3D;
@@ -31,12 +31,11 @@ export function cameraFollowers(): readonly CameraFollower[] {
 }
 
 /**
- * TODO(T2-N02): replace with T3's registerCameraFollower calls. Env meshes snapped to the main camera's XZ by name:
- * the pass offsets them by (inset − main) camera XZ, rounded to `snap` m, and restores the exact position after.
+ * Env meshes snapped to the main camera's XZ by name: the pass offsets them by (inset − main) camera XZ, rounded to
+ * `snap` m, and restores the exact position after. Empty since env registers its own followers (ocean + far seas,
+ * precip volume, ambient particles, lens drops: Environment.registerPipFollowers). Kept as a fallback hook.
  */
-export const FOLLOW_BY_NAME: readonly { name: string; snap: number }[] = [
-  { name: 'env.ocean', snap: 32 },
-  { name: 'env.ocean.far', snap: 32 },
-];
+// T3 hook (ASK-T2-mxqs0yqi): env now calls registerCameraFollower itself, the by-name fallback is off
+export const FOLLOW_BY_NAME: readonly { name: string; snap: number }[] = [];
 /** Hidden during an inset pass (they only make sense around the main camera). */
-export const HIDE_BY_NAME: readonly string[] = ['env.precip'];
+export const HIDE_BY_NAME: readonly string[] = [];

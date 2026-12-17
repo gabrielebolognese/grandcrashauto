@@ -200,6 +200,11 @@ void main() {
     this.mesh.position.set(0, 0, 0);
   }
 
+  /** T2-N02 PiP: centre the particle box on this camera (the inset's, then the main one's again). */
+  follow(cam: THREE.Camera): void {
+    (this.mat.uniforms.uCam.value as THREE.Vector3).copy(cam.position);
+  }
+
   private applyKind(w: ParticleWant): void {
     const L = LOOKS[w.kind] ?? LOOKS.pollen;
     const U = this.mat.uniforms;

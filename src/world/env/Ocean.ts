@@ -1042,11 +1042,7 @@ export class Ocean {
     u.uBody.value.set(this.body.far ? 1 : 0, this.fade, 0, 0);
 
     // Follow the camera, snapped to the inner grid spacing (less vertex swimming).
-    const snap = this.gridS0 * 2;
-    const gx = Math.round(camera.position.x / snap) * snap;
-    const gz = Math.round(camera.position.z / snap) * snap;
-    this.mesh.position.set(gx, this.level, gz);
-    this.mesh.updateMatrix();
+    this.follow(camera);
     // O01: while a lake is shown, the level-0 seas keep drawing from their far mask (a second call, same program)
     const farOn = !this.body.far && this.mask.valid;
     this.farMesh.visible = farOn;
@@ -1054,8 +1050,6 @@ export class Ocean {
       const fu = this.farMaterial.uniforms;
       fu.uShore.value.set(coast.westX - origin.x, coast.southZ - origin.z, cfg.shoreSlope, 0);
       fu.uBody.value.set(1, 1, 0, 0);
-      this.farMesh.position.set(gx, CONFIG.world.waterLevel, gz);
-      this.farMesh.updateMatrix();
     }
 
     // Wave phases in double precision on the CPU, including the floating origin (waves never jump).
@@ -1088,6 +1082,22 @@ export class Ocean {
       const fadeEnd = Math.min(this.radius * 0.97, camera.far * 0.97);
       u.uOcean.value.set(cfg.hazeDist * (1 + camH / 250) * hazeScale, fadeEnd * 0.6, fadeEnd, cfg.glitter);
     }
+  }
+
+  /**
+   * Centre both grids under `cam` (XZ snapped to the inner grid spacing). Called by update() for the main camera and
+   * by the PiP pass (registerCameraFollower, T2-N02) for each inset camera, then once more to put them back.
+   */
+  follow(cam: THREE.Camera): void {
+    const snap = this.gridS0 * 2;
+    const gx = Math.round(cam.position.x / snap) * snap;
+    const gz = Math.round(cam.position.z / snap) * snap;
+    this.mesh.position.set(gx, this.level, gz);
+    this.mesh.updateMatrix();
+    this.mesh.updateMatrixWorld();
+    this.farMesh.position.set(gx, CONFIG.world.waterLevel, gz);
+    this.farMesh.updateMatrix();
+    this.farMesh.updateMatrixWorld();
   }
 
   setColors(deep: THREE.Color, mid: THREE.Color, shallow: THREE.Color): void {

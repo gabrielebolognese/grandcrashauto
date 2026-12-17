@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 701 · 2026-12-17
+Endpoint version: 702 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9377,6 +9377,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v702 · 2026-12-17:** Picture-in-picture live feeds now get their own ocean, rain/snow, ambient particles and no lens drops: open a live feed far from the car and the sea and weather sit right in the inset.
 
 - **v701 · 2026-12-17:** Rows of 90 m wind turbines now stand on open land and offshore on monopiles, rotors turning; ram, blast or clip one with a jet and its blades fly. Try: Tab > Teleport > a wind farm (⚡), or 'power go farm air' then 'fly viper target wind farm'.
 

@@ -127,6 +127,20 @@ export class ScreenFx {
     this.mesh.userData.warmup = true; // hidden until needed: pre-compiled behind the loading bar
   }
 
+  /** T2-N02 PiP: no lens raindrops on an inset camera (flash + Low snow stay); `main` puts them back. */
+  follow(main: boolean): void {
+    const u = this.mat.uniforms;
+    if (!main) {
+      if (!this.inset) { this.inset = true; this.dropsSaved = u.uDrops.value as number; }
+      u.uDrops.value = 0;
+    } else if (this.inset) {
+      this.inset = false;
+      u.uDrops.value = this.dropsSaved;
+    }
+  }
+  private inset = false;
+  private dropsSaved = 0;
+
   update(time: number, aspect: number, light: THREE.Color): void {
     const u = this.mat.uniforms;
     u.uTime.value = time % 1000;

@@ -213,9 +213,7 @@ export class Precip {
     if (!this.mesh.visible) return;
     this.geo.instanceCount = n;
     const u = this.mat.uniforms;
-    const b = this.box;
-    const m = (v: number, s: number) => ((v % s) + s) % s;
-    u.uCamMod.value.set(m(camAbs.x, b.x), m(camAbs.y, b.y), m(camAbs.z, b.z));
+    this.setCamAbs(camAbs.x, camAbs.y, camAbs.z);
     u.uTime.value = time % 600;
     u.uWind.value.copy(wind);
     u.uSnowFrac.value = snowFrac;
@@ -224,6 +222,30 @@ export class Precip {
     u.uOpacity.value = 0.22 + 0.2 * amount;
     void camera;
   }
+
+  /** Wrap the drop box around this ABSOLUTE camera position (the shader centres it on `cameraPosition`). */
+  setCamAbs(x: number, y: number, z: number): void {
+    const b = this.box;
+    (this.mat.uniforms.uCamMod.value as THREE.Vector3).set(((x % b.x) + b.x) % b.x, ((y % b.y) + b.y) % b.y, ((z % b.z) + b.z) % b.z);
+  }
+
+  /**
+   * T2-N02 PiP: re-wrap the volume for another camera (`ox/oz` = floating-origin offset). Ground splash rings are
+   * measured under the main camera: off for an inset camera, back on when `main` is true.
+   */
+  follow(cam: THREE.Camera, ox: number, oz: number, main: boolean): void {
+    this.setCamAbs(cam.position.x + ox, cam.position.y, cam.position.z + oz);
+    const u = this.mat.uniforms;
+    if (!main) {
+      if (!this.insetSplash) { this.insetSplash = true; this.splashSaved = u.uSplash.value as number; }
+      u.uSplash.value = 0;
+    } else if (this.insetSplash) {
+      this.insetSplash = false;
+      u.uSplash.value = this.splashSaved;
+    }
+  }
+  private insetSplash = false;
+  private splashSaved = 0;
 
   dispose(): void {
     this.geo.dispose();

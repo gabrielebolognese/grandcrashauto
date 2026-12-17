@@ -969,3 +969,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   candidate scratch is static (carve is synchronous, never re-entrant), and corrCache drops cells > 1.5 km from the
   query point on insert (size ≥ 32) and from the camera every 256 frames (`Terrain.pruneCorridors`). Not re-measured
   (build-don't-test): T1's `node scripts/perf/leak.mjs --mode flight --minutes 10` re-checks.
+
+- ASK-T2-mxqs0yqi (PiP live feeds, camera followers): `Environment.registerPipFollowers` (init, unsubs on dispose)
+  registers `registerCameraFollower` (src/camera/pip/followers.ts) for ocean (+ far seas: `Ocean.follow(cam)`, also
+  used by update), precip (`Precip.follow`: re-wraps uCamMod for the inset's ABSOLUTE position, splash rings off in
+  insets), ambient particles (`follow`: uCam) and ScreenFx (lens drops off in insets, flash/Low snow kept). The PiP
+  pass calls apply(inset) then apply(main). T2's by-name fallback lists (FOLLOW_BY_NAME / HIDE_BY_NAME) are now empty
+  (T3 hook comment). Sky / clouds / scenery / horizon ring need nothing. Anything new env centres on the camera by
+  hand must register too.
