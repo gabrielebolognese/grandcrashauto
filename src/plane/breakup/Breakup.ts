@@ -700,7 +700,8 @@ export class Breakup implements IBreakup {
         this.sumT.set(0, 0, 0);
         // water (far pieces keep their last level: the far check in ctx.tasks samples them)
         const wy = a.far ? a.waterY : this.waterYFor(a, rt.t);
-        if (wy !== null && a.comW.y - a.radius < wy) this.waterStep(rt, a, wy, dt);
+        // P07: an intact float plane / flying boat on its floats: the float gear carries it (no ditching outcome)
+        if (wy !== null && a.comW.y - a.radius < wy && !(a.tracked && rt.plane.floating)) this.waterStep(rt, a, wy, dt);
         else a.wet = 0;
         // air (free pieces only)
         // minor pieces (light, no cockpit) get their air loads at half rate with a doubled step (perf)

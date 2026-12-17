@@ -17,6 +17,8 @@ declare module '../core/events' {
     sonicBoom: { position: THREE.Vector3; velocity: THREE.Vector3 };
     cookOff: { position: THREE.Vector3 };
     'planes.leftBehind': { skyId: number; type: PlaneTypeId };
+    /** P07 · the player's float plane (seaplane / flying boat) landed on water: where, ground speed, sink rate (m/s). */
+    'planes.splashdown': { type: PlaneTypeId; position: THREE.Vector3; speed: number; verticalSpeed: number };
     /**
      * P03 · a part of a tracked plane took damage (breakup.damagePart). REUSED payload (copy what you keep).
      * what = 'hit' for plain damage, else the threshold crossed. frac = the part's damage fraction now. skyId = the

@@ -13,6 +13,7 @@ import { planePlayable } from '../../game/control/planePlayable';
 import { SKY_SPEED } from '../../missiles/AirTraffic';
 import { EXTRA_PLANE_TYPES, type ExtraPlaneTypeId } from '../../plane/types';
 import { CargoBay } from './Cargo';
+import { WaterFx } from './WaterFx';
 import { ACFG, CARGO_KINDS, type CargoKind } from './config';
 
 const NAME = 'aircraft';
@@ -40,9 +41,11 @@ const INFO: Record<ExtraPlaneTypeId, { name: string; icon: string; minAgl: numbe
 class AircraftFeature implements FeatureSystem, AircraftApi {
   readonly name = NAME;
   readonly cargo: CargoBay;
+  readonly water: WaterFx;
 
   constructor(private ctx: GameContext) {
     this.cargo = new CargoBay(ctx);
+    this.water = new WaterFx(ctx);
     ctx.features.aircraft = this;
   }
 
@@ -86,10 +89,12 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
 
   update(dt: number): void {
     this.cargo.update(dt);
+    this.water.update(dt);
   }
 
   dispose(): void {
     this.cargo.dispose();
+    this.water.dispose();
     if (this.ctx.features.aircraft === this) delete this.ctx.features.aircraft;
   }
 }
@@ -156,8 +161,10 @@ registerAgentState(NAME, (ctx) => {
   const C = sys?.cargo;
   if (!C) return null;
   const t = ctx.planes.currentType;
+  const P = ctx.planes as unknown as { onWater?: boolean };
   return {
     flying: ctx.game.mode === 'plane' && ctx.planes.active ? t : null,
+    water: { onWater: !!P.onWater, onGround: ctx.planes.state.onGround, kmh: Math.round(ctx.planes.state.groundSpeedKmh), agl: Math.round(ctx.planes.state.altitudeAgl * 10) / 10, ...(sys?.water.stats ?? {}) },
     cargo: {
       kind: C.kind,
       hold: { ...C.left },

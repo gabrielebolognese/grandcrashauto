@@ -9,6 +9,7 @@ import {
   ALL_PLANE_TYPES, JET_TYPES, PLANE_TYPES, isJet, isSpecialPlane, type CrashOutcome, type ImpactInfo, type ImpactSurface, type PlaneEngineInfo, type PlaneEngineState,
   type PlaneEngineStatus, type PlaneState, type PlaneTypeId, type PlaneVisual, type TrackedPlane, type WreckPiece, type AutopilotCmd, type AutopilotFn,
 } from './types';
+import { FloatGear, type FloatCfg } from './FloatGear';
 import { FlightModel, ceilingOf, defaultInputs, jetCfg, planeCfg, speedPush, type FlightInputs, type JetCfg, type PlaneCfg } from './FlightModel';
 import { PlaneGear } from './PlaneGear';
 import { TempAirfield, airfieldFromCity, shiftAirfield, type AirfieldInfo } from './airfield';
@@ -144,6 +145,8 @@ export class PlaneSystem implements IPlaneSystem {
   private cfg: PlaneCfg | null = null;
   private body: RAPIER_T.RigidBody | null = null;
   private gear: PlaneGear | null = null;
+  /** P07 float gear (seaplane floats / flying-boat hull): null for land planes. */
+  private floatGear: FloatGear | null = null;
   private model: FlightModel | null = null;
   private interp = new BodyInterpolator();
   private inputs: FlightInputs = defaultInputs();
@@ -611,6 +614,8 @@ export class PlaneSystem implements IPlaneSystem {
     this.createColliders(body, visual, true, type);
     this.body = body;
     this.gear = new PlaneGear(ctx.physics, body, visual, cfg, cfg.mass);
+    const fcfg = (cfg as { float?: FloatCfg }).float;
+    this.floatGear = visual.floats && fcfg ? new FloatGear(visual, cfg.mass, fcfg) : null;
     this.interp.reset(body);
     visual.root.position.set(pos.x, pos.y, pos.z);
     visual.root.quaternion.copy(_q);
@@ -682,6 +687,7 @@ export class PlaneSystem implements IPlaneSystem {
 
     // Breakup tracking.
     this.tracked = this.makeTracked(type, visual, body);
+    this.tracked.floating = !!this.floatGear; // P07: floats / the hull carry it on water (breakup water forces off)
     try {
       ctx.breakup.track(this.tracked);
     } catch (err) {
@@ -1067,6 +1073,7 @@ export class PlaneSystem implements IPlaneSystem {
     this.tracked = null;
     this.gear?.dispose();
     this.gear = null;
+    this.floatGear = null;
     if (this.body) ctx.physics.removeBody(this.body);
     this.body = null;
     this.colliderByPart.clear();
@@ -1674,6 +1681,11 @@ export class PlaneSystem implements IPlaneSystem {
   }
 
   /** Crashed or otherwise wrecked (user: no engine blasts after a crash, hard landings included). */
+  /** P07: the floats / boat hull are on the water right now (seaplane, flying boat). */
+  get onWater(): boolean {
+    return !!this.floatGear && this.floatGear.wet > 0;
+  }
+
   get wrecked(): boolean {
     return this.crashed || this.split || this.gearCollapsed || this.wreckImpact;
   }
@@ -1905,6 +1917,7 @@ export class PlaneSystem implements IPlaneSystem {
     t.body = null;
     this.gear?.dispose();
     this.gear = null;
+    this.floatGear = null;
     this.body = null;
     this.split = true;
     this.lastPieces = pieces.slice();
@@ -2416,12 +2429,19 @@ export class PlaneSystem implements IPlaneSystem {
     const grip = ctx.env.weather?.grip ?? 1;
     const gearActive = this.gearPos >= 0.98 && !this.gearCollapsed;
     gear.update(dt, gearActive, steer, brakeIn, this.parking, clamp(grip, 0.3, 1));
+    // P07 float gear: floats / the boat hull on the water surface (no collider; forces added after the flight model)
+    const FG = this.floatGear;
+    if (FG) FG.sample(body, FG.alive && this.agl < 30 ? this.waterAt(t.x, t.z) : null, controllable ? clamp(inp.roll + inp.yaw, -1, 1) : 0);
+    const floatOn = !!FG && FG.wet > 0;
     const wasGround = this.onGround;
-    this.onGround = gear.contacts > 0;
+    this.onGround = gear.contacts > 0 || floatOn;
 
     // Touchdown classification (SPEC-PART2 §11).
-    if (gear.contacts > 0) {
-      if (!wasGround && this.airborneT > 0.5 && this.maxAglAir > 2.5 && !this.crashed) this.classifyTouchdown(vyPre, gs, t);
+    if (gear.contacts > 0 || floatOn) {
+      if (!wasGround && this.airborneT > 0.5 && this.maxAglAir > 2.5 && !this.crashed) {
+        if (gear.contacts > 0) this.classifyTouchdown(vyPre, gs, t);
+        else this.classifyWaterTouchdown(vyPre, gs);
+      }
       this.airborneT = 0;
       this.maxAglAir = 0;
       this.autoGearUpDone = false;
@@ -2629,10 +2649,12 @@ export class PlaneSystem implements IPlaneSystem {
       }
     }
     this.wingFailTorque(dt, body);
+    // P07: the water carries the floats / hull (FlightModel.step reset the forces; add them on top)
+    if (FG && FG.wet > 0 && this.body === body) FG.apply(body);
 
     // Fallbacks when nobody else classified the crash: under water, or falling out of the world.
-    const water = this.waterAt(t.x, t.z);
-    if (water !== null && t.y < water - 1.2) {
+    const water = FG?.waterY ?? this.waterAt(t.x, t.z);
+    if (water !== null && t.y < water - 1.2 && !(FG?.alive && t.y > water - 6 && !this.crashed)) {
       this.submergedT += dt;
       if (this.submergedT > 0.25 && !this.crashed && this.tracked) {
         const info = this.impactInfo(body, 'water', 'fuselageCenter');
@@ -2690,6 +2712,53 @@ export class PlaneSystem implements IPlaneSystem {
     const v = b.linvel(_tdL);
     out.set(v.x + wy * rz - wz * ry, v.y + wz * rx - wx * rz, v.z + wx * ry - wy * rx);
     return true;
+  }
+
+  /** P07: spray sheets off the floats / hull while moving on the water (both sides: the flying boat's spray walls). */
+  private updateSpray(): void {
+    const FG = this.floatGear;
+    if (!FG || !FG.wet || FG.speed < 5 || !this.body) return;
+    const k = clamp((FG.speed / 22) * (this.type === 'flyingboat' ? 1.7 : 0.8) * Math.max(0.3, Math.min(1, FG.load)), 0.2, 3);
+    const v = this.state.velocity;
+    if (FG.sprayLn) this.ctx.fx.spraySheet?.(FG.sprayL, v, k);
+    if (FG.sprayRn) this.ctx.fx.spraySheet?.(FG.sprayR, v, k);
+  }
+
+  /**
+   * P07 · the floats / hull touched the water after flying: below the type's landVs (sink m/s), < 15° bank and not
+   * nose-down it is a landing (splash, `planes.splashdown`), else a water crash (the breakup's water model takes over).
+   */
+  private classifyWaterTouchdown(vyPre: number, gs: number): void {
+    const { ctx } = this;
+    const FG = this.floatGear;
+    const body = this.body;
+    const model = this.model;
+    const fc = (this.cfg as { float?: FloatCfg } | null)?.float;
+    if (!FG || !body || !model || !this.tracked || !fc) return;
+    const vs = Math.max(0, -vyPre);
+    const bank = Math.abs(model.bank) / DEG;
+    const info = this.impactInfo(body, 'water', 'fuselageCenter', FG.contact);
+    info.normalSpeed = vs;
+    info.tangentSpeed = gs;
+    const v = body.linvel(_rv);
+    _v.set(v.x, v.y, v.z);
+    const big = Math.cbrt(model.mass) / 10;
+    if (vs < fc.landVs && bank < 15 && model.pitch > -6 * DEG) {
+      ctx.events.emit('touchdown', { position: info.position, verticalSpeed: vs, hard: vs > fc.landVs * 0.6 });
+      ctx.fx.splash?.({ position: FG.contact, velocity: _v, size: Math.min(8, big * (0.6 + gs / 40)) });
+      ctx.events.emit('planes.splashdown', { type: this.type ?? 'seaplane', position: FG.contact.clone(), speed: gs, verticalSpeed: vs });
+      return;
+    }
+    // too hard / too steep / a wing in: a water crash
+    FG.alive = false;
+    this.tracked.floating = false;
+    ctx.events.emit('touchdown', { position: info.position, verticalSpeed: vs, hard: true });
+    try {
+      ctx.breakup.crash(this.tracked, 'waterCrash', info);
+    } catch (err) {
+      reportError('[planes] crash(water) failed', err);
+    }
+    this.markCrashed();
   }
 
   private classifyTouchdown(vyPre: number, gs: number, t: { x: number; y: number; z: number }): void {
@@ -2877,6 +2946,7 @@ export class PlaneSystem implements IPlaneSystem {
       this.updateVisual(dt, realDt, visual, night);
       this.fillState();
       if (this.jet) this.updateJet(dt);
+      if (this.floatGear) this.updateSpray();
     } else if (this.avionics.left > 0) this.avionics.clear();
     if (this.cookOffs.length) this.updateCookOff(dt);
     if (this.active) {
