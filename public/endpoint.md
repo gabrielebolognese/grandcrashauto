@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 745 · 2026-12-17
+Endpoint version: 746 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9949,6 +9949,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v746 · 2026-12-17:** P08 lane notes (no gameplay change).
 
 - **v745 · 2026-12-17:** The giant's room now sounds like one: a low room tone, floorboard creaks, muffled giant voices through the floor and now and then a giant fly buzzing past. Arriving in the biome no longer generates every room set in one frame.
 

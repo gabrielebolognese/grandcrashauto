@@ -858,6 +858,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     0.22 g (the spec's 0.3 g > its 8 × 90 kN thrust); dropped items stay after reset / Become (only cleanup / > 50 remove
     them); the paraglider is kinematic (no Rapier body), launch via a context button (F is core interact on foot);
     the airship's lightning magnet is our own timer calling E03 (no target-weight API in E03).
+- **P08 AI DOGFIGHTS** (feature `src/features/dogfight/`, slot postVehicle order 8, `ctx.features.dogfight` =
+  { start(ax, az, size?, agl?), end, active, line, camOn }). `src/missiles/Dogfight.ts` = the fight (rosters, X01 hosts
+  kind 'ai' team red/blue on P01 hardpoints, own WeaponTarget per jet `sky:<id>` with skyId, guns = ballistic rounds via
+  `fireFrom(host, cannonXX, {dir})` at rate/3 with skill spread, `aam` at the target, AI flares = jetweapons.flares.eject
+  + own 75 % divert of pool homing projectiles whose target.skyId is the jet, stray log = tracked pool slots whose
+  target key changed and that died < 60 m from the new one, last stand 25 % ram (hit applied in update via `ramDue`,
+  never inside AirTraffic's fixed loop) else C08 `features.reactions.ejectSky(id)`, end rules, pins every 5 s).
+  `src/missiles/dogfightAI.ts` = pure `decide()` (10 Hz) + `flyStep()` (own kinematic jet: g-limited turn of the velocity
+  vector, ±45°, energy, 150 m floor with 4 s look-ahead; NOT P06's kinematicStep: its pitch clamp is ±17°).
+  - Attribution: `planes.partDamage` now carries `ref` = the D01 sourceRef (the X01 WeaponHost that fired; partDamage.ts
+    `curRef` around onHit). Fallback: the last fighter that shot at it within 15 s (missile warheads may come via
+    MissileSystem.strike without a ref). The player joins the OTHER side on the first hit with `ref.team === 'player'`.
+  - `DogfightCam.ts`: CameraOverride; chase pair score closure × (1 − off/90) × near bonus, eye rides the attacker exactly
+    (only the LOS dir is smoothed), kill / stand shots, 'wide' fallback; `retakeAt` 9 s after 'replaced'. V = capture-phase
+    keydown listener while the cam rolls (V is a core key: can't registerAction it); NEXT PAIR = context slot button.
+  - Commands `dogfight …` (alias dogfights), god Chaos → Dogfights (choice size, side, cam toggle, end), spawnable
+    `dogfight`, F06 chaos event `dogfight` (minLevel 2), Codex P08, agent state `dogfight`, fragment P08.md, join panel
+    (DOM `.df-join`, inline styles, 14 s).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -1064,6 +1083,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   lakeplanes). Airship: `cabinGeometry()` (AirshipModel) mesh per ship shown in the gondola view = camera rig 'hood'
   (C from chase) in `AirshipSystem.camera`; X01 host 'airship' mode, kind 'heli', aim 'camera', guns at the doors.
   Never seen in a browser: tune VAPP/GLIDE/rest (float height) in LakeHoppers, the cabin layout / eye (G.z1 − 3.3).
+
+- P08 open (never seen in a browser: build-don't-test, no smoke run, no p08.mjs scenario): tune CONFIG.features.dogfight
+  (ai.* gains, gunDeg / spread, lock times, cam back / up / side / holdS). Not built: DOGFIGHT CAM in the C camera cycle
+  (no spectator-cycle API found), pad SPECIAL2 = next pair (SPECIAL2 is P03's jet.flaresPad in plane mode: boot error;
+  the context button covers pads), the real-sky-plane cap "dogfight first" (fighters are adopted + pinned on top of the
+  traffic tier), AI bomb cook-off on kills (cook-off chain is the player's only), the G13 Try-this presets were not run.
 
 ## Z08 leak guard (ASK from T1, 2026-12-17)
 - `leakWatch` (core/leakWatch, no-op without ?debug/?leak) wired: `planes.visual` (PlaneFactory.create → released in
