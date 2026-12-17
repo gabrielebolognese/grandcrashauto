@@ -467,6 +467,8 @@ export class StruggleSystem implements FeatureSystem, HeroStruggleApi {
     }
     if (opp.firing()) {
       opp.extend?.(1.6);
+      // until yours answers, his beam pushes toward the middle (it does not stagger you while you charge)
+      if (!hc.firing()) opp.lock(_p.lerpVectors(opp.origin, h.ctl.state.position, 0.5));
       if (!this.armFired && !hc.firing()) {
         this.armFired = true;
         const hb = this.ctx.features.heroBeams;

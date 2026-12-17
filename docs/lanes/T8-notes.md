@@ -803,6 +803,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (NEW in Voices.ts, multiplied in Sfx.voice), `Sfx.fightDrum` + a 16-step pattern in Audio.update while he is on
     (`RIVAL.drums` level).
 
+- **H10 Beam struggle & finishers** (2026-12-17, landed v682+). `src/features/hero-struggle/` (feature `heroStruggle`,
+  postCamera order −1.1 = after the rival, `ctx.features.heroStruggle`; HeroPower priority 40: owns FIRE / ALT / blast
+  during a lock, EVERY action during a finisher).
+  - `registry.ts` (plain module, no ctx): `BeamCaster` {id, kind, body, origin, dir, firing, radius, power, length,
+    alive, lock(p | null, linger), color, extend, mashRate, formBonus, onLost / onWon / onMutual, finishable, cine
+    {hold, place, hit}} + `addBeamCaster`, `segSegDist2`. H02 BeamsSystem registers the hero's (`clashLock(p)` = aim +
+    end at p, beamDur extended; `cancel()`), Rival registers his on spawn (lock → RivalBeam.clash/clashAt + extend,
+    `release(linger)`; `clashLost` = HP −250 + knock 170 m/s; `cineHold/cinePlace/cineHit`; `cine` flag skips AI +
+    controller step and makes him unhittable). **C06 / Y05: register a caster** (kind 'giant'/'kaiju', mashRate 7 / 9,
+    onLost = reel + roar, finishable after topple / < 20 %, a `cine` if a finisher should script the body).
+  - `Clash.ts` (StruggleSystem): pair test each fixed step (hero vs any firing caster: angle > 120°, segment distance <
+    (r1 + r2) × 1.6 + 4; `hero clash` = forced lock), s along hero palms → his, C = lerp + mouse steer (yaw / pitch delta
+    since the lock), mash = FIRE held RISING EDGES (X01 auto-fire repeats 8/s on a hold: presses() are not taps) in the
+    last 1 s + form bonus, phone MASH button (fire slot, onHold), hold-to-push (saved, god toggle), agent `hero mash N`.
+    s logic on REAL time in update; locks / C in fixedUpdate. Effects: ClashBall (visuals.ts, additive boiling sphere,
+    both ki colours + lightning veins), stormstrike.arc crackle, hero fxs flares, F02 pulses + BodyPush.radial +
+    ragdollBlast, own H04 Cracks / Rocks / Vortex instances (scar ring), own H07 DomeMesh (mutual blast, meteor),
+    holdTimeScale('heroStruggle', 0.5), camera override (wide orbit, held 1.6 s after the result). Resolve: hero win =
+    surge (your beam locks on his flying body 0.7 s) + explosionEx r 40 + D01 beam r 40; loss = knock 160 m/s + tumble 2;
+    tie at the cap = dome r 120. relockCd 1.5 s. Scar = craters.mark 'glass' every 14 m along the path + 'molten' under C.
+  - `Overflow.ts` (3 H02 BeamMesh, slot 2 = a finisher's held beam): arcs prefer sky planes / D01 buildings in the
+    "away from both" band, else random tilted down; D01 beam capsule every 0.1 s, breakAt on planes.
+  - `Finishers.ts`: GAME-time scripts in the feature fixedUpdate (setPose after the hero's step), skip on real time
+    (window keydown / pointerdown + FIRE / ALT edges after 1 s). Meteor (op thrown up to ≥ 110 m, blink above, hammer,
+    700 m/s fall, fx.blast huge r 90 + crater molten r 40 + dome), Overdrive (beam from below, 2 km rise, sky flash),
+    Skyline (6 rush blinks, kick, D01 32000 dp 'impact' at each tower of the row ≤ 6, ±28 m lateral). Letterbox = own
+    DOM bars (MashHud.ts, no G15 API exists). Audio: `heroStruggle.sound` → Audio.ts block (formBurst / kiPound / zap /
+    novaRelease / bigBoom + bigHit).
+  - H09's H10-lite `Rival.stepClash` returns early when `ctx.features.heroStruggle` exists (fallback only).
+
 ## Decisions
 - Blink is procedural in the shader for every person (no per-instance CPU state), not an Animator layer.
 - Rubberneck: dynamic NPCs on the CPU (lookX/Y/Z + `rubber`), static crowds on the GPU (one uniform blast),
@@ -810,6 +840,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Lineup: 3 m spacing when it fits the view, else two rows (20 moves never fit one row at 12 m).
 
 ## Follow-ups
+- H10 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `heroStruggle.*`. **Deviation**: `push`
+  0.003 (spec 0.012 resolved 11 vs 8 taps in 1.3 s, so overflow never showed; now ~5 s). If locks never happen in
+  play, raise `lockPad` / `lockExtra` (his beam wanders ±7 m); if `hero clash` waits forever, he never reached his beam
+  range (RivalAI stepBeam 4 s fly-in). Not done: C06 / Y05 casters (those tasks are not built: register in
+  hero-struggle/registry.ts), ships capsizing under pulses over water (pulses skip the ground fx on water),
+  `scripts/scenarios/h10.mjs` (build rule).
 - H09 (nothing seen on screen, build rule; no smoke run): tune live in ?debug `rival.*` (dmg / stagger tables, ai
   ranges, blastRate / aimErr, melee gap / finisher, beam numbers, drums). Not done: the HeroSystem → `Fighter` refactor
   (Vantor reuses Controller + Body instead), H10 finisher prompt (H10 not built), `scripts/scenarios/h09.mjs` (build

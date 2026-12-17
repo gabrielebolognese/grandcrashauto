@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 684 · 2026-12-17
+Endpoint version: 685 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9196,6 +9196,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v685 · 2026-12-17:** hero clash now holds Vantor's beam mid-way while your answer charges, so the lock always forms in the middle.
 
 - **v684 · 2026-12-17:** V07 slice B: Tab ▸ Become ▸ Other ▸ Bramble Swing (a 4 t wrecking ball on a chain: V swings it where you look, G cuts the chain and it flies through buildings) and Lumo Plow 30 (a 30 m blade that bulldozes a whole road; V raises it). Try: absurd balltruck.
 
