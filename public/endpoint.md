@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 790 · 2026-12-17
+Endpoint version: 791 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -7928,6 +7928,48 @@ URL: `?board=<code>` opens that board with ▶ ACTION armed.
 Filmable scene (one take, ~26 s with setup + clapper + sting): `storyboard demo sky; storyboard play` (or build your own:
 `storyboard new BIG DAY; storyboard setup downtown time 18.5; storyboard add 0 title "BIG DAY" cam wide where ahead 250; storyboard add 3 "meteor big {at} in 2.5" cam anticipation where ahead 300 impact; storyboard add 7 "blast huge {at}" cam wide slow 0.3 where ahead 350; storyboard play`).
 
+### T2-N08 · Stasis domes
+
+**Stop time in a bubble, hit what is inside, then let go.** A god power that drops a glassy dome (12–300 m) where you
+aim: every dynamic thing inside (cars, buses, crates, debris, ragdolls, a jet that flies into it, sky-traffic planes)
+stops and hangs, drifting at 1.5 % of its speed. Things flying IN thicken to a stop over the outer 6 m. You stay
+outside time: drive in, walk around it, ram it. Every hit on a frozen thing is REMEMBERED as a glowing arrow behind it
+(yellow → orange → white-hot, it pulses with a "tock" on each hit): rams (contact forces), bullets, slaps and punches
+(D01 hits), explosions outside the dome reaching in. **Explosions that start inside a dome do not happen yet**: they
+hang as one breathing fireball that lights the frozen debris around it; every extra blast merges into it (reach
+√(r1² + r2²), capped at 2.5 × the biggest). **POP**: the rune rings spin up, everything strains (0.4 s, a reversed-
+cymbal suck), the shell shatters into shards, the held fireball goes off, and everything is released in a wave from
+the centre outward with its stored velocity + every stored hit (loaded sky planes fall, spinning). Big pops get a
+hit-stop, 1 s of slow-mo, a shock ring and a director cut. Inside a dome the frame goes blue-grey with a ticking clock.
+
+- Up to 3 domes (phones 1), 160 frozen things each (phones 100), 300 total (moving things first, nearest first).
+  A 4th dome pops the oldest. Domes pop by themselves after 120 s (`stasis hold 0` = never) and quietly when you go
+  3 km away. `cleanup` gives everything back.
+- Your own body never freezes (`stasis freezeme on` to change that).
+
+Controls: PC **8** drops a dome at the crosshair (mouse wheel while 8 is held = size, a ghost sphere shows it) · **8**
+again aiming at (or from inside) a dome = POP it · **hold 8** = pop all · **Shift+8** = a dome around you (time stop).
+Pad: **View + RB** (POWER, when stasis was the last god power used): tap = drop / pop the one you aim at, hold = pop
+all. Phone: ☰ GOD → World → Stasis (⏸ Freeze ahead, ⏸ Freeze around me, 🎯 Pick on the map, 💥 Pop all, size
+S · M · L · XL, freeze me too, auto-pop) and the **💥 POP** context button while a dome stands. Map: a spot / place /
+sky plane / ship card → **⏸ Freeze here**.
+
+Commands:
+- `stasis here|me` (around you) · `stasis ahead [N]` (N m ahead along your heading; no N = the crosshair) ·
+  `stasis at <ax> <az> [alt A]` (ABSOLUTE; default centre = ground + 0.2 r) · `stasis on <place>` /
+  `stasis on plane nearest|bus nearest|car nearest|truck nearest` · any of them + `r R` or `s|m|l|xl` (25/60/140/300).
+- `stasis hit <ax> <az> | ahead N | here [power P] [r R]`: load force into what is frozen there (power 1 = +20 m/s,
+  pushed away from you and a bit up).
+- `stasis pop [id|all|near|now]` (`now` = no anticipation) · `stasis list` · `stasis size s|m|l|xl|<m>` ·
+  `stasis freezeme on|off` · `stasis hold <s>`. Aliases: `timestop`, `freezedome`. Map: `map act stasis <target>`.
+- State: `gca.json().features.stasis = { domes: [{ id, ax, ay, az, r, bodies, fireballs, energy, reach, age,
+  popping }], freezeMe, radius, frozen, released, lost }`.
+
+Scene (frozen pile-up, loaded and let go):
+`teleport city; spawn bus x8 ahead 60 moving; wait 2; stasis ahead 60 r 60; spawn crate.tnt x6 ahead 60; wait 1; explode; wait 3; stasis hit ahead 60 power 3; wait 1; stasis pop all; director on`
+Scene (the held fireball): `stasis ahead 70; wait 1; blast medium ahead 70; wait 1; blast huge ahead 75; wait 2; stasis pop all`
+(film the fireball hanging, then the pop from 100 m).
+
 ### T2-N09 · God strings
 
 **Tie anything to anything, then pull.** A god tool that strings a cable between any two things: your car and a
@@ -10508,6 +10550,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v791 · 2026-12-17:** Press 8 to drop a time-stop dome where you aim (wheel = size, Shift+8 = around you): everything inside hangs, rams / shots / blasts load glowing force arrows, explosions inside hang as one fireball; 8 again (or hold 8, or the 💥 POP button) lets it all go at once. Also ☰ GOD → World → Stasis and `stasis ahead 60` / `stasis pop all`.
 
 - **v790 · 2026-12-17:** The jet gunsight and the ship HUD now hide under the letterbox in slow-mo / cinematic moments, and the weapon and ship hints melt away when the HUD is idle (hud minimal).
 

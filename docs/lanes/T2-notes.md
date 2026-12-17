@@ -848,6 +848,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   bodies), long clotheslines not streamed through `colliders.addStatic` (a per-step shape query instead: no collider),
   fast jets (> 4 m per step) can tunnel a 1.4 m clothesline, POWER pad flow untested on hardware (build-don't-test).
 
+- **T2-N08 Stasis domes** (feature `src/features/god-stasis/`, name 'stasis', ids ['T2-N08'], slot postVehicle order 5,
+  `ctx.features.stasis: StasisApi`; config `CONFIG.features.stasis` = `ST`). `Stasis.ts` (system): domes (≤ 3, phones 1;
+  Look slot 0..2), frozen SLOTS in typed arrays (Float64 handles, stored v / ω, Δv accumulator, mass, radius ≈ ∛(m/400))
+  → body `setBodyType(KinematicPositionBased)` + crawl via setNextKinematic* each fixed step (ease from full speed to
+  `crawl` over 2·shell/speed s = things fly in and thicken). Entry poll 10 Hz `intersectionsWithShape` (no ONLY_DYNAMIC:
+  Z05-frozen bodies are Fixed in wasm but lie isDynamic → our setBodyType thaws them via Z05's wrapper; Z05 then marks
+  them S_OTHER and ignores them until we set Dynamic again, so no `track()` needed). Moving bodies first, nearest first.
+  Loading: 'contact' events (we OR `CONTACT_FORCE_EVENTS` + threshold onto the frozen colliders, restored on release;
+  rams only when force > 3 × the other body's weight), `damage.hit` (non-blast kinds; impulse > 150 = N·s else Δv),
+  `explosion` events (radial). Held fireballs: **hooks** `// T2 hook (T2-N08)` in F01 `Blast.blastAt` (after replay) and
+  D01 `DamageSystem.apply` (kind explosion, not noDedupe) + `blastNow` → `features.stasis.swallow(p, reach, impulse, R,
+  source)`; our own pop blast runs with `releasing++` (source 'stasis') so it is not swallowed. Pop: anticipation 0.4 s
+  (jitter + rune spin-up + suck) → `startPop`: fx.blast of the merged fireball, shards, flash, F02 ring, release wave
+  by distance over popSpread (real time), loaded sky planes `markHit` (we held them with `skyTraffic.control(id, noop)`),
+  hit-stop → `holdTimeScale('stasis', 0.35)` 1 s → director `cut`. Quiet releases: cleanup event, leaving > 3 km,
+  dispose. `Look.ts`: 1 InstancedBufferGeometry for shells + fireballs + aim ghost (additive BackSide, kind in iK.x),
+  arrows InstancedMesh, motes Points (per-dome uniform centres), shards (GPU, per-burst uniforms; shifted in
+  `look.shift`), grade quad. `Sound.ts`. index.ts: god items World → Stasis, Codex, map action `stasis.here`, command
+  `stasis` (aliases dome, timestop), agent state. Key Digit8 (`stasis.drop`), wheel capture while 8 is down, pad POWER
+  when `god.power === 'stasis'`, touch context 💥 POP (priority 25). Fragment `public/endpoint/features/T2-N08.md`.
+  Not done: meteors hold (F04), projectiles (X01) pass through, frozen bodies are not desaturated (only the inside grade).
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

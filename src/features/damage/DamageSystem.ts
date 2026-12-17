@@ -413,6 +413,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   apply(input: DamageInput): number {
     const p = input?.position;
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z) || !(input.radius >= 0)) return 0;
+    // T2 hook (T2-N08): an explosion centred inside a stasis dome is held as a fireball until the dome pops
+    if (input.kind === 'explosion' && !input.noDedupe && this.ctx.features.stasis?.swallow(p, input.radius, input.impulse, 0, input.source ?? 'damage')) return 0;
     if (this.depth >= MAX_DEPTH) {
       this.schedule(input, 0);
       return 0;
@@ -1020,6 +1022,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
    * the visuals: F01's fx.blast (damage:false) when present, else fx.explosionEx + a few physical chunks.
    */
   blastNow(input: DamageInput, from: Destructible | null = null): number {
+    // T2 hook (T2-N08): a secondary inside a stasis dome hangs as a held fireball (no visuals, no damage yet)
+    if (this.ctx.features.stasis?.swallow(input.position, input.radius, input.impulse, 0, input.source ?? 'damage')) return 0;
     const fx = this.ctx.fx as unknown as { blast?: FxBlast };
     const hasBlast = typeof fx.blast === 'function';
     const legacy = input.legacyEvent;

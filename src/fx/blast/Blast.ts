@@ -270,6 +270,8 @@ export class BlastKit {
     const impulse = o.impulse !== undefined && Number.isFinite(o.impulse) ? Math.max(0, o.impulse) : tc.impulse;
     const source = o.source ?? 'blast';
     const replay = host.replaying;
+    // T2 hook (T2-N08): a blast centred inside a stasis dome does not happen yet: the dome holds it as a fireball
+    if (!replay && this.ctx.features.stasis?.swallow(p, radius, impulse, R, source)) return DEAD;
 
     // ── 1. damage first (D01): its dedupe ring then skips the legacy event below ──
     let reached = 0;
