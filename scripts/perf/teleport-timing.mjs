@@ -286,12 +286,41 @@ export default async function (page, h) {
     const shot = `tt-${String(i + 1).padStart(2, '0')}-${pass}-${(p.id || 'xz').replace(/[^a-z0-9]+/gi, '_').slice(0, 24)}`;
     if (reached) await h.shot(shot).catch(() => {});
     await page.waitForFunction(() => window.__tt?.done, null, { timeout: COMPLETE_CAP_MS + 30000 }).catch(() => {});
-    const r = await orStall(page.evaluate(() => ({ ...window.__tt })));
+    // Z09-e: who ran the slow frames of this hop (perf hitches since the command: covered = behind the fade)
+    const r = await orStall(
+      page.evaluate(() => {
+        const T = window.__tt;
+        const hz = { n: 0, covered: 0, ms: 0, kinds: {}, owners: {}, places: {}, worst: '' };
+        try {
+          const perf = window.__game.ctx.perf;
+          let worst = 0;
+          for (const x of perf?.hitches ?? []) {
+            if (x.at * 1000 < T.t0) continue;
+            hz.n++;
+            if (x.covered) hz.covered++;
+            hz.ms += x.ms;
+            hz.kinds[x.kind] = (hz.kinds[x.kind] ?? 0) + 1;
+            for (const [o, ms] of x.top ?? []) hz.owners[o] = Math.round((hz.owners[o] ?? 0) + ms);
+            if (x.span) hz.owners[`span:${x.span[0]}`] = Math.round((hz.owners[`span:${x.span[0]}`] ?? 0) + x.span[1]);
+            // Z09-e: a slow place provider leaves a "place:<feature>" mark (registry.askProvider)
+            for (const m of x.marks ?? []) if (m.startsWith('place:')) hz.places[m.split(' ')[0].slice(6)] = (hz.places[m.split(' ')[0].slice(6)] ?? 0) + 1;
+            if (x.ms > worst) {
+              worst = x.ms;
+              hz.worst = `${Math.round(x.ms)} ms ${x.culprit}`.slice(0, 140);
+            }
+          }
+          hz.ms = Math.round(hz.ms);
+        } catch {
+          /* perf off */
+        }
+        return { ...T, hitch: hz };
+      }),
+    );
     if (r === '__stall') {
       say(`hop ${i + 1}: the page stopped answering after control: run ends here`);
       break;
     }
-    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, shot: reached ? shot : null };
+    const row = { i: i + 1, pass, air, id: p.id, name: p.name, ring: p.ring, ax: p.ax, az: p.az, cmd, reply: r.reply, control: r.control ?? -1, frames: r.framesToControl, fps: r.fps, tpMs: r.tpMs, stream: r.stream, complete: r.complete, holesAtControl: r.holesAtControl, pendingAtControl: r.pendingAtControl, holesMax: r.holesMax, slow50: r.slow50, worstMs: r.worstMs, agl: r.agl, fell: r.fell, hitch: r.hitch, shot: reached ? shot : null };
     hops.push(row);
     // Z09-c: the rows so far, after every hop (a run stopped by a tool timeout still leaves its numbers)
     try {
@@ -303,6 +332,8 @@ export default async function (page, h) {
     say(
       `${String(row.i).padStart(2)} ${pass} ${air ? 'air ' : 'gnd '} r${row.ring} ${String(p.name).padEnd(24).slice(0, 24)} control ${s1(row.control)} s · stream ${s1(row.stream?.ms)}${row.stream?.timedOut ? ' TO' : '   '} · complete ${s1(row.complete)} · holes@ctl ${row.holesAtControl ?? '-'} · jobs@ctl ${row.pendingAtControl ?? '-'} · agl ${row.agl ?? '-'} · ${row.frames ?? '-'} fr @ ${row.fps ?? '-'} fps${row.fell ? ' FELL' : ''}${/^error/i.test(row.reply) ? ` · ${row.reply}` : ''}`,
     );
+    const ho = Object.entries(r.hitch?.owners ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (r.hitch?.n) say(`     hitches ${r.hitch.n} (${r.hitch.covered} covered, ${r.hitch.ms} ms) ${Object.entries(r.hitch.kinds).map(([k, v]) => `${k} ${v}`).join(' ')} · top ${ho.map(([o, ms]) => `${o} ${ms}`).join(' · ')} · worst ${r.hitch.worst}${Object.keys(r.hitch.places ?? {}).length ? ` · places ${Object.keys(r.hitch.places).join(' ')}` : ''}`);
   }
   // ── verdict ──
   const sel = (pass, air) => hops.filter((x) => x.pass === pass && x.air === air && x.control >= 0);
@@ -342,12 +373,24 @@ export default async function (page, h) {
     { what: 'no tile holes at control (void)', ok: voidRisk === 0, val: String(voidRisk) },
   ];
   for (const c of checks) say(`${c.ok ? 'ok  ' : 'MISS'} ${c.what}: ${c.val}`);
+  // Z09-e: the owners of every slow frame of the run (exclusive ms summed over hitches, top 3 per hitch)
+  const own = {};
+  let hn = 0;
+  for (const x of hops) {
+    hn += x.hitch?.n ?? 0;
+    for (const [o, ms] of Object.entries(x.hitch?.owners ?? {})) own[o] = (own[o] ?? 0) + ms;
+  }
+  const ownTop = Object.entries(own).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  if (hn) say(`hitch owners over ${hn} slow frames (ms): ${ownTop.map(([o, ms]) => `${o} ${ms}`).join(' · ')}`);
+  // Z09-e: the place providers by their slowest call (registry.placeStats): who to ask when wondersUi / teleport lead
+  const placeStats = await orStall(page.evaluate(() => window.__game.registry.placeStats?.(10) ?? []), 15000).catch(() => []);
+  if (Array.isArray(placeStats) && placeStats.length) say(`place providers, slowest call (ms): ${placeStats.map((p) => `${p.feature} ${p.maxMs} (×${p.n}, held ${p.held})`).join(' · ')}`);
   const fm = median(hops.map((x) => (x.fps == null ? NaN : x.fps * 10)));
   const fpsMed = fm == null ? NaN : fm / 10;
   if (Number.isFinite(fpsMed) && fpsMed < 15) say(`median ${fpsMed} fps from command to control: the warp counts ≤ 0.1 s a frame, times are inflated (read the frame counts)`);
   const verdict = checks.every((c) => c.ok) ? 'PASS' : gpu ? 'FAIL' : 'INFO';
   say(`verdict ${verdict}${gpu ? '' : ' (SwiftShader: informative)'} · ${Math.round((Date.now() - tStart) / 1000)} s`);
-  const result = { at: new Date().toISOString(), profile, gpu, gpuName: info.gpu, quality: info.quality, config: info.streaming, hops, sum, checks, verdict };
+  const result = { at: new Date().toISOString(), profile, gpu, gpuName: info.gpu, quality: info.quality, config: info.streaming, hops, sum, checks, hitchOwners: ownTop, placeStats: Array.isArray(placeStats) ? placeStats : [], verdict };
   try {
     mkdirSync(dirname(OUT), { recursive: true });
     writeFileSync(OUT, JSON.stringify(result, null, 2));

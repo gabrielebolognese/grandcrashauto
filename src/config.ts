@@ -2465,6 +2465,7 @@ export const CONFIG = {
     prefetchPriority: -5000, // worker priority of the hovered place's coarsest tiles (+2000 a finer level): ahead of the view's fine tiles
     warmWorkers: true, // prefetch: one collider chunk at the destination on EVERY worker (builds its corridor cache)
     boostMaxS: 8, // safety: a boost nobody ended stops after this
+    placesQuietS: 1.5, // Z09-e: s after an arrival settles during which place providers answer their last list (their cold search waits)
     boomRadius: 25, // arrival boom: knock-over radius (m) …
     boomInner: 5, // … nothing inside this (the player stands at its centre)
     boomImpulse: 6, // Δv (m/s) at the centre (D01 'impact' + radial push of props / people / parked cars)

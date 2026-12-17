@@ -44,6 +44,14 @@ export class Streaming implements IStreaming {
     return this.job !== null;
   }
 
+  /** Z09-e: real ms (performance.now) until which an arrival counts as just revealed. */
+  private quietUntil = 0;
+
+  /** Z09-e: an arrival streams, the budgets are boosted, or it settled < `placesQuietS` ago (registry place providers answer stale). */
+  get quiet(): boolean {
+    return this.job !== null || this.boostOn || performance.now() < this.quietUntil;
+  }
+
   get boosted(): boolean {
     return this.boostOn;
   }
@@ -157,6 +165,7 @@ export class Streaming implements IStreaming {
     const job = this.job;
     if (!job) return;
     this.job = null;
+    this.quietUntil = performance.now() + Math.max(0, this.cfg.placesQuietS) * 1000;
     const ms = Math.round(performance.now() - job.t0);
     if (timedOut) this.stats.timeouts++;
     this.stats.msSum += ms;
@@ -167,7 +176,7 @@ export class Streaming implements IStreaming {
   json(): Record<string, unknown> {
     const s = this.stats;
     const n = s.prepares - (this.job ? 1 : 0);
-    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, avgMs: n > 0 ? Math.round(s.msSum / n) : 0 };
+    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, avgMs: n > 0 ? Math.round(s.msSum / n) : 0, quiet: this.quiet };
   }
 
   dispose(): void {

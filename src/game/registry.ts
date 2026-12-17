@@ -187,7 +187,51 @@ export interface GodItem {
 const playables: PlayableDef[] = [];
 const spawnables: SpawnableDef[] = [];
 const places: PlaceDef[] = [];
-const placeProviders: { fn: (ctx: GameContext) => PlaceDef[]; feature: string }[] = [];
+const placeProviders: PlaceProvider[] = [];
+
+/**
+ * Z09-e · place providers are the slowest thing an arrival meets: they cache per region, so right after a jump each one
+ * redoes its search (sites, lattices, far `terrain.heightAt` = cold highway routes): 0.6–3.7 s single frames on the GPU
+ * timing run (wondersUi's sweep, the Teleporter's seen sweep, every `registry.places` caller). The registry now times
+ * every call (`placeStats`, a `place:<feature>` perf mark on slow ones, so `perf hitches` names the provider), and
+ * while an arrival streams (`ctx.streaming.quiet`) a provider that answered before returns its last list (ABSOLUTE
+ * places: still valid, just from the old neighbourhood) so the main thread uploads the new view instead.
+ */
+interface PlaceProvider {
+  fn: (ctx: GameContext) => PlaceDef[];
+  feature: string;
+  last: PlaceDef[] | null;
+  n: number;
+  held: number;
+  lastMs: number;
+  maxMs: number;
+  totalMs: number;
+}
+/** A call slower than this leaves a perf mark (hitch records list it). */
+const PLACE_SLOW_MS = 40;
+
+function askProvider(pr: PlaceProvider, ctx: GameContext): PlaceDef[] {
+  if (pr.last && ctx.streaming?.quiet) {
+    pr.held++;
+    return pr.last;
+  }
+  const t0 = performance.now();
+  let list: PlaceDef[] = [];
+  try {
+    list = pr.fn(ctx) ?? [];
+  } catch (err) {
+    reportError(`[registry] place provider (${pr.feature}) threw`, err);
+  }
+  const ms = performance.now() - t0;
+  if (pr.feature === 'provider' && list.length && list[0]?.feature) pr.feature = list[0].feature;
+  pr.n++;
+  pr.lastMs = ms;
+  pr.totalMs += ms;
+  if (ms > pr.maxMs) pr.maxMs = ms;
+  pr.last = list;
+  if (ms > PLACE_SLOW_MS) ctx.perf?.mark?.(`place:${pr.feature}`);
+  return list;
+}
 const codex: CodexEntry[] = [];
 const commands = new Map<string, AgentCommand>(); // name and aliases → command
 const commandList: AgentCommand[] = [];
@@ -251,7 +295,7 @@ function watchSpawns(d: SpawnableDef): void {
 /** A fixed place, or a provider of dynamic places (POIs discovered at runtime): providers are asked on every query. */
 export function registerPlace(d: PlaceDef | ((ctx: GameContext) => PlaceDef[])): void {
   if (typeof d === 'function') {
-    placeProviders.push({ fn: d, feature: (d as { feature?: string }).feature ?? 'provider' });
+    placeProviders.push({ fn: d, feature: (d as { feature?: string }).feature ?? 'provider', last: null, n: 0, held: 0, lastMs: 0, maxMs: 0, totalMs: 0 });
     version++;
     return;
   }
@@ -387,12 +431,7 @@ export const registry = {
     const out = places.slice();
     const seen = new Set(out.map((p) => p.id));
     for (const pr of placeProviders) {
-      let list: PlaceDef[] = [];
-      try {
-        list = pr.fn(ctx) ?? [];
-      } catch (err) {
-        reportError(`[registry] place provider (${pr.feature}) threw`, err);
-      }
+      const list = askProvider(pr, ctx);
       for (const p of list) {
         if (!p || seen.has(p.id)) continue;
         seen.add(p.id);
@@ -413,12 +452,16 @@ export const registry = {
     if (i === 0) return places;
     const pr = placeProviders[i - 1];
     if (!pr) return [];
-    try {
-      return pr.fn(ctx) ?? [];
-    } catch (err) {
-      reportError(`[registry] place provider (${pr.feature}) threw`, err);
-      return [];
-    }
+    return askProvider(pr, ctx);
+  },
+  /** Z09-e: the place providers by cost (ms: slowest single call, last call, total; calls; answers held during arrivals). */
+  placeStats(top = 8): { feature: string; maxMs: number; lastMs: number; totalMs: number; n: number; held: number }[] {
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return placeProviders
+      .slice()
+      .sort((a, b) => b.maxMs - a.maxMs)
+      .slice(0, top)
+      .map((p) => ({ feature: p.feature, maxMs: r1(p.maxMs), lastMs: r1(p.lastMs), totalMs: Math.round(p.totalMs), n: p.n, held: p.held }));
   },
   codex(): readonly CodexEntry[] {
     return codex;

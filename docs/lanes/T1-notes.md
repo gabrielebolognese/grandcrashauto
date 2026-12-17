@@ -510,6 +510,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   boosted 4 → 8 (`colliderBuilds`). NOT re-measured (smoke budget spent): next session with a smoke budget runs
   `teleport-timing.mjs` again (background, timeout 1500000, `> .smoke/tt.log 2>&1`) to check gnd ≤ 2 s, air ≤ 0.8 s,
   prefetch gain ≥ 25 %. If still slow: the main thread at 6 fps during arrivals is the next suspect (perf hitches).
+- **Z09-e GPU timing re-run** (2026-12-17, after Z09-d): STILL FAILS, but now we know why. 9 hops (hop 10 hung 90 s →
+  orStall ended it; run 241 s, build 7 s). Ground control median cold 3.58 s / prefetch 2.84 s (gain 21 %), air 1.74 /
+  7.48 s, every stream timed out (2.1 s / air 0.9–1.0), holes@control 36–197 in 8 of 9 hops, 400–630 jobs pending,
+  complete never within 10 s, 2.5–16 fps from command to control. The script now pulls `ctx.perf.hitches` per hop
+  (edited before smoke imported it: smoke loads `--script` AFTER the build, so script edits in the first seconds land):
+  over 269 slow frames the owners were **wondersUi 20.6 s (span wondersUi.places 20.3 s, single frames 1.0–3.7 s)**,
+  teleport 6.1 s (one 4.4 s frame: `placeDest → allPlaces` = every provider in one call), structures 3.6 s (every hop),
+  neonforest 2.0 s, breakup 1.4 s, gasmains 0.95 s, env 0.8 s, teleport.seen 0.6 s (Teleporter.sampleSeen = allPlaces
+  in one task fn). Root cause: PLACE PROVIDERS (65 of them, `registerPlace(fn)`) cache per region, so after a jump each
+  redoes a cold regional search (far `terrain.heightAt` → CorridorSet first touch 0.5–1.7 s on the main thread, site
+  lattices). The 6 fps is that, not the terrain streaming; the starved main thread then misses the upload budget → holes.
+  Built (T1): registry `askProvider` times every provider (`registry.placeStats()`, command `streaming places [n]`,
+  agent state streaming.slowPlaces, perf mark `place:<feature>` on calls > 40 ms → hitch records name the provider);
+  `IStreaming.quiet` (job || boost || < `CONFIG.streaming.placesQuietS` 1.5 s after settle): providers that answered
+  before return their last list (ABSOLUTE places, old neighbourhood) → arrival frames are free for uploads. Script
+  prints per-hop hitch owners + `place providers, slowest call` + json hitchOwners / placeStats. Asked T2 (wondersUi /
+  Teleporter sweeps: slice allPlaces, placeDest without a full sweep), T4 (structures, neonforest), T6 (gasmains,
+  rails). Follow-up Z09-f = re-run + ask the owners of the providers it names. NOT measured after the fix (budget spent).
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle

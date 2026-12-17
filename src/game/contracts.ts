@@ -131,6 +131,8 @@ export interface IStreaming {
   readonly boosted?: boolean;
   /** Z09 (T1): the last arrival (ms from prepare to ready, timed out, air) for the agent / perf scripts. */
   readonly last?: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number } | null;
+  /** Z09-e (T1): an arrival is streaming (or just revealed): background sweeps (place providers…) wait / answer stale. */
+  readonly quiet?: boolean;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */

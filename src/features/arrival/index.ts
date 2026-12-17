@@ -10,7 +10,7 @@ import { reportError } from '../../core/debugOverlay';
 import { G } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registry } from '../../game/registry';
 import type { DestructibleHandle } from '../damage/types';
 
 const NAME = 'arrival';
@@ -87,7 +87,7 @@ registerFeature({ name: NAME, ids: [], slot: 'fx', create: (ctx) => (sys = new A
 
 registerAgentState('streaming', (ctx) => {
   const s = ctx.streaming as { json?: () => Record<string, unknown> } | undefined;
-  return { ...(s?.json?.() ?? {}), booms: sys?.booms ?? 0, boom: sys?.last ?? null };
+  return { ...(s?.json?.() ?? {}), booms: sys?.booms ?? 0, boom: sys?.last ?? null, slowPlaces: registry.placeStats(3) };
 });
 
 registerAgentCommand(
@@ -103,6 +103,11 @@ registerAgentCommand(
       void s.prepare(x, z, { prefetch: true });
       return `warming ${Math.round(x)} ${Math.round(z)} up (coarse tiles + collider data, low priority, ~${CONFIG.streaming.prefetchS} s)`;
     }
+    if (sub === 'places' || sub === 'providers') {
+      // Z09-e: which place provider costs the arrivals (slowest call first)
+      const st = registry.placeStats(Math.max(1, Math.min(60, Number(args[1]) || 12)));
+      return ['place providers (ms: slowest · last · total, calls, held during arrivals):', ...st.map((p) => `  ${p.feature.padEnd(16)} ${p.maxMs} · ${p.lastMs} · ${p.totalMs}  ×${p.n}  held ${p.held}`)].join('\n');
+    }
     if (sub === 'boom') {
       const h = ctx.control.handoff();
       sys?.boom(h.position);
@@ -111,6 +116,6 @@ registerAgentCommand(
     const j = (s as { json?: () => Record<string, unknown> }).json?.() ?? {};
     return `streaming ${JSON.stringify({ ...j, booms: sys?.booms ?? 0, boom: sys?.last ?? null })}`;
   },
-  'streaming [stats] · last arrival time (ms from prepare to ready, timed out?), boost, counts · streaming prefetch X Z · warm a destination up (ABSOLUTE) · streaming boom · the arrival boom where you stand',
+  'streaming [stats] · last arrival time (ms from prepare to ready, timed out?), boost, counts · streaming prefetch X Z · warm a destination up (ABSOLUTE) · streaming places [n] · the place providers by cost (what freezes arrivals) · streaming boom · the arrival boom where you stand',
   { feature: NAME },
 );
