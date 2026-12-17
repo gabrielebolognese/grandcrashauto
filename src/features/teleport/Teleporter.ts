@@ -355,6 +355,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       // ASK-T1-mxr54yl9: the arrival heights first, one per frame (nothing moves meanwhile), then the anchor
       if (!this.anchored) {
         this.anchored = true;
+        // T1 hook (Z09-n): the workers start on the arrival now, not after the warm frames (anchor → prepare again)
+        const d = this.dest;
+        if (d && !this.opts.beforeAnchor) ctx.streaming?.early?.(d.ax, d.az, { radius: TP.readyRadius, air: this.kind === 'plane' || this.alt > 0.5 });
         this.queueWarms();
       }
       if (this.warmI < this.warmN) {

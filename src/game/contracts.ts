@@ -133,6 +133,12 @@ export interface IStreaming {
   readonly last?: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number } | null;
   /** Z09-e (T1): an arrival is streaming (or just revealed): background sweeps (place providers…) wait / answer stale. */
   readonly quiet?: boolean;
+  /**
+   * Z09-n (T1): rush the workers at an ABSOLUTE arrival NOW (cancel elsewhere, cover tiles, colliders), without the
+   * origin shift / boost / waiter of prepare(): a warp calls it the frame its cover is up, before its main-thread
+   * warm-up frames, then prepare() at the anchor as before (the workers already ran meanwhile).
+   */
+  early?(ax: number, az: number, o?: { radius?: number; air?: boolean }): void;
 }
 
 /** High-level game actions (implemented by Game.ts), used by UI / garage. */

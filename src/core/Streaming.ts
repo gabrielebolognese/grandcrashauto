@@ -32,7 +32,7 @@ export class Streaming implements IStreaming {
   /** A caller turned the boost on itself (boost(true)): it stays until boost(false). */
   private manual = false;
   last: { ms: number; timedOut: boolean; air: boolean; ax: number; az: number } | null = null;
-  readonly stats = { prepares: 0, prefetches: 0, timeouts: 0, shifts: 0, msSum: 0 };
+  readonly stats = { prepares: 0, prefetches: 0, timeouts: 0, shifts: 0, msSum: 0, earlies: 0 };
 
   constructor(private ctx: GameContext) {}
 
@@ -107,6 +107,25 @@ export class Streaming implements IStreaming {
     });
   }
 
+  /**
+   * Z09-n: the terrain half of prepare()'s prioritise (cancel + rush at the ABSOLUTE arrival), nothing else. The Teleporter calls
+   * it as its cover goes opaque: its exact-height warm frames (250–600 ms of main-thread routing each, Z09-n GPU run)
+   * used to run BEFORE the anchor's prepare(), with the workers still building the place being left.
+   */
+  early(ax: number, az: number, o?: { radius?: number; air?: boolean }): void {
+    if (!Number.isFinite(ax) || !Number.isFinite(az)) return;
+    const C = this.cfg;
+    const radius = Math.min(o?.radius ?? C.radius, C.radius);
+    this.stats.earlies++;
+    // terrain only: its workers sit idle behind the warm frames; highways rush in main-thread task slices and
+    // re-focus, so they start at the anchor's prepare() as before
+    try {
+      this.ctx.terrain.prioritize?.(ax, az, radius, C.rushS, !!o?.air);
+    } catch {
+      /* terrain */
+    }
+  }
+
   boost(on: boolean): void {
     this.manual = on;
     this.setBoost(on);
@@ -176,7 +195,7 @@ export class Streaming implements IStreaming {
   json(): Record<string, unknown> {
     const s = this.stats;
     const n = s.prepares - (this.job ? 1 : 0);
-    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, avgMs: n > 0 ? Math.round(s.msSum / n) : 0, quiet: this.quiet };
+    return { busy: this.busy, boosted: this.boostOn, last: this.last, prepares: s.prepares, prefetches: s.prefetches, timeouts: s.timeouts, shifts: s.shifts, earlies: s.earlies, avgMs: n > 0 ? Math.round(s.msSum / n) : 0, quiet: this.quiet };
   }
 
   dispose(): void {

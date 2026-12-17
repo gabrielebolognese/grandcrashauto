@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1026 · 2026-12-17
+Endpoint version: 1027 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13314,6 +13314,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1027 · 2026-12-17:** The terrain workers now start building the place you teleport to the moment the warp covers the screen, instead of after the arrival heights are computed. Try it: teleport ring.4 alt ground and watch the warp lift sooner.
 
 - **v1026 · 2026-12-17:** Collider chunks at a brand-new place no longer place every nearby landmark just to check for terrain pads (only the 9 padded types are placed): cold chunk 1.1 s → 0.37 s at most spots. Try it: teleport ring.3 alt ground and drive off at once.
 

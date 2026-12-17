@@ -662,6 +662,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   NOT measured after the fix (one smoke run spent). Next (Z09-n): re-run; expect `fast` < 0.2 s and `here` ~0;
   if ground control is still > 2 s with holes 0, the wall is the collider chunks' cold lattice + corridors on the
   tile workers (chunk 476 ms cold with the lattice) and the main-thread providers (T3 ask).
+- **Z09-n GPU timing re-run** (2026-12-17, v1026, after Z09-m + T3's lazy mushrooms + T3's cheap giants): FAIL on the
+  targets but the voids are GONE. 20 hops, no hang, 185 s. **holes@ctl 0 in 20 of 20, `here` 0 every hop, `fast`
+  ≤ 0.12 s** (one 858 ms). Ground STREAM medians 0.85 s cold / 0.70 prefetch (Z09-m: ~2 s, mostly timeouts; 1 timeout
+  left), control 2.55 / 1.99 s, air 1.52 / 1.35, complete 7.09 / 5.81, prefetch gain 22 %, ~11 fps (loaded machine).
+  Place providers fine (slowest desert 52 ms; mushrooms gone). The control wall is now MAIN-THREAD frames under the
+  warp (it counts ≤ 0.1 s a frame): `teleport` 250–680 ms frames on most hops (= the Teleporter's exact-height warm
+  frames: sync corridor routing at the target), span:other, structures.scan, neonforest.scan, water, GC.
+  Fixed before the run (landed v1026, T1 hook in src/terrain/sites/lattice.ts, Z09-n): the W05 pad buckets placed
+  EVERY lattice cell near a height sample (100–700 ms cold each, in every tile worker) to find the 9 padded types:
+  `pickType` (the pick, moved out of computeCell unchanged) + `padPossible` (exact pre-filter: the pick must be a
+  padded type and its spiral box must reach the bucket) → genbench `--chunk` (new): cold collider chunk 1.1 / 1.2 /
+  2.1 / 1.3 s → 0.37 / 0.89 / 0.99 / 1.3 s (spots with a real padded pick still pay it). After the run (NOT measured):
+  `ctx.streaming.early(ax, az, o)` (IStreaming, optional) = terrain.prioritize only; Teleporter calls it as the cover
+  goes opaque (T1 hook, Z09-n) → the workers rush the arrival DURING the warm frames instead of after the anchor.
+  Next (Z09-o): re-run; if ground control is still > 2 s, the warm frames themselves (T2's Teleporter, exact routing
+  on the main thread): ground arrivals with ctx.streaming could skip them (the collider chunk gives the height, see
+  Terrain.heightAbs) but findRoad → highways.findRespawn would then route cold in a ready() frame → ask T5 for a
+  worker / sliced route for the arrival cell, or move the warm into ctx.tasks slices.
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
