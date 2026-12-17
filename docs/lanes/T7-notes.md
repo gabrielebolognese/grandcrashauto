@@ -1005,6 +1005,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     the code read found nothing wrong), terrain floor for shows spawned over mountains (`airshow here` in the valley
     can fly the 300 m bomb-burst exits into peaks).
 
+- **T7-N03 HIVEMIND** (feature `src/features/hivemind/`, slot postCamera order 11, `ctx.features.hivemind` = Hive; never
+  seen in a browser: build-don't-test, no smoke run). X01 def `hive` (all hosts, fire 'semi' custom, alt **'beam'** =
+  out of the FIRE+ALT chord, altText PAINT; onWheel / onCycle = mode; counter = icon + live drones).
+  - `Swarm.ts`: SoA flock per hive (Float32 pos/vel/offsets/seeds, Uint8 state/group, Int16 target / slot), states DOCK FLY
+    STAGE DIVE FORM LIFT LIFTGO INTER FALL SPENT HOME DUEL. Shared grid hash (4096 cells × 3 m, head/next tables, one
+    swarm steps at a time), separation + alignment (≤ 14 neighbours). The SwarmWorld (Hive) gives casePos / hostVel /
+    fwd: the Hive rewrites them per swarm (player frame, then each hostile's hunt point) and restores the player frame.
+  - Attack = `Swarm.attack(targets, w, all)`: share by `HCFG.share`, targets with want 0 skipped (only FRESH painted
+    targets get drones: `attackPainted(false, true)`), STAGE orbit then DIVE; building faces = `HiveTarget.face` (fc,
+    normal, lateral, top/bottom): dive heights spread top → bottom over `frontS`. Planes: aim = `parts[oz]` (root-space,
+    engines first) × root.matrixWorld; hit = `skyTraffic.damage(id, part, skyEnergy)` per drone.
+  - Rays: own Hitscan instance (reused Ray), only DIVE drones within 100 m of their aim, every 2nd step, cap
+    `raysPerStep`. `Hits.ts` coalesces per step (1.5 m, ∛n radius), ≤ 24 D01 applies, ≤ 2 F01 blasts (the rest pooled
+    flashes in our sprite batch), 1 `fx.flash` per 0.12 s on the centroid.
+  - Render: 2 draws (sprite batch premultiplied ONE/ONE_MINUS_SRC_ALPHA: LED additive + dark disc by day; near bodies
+    InstancedMesh vc.flat ≤ 160). Positions extrapolated back by (1 − alpha)/60.
+  - Keys 0 / 5 / 6 (`;` = T2 wrath, `'` = livefeeds: taken), pad recall = SPECIAL3 in mode 'car' only (taken in foot /
+    hero / plane / heli / ship). Phone RECALL = context slot.
+  - Hostiles: `hive hostile` / `war` / `city`; drones die on hitscan / beam `weaponFired` rays (perp < 1.6 m) and on any
+    non-hivemind `damage.hit` blast radius. Escort intercepts X01 pool projectiles of non-player hosts (rocket / homing /
+    ballistic…), NOT MissileSystem SAMs (follow-up).
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
