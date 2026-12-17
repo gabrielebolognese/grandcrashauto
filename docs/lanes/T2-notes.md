@@ -787,7 +787,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `Poses.ts` (7 poses, blend, unit skeleton; mirror −1 = the clap's left hand), `Cam.ts` (high / low / orbit written
   into engine.camera, rig `yield('godhand')`; C is detected like the heli: rig mode left 'chase' → cycle ours +
   `setMode('chase')`), `Sound.ts`, `index.ts` (command `hand …` alias godhand, god items World → God powers, Codex).
-  Endpoint fragment `public/endpoint/features/T2-N04.md`. Not smoke-tested (build-don't-test).
+  Endpoint fragment `public/endpoint/features/T2-N04.md`. The task's one smoke (bookmark `hand on; hand grab nearest;
+  hand throw …; slap; clap; press`, machine 92 % CPU / 11 fps): boots, no page errors, god camera live; the hand itself
+  was not caught on screen (the smoke's W panned the view away: pan is now 40 m/s per 100 m and command aim rides it).
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.

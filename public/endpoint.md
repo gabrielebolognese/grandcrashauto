@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 724 · 2026-12-17
+Endpoint version: 725 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9623,6 +9623,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v725 · 2026-12-17:** Lane notes for the Hand of God (no gameplay change).
 
 - **v724 · 2026-12-17:** Hold F (pad: hold INTERACT, phone: EJECT chip when damaged) in a fighter jet to eject: the canopy blows off, a seat rocket punches you out on a smoke trail and your empty jet flies on, then dives into the nearest building or crowd. AI jets shot down near you eject their pilots under striped chutes. Try: fly viper agl 600; react eject.
 
