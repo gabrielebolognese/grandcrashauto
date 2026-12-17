@@ -78,15 +78,16 @@ registerPlace(() => {
 });
 
 registerSpawnable({
-  id: 'thinice.pond', name: 'Ice sheet (120 m frozen pond)', icon: '🧊', group: 'Props', feature: 'thinice', footprint: 60, cost: { bodies: 0, draws: 4 },
+  id: 'thinice.pond', name: 'Frozen pond (120 m, hockey rink)', icon: '🧊', group: 'Props', feature: 'thinice', footprint: 95, cost: { bodies: 0, draws: 4 },
   spawn: (at, ctx) => {
     if (!sys) return null;
     const o = ctx.origin.offset;
     const R = 60;
     const fx = Math.sin(at.yaw);
     const fz = Math.cos(at.yaw);
-    const cx = at.position.x + fx * (R + 8);
-    const cz = at.position.z + fz * (R + 8);
+    // the snow berm runs ~35 m beyond the ice: stand clear of it
+    const cx = at.position.x + fx * (R + 42);
+    const cz = at.position.z + fz * (R + 42);
     let top = -Infinity;
     let low = Infinity;
     for (let i = 0; i < 9; i++) {
@@ -101,7 +102,7 @@ registerSpawnable({
       top = Math.max(top, h);
       low = Math.min(low, h);
     }
-    const level = top + 0.6;
+    const level = top + ICE.pondDepth;
     const r = sys.freeze(cx + o.x, cz + o.z, ICE.thickness, { pond: { radius: R, level, ground: low }, name: 'Ice pond', uniform: true });
     if (r.startsWith('error')) return null;
     const id = () => sys?.list.find((s) => s.pond && s.spec.ax === cx + o.x)?.id ?? -1;

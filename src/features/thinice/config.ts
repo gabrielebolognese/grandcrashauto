@@ -49,6 +49,7 @@ export const ICE = defineFeatureConfig('thinice', {
   huts: 12,
   skaters: 8,
   poleEvery: 40,
+  pondDepth: 2.4, // m: a spawned pond's water level above its highest ground (the snow berm hides the rise)
   rink: true, // T6-N05-b: a hockey rink (boards, goals, a 3-on-3 game) on lakes and ponds that have room
   // auto freeze
   autoFreeze: true,

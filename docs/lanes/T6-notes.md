@@ -39,9 +39,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Slice 2 (v903+): light shaft cone under the hole during the under cam (additive, `shaftMaterial`), slow-mo dips,
     > 15 t through = slow-mo + `bigMoment` 'thinice.through'; `ice freeze at X Z` / `<place>` (commands.findTarget),
     G14 bookmark part 'thinice'. The FREEZE button scan (waterBodiesNear, 2 s) runs only on touch devices.
-  - Not built (follow-ups): the hockey rink, pressure ridges (needs a vertex lift channel: aIce is full), fleet ice grip
-    (FleetVehicle frictionSlip ignores the surface), the pond spawnable's basin (a dark disc: the ice is opaque, so
-    nothing shows yet; through the pond = onto the ground ~0.6 m below), F11 voicing of `thinice.*`.
+  - T6-N05-b polish (v913–): `Ridges.ts` pressure ridges (blast power ≥ `ridgeMin` 3, ring at 1.6 r + T/4 ≤ 170 m,
+    ≤ 6 alive): Sheet `aLift` float vertex channel (corner lift from `sheet.ridges` RidgeLift list, hashed jagged;
+    `writeTile` writes it, `flush` uploads both attributes with `setUpdateRange`), the shader lifts `transformed.y` and
+    uses the derivative face normal where vLift > 0 (flat ice: identical). Slabs = an InstancedPool of the floe slab
+    geometry (Floes.slabGeometry/slabMaterial), 3 per ~3.6 m segment, each segment a tilted cuboid collider (±0.36 rad
+    alternating: wall / kicker); a segment whose tile breaks tips into the water. Command `ice ridge [here|centre] [r]|clear`,
+    event `thinice.ridge`. Fleet ice grip: `FleetVehicle.iceGrip` (5 Hz, ICE_HOOK.gripAt at body y − 1.5, scales
+    frictionSlip / side stiffness of healthy wheels; reset to 1 on build / repair). `Rink.ts` hockey rink: lines in the
+    ice shader (`uRink` = abs centre, theta, on; length axis (cos θ, −sin θ) = rink group local X; sizes RINK_HL/HW/CR in
+    shader.ts), boards = InstancedMesh sections + fixed cuboid + D01 'prop' wood each (colliders: [handle] → cars break
+    them), goals (3 collider walls each), masts, benches, 6 C01 players (setLook jerseys + helmet) chasing a Rapier puck
+    (CCD, rotations Y only), goals → horn (sound.ts goalHorn) + toast within 200 m, faceoff after 3–4 s. Placement:
+    Dressing.placeRink (lakes + ponds, 50–150 m off the road, `Rink.fits` = 4 m grid of standing interior ice).
+    Car (> 3 m/s within 2.4 m) → ragdolls for rink players AND lake skaters. Place `thinice.rink.<id>`, `ice rink go|faceoff`.
+    `Pond.ts`: pond level = highest ground + `pondDepth` 2.4; dark single-sided water disc + inward basin wall + snow berm
+    (4 rings, trimesh collider); spawn point moved R + 42 ahead. F11: `sound.ts` ridgeSound / throughSound also call
+    `ctx.audio.cineCreaks.onCollapseFall/onCollapseImpact` with kind 'ice' (T6 hook in Creaks.ts STRUCT_MAT); asked T8
+    for a dedicated ice voice. STILL NEVER SEEN IN A BROWSER (no smoke run: user rule): first live look `ice rink go`
+    ×2 (rink orientation vs the painted lines, board ring closes, players skate / shoot, puck stays in), `ice ridge
+    here 50` (slab look, swell height, normals), `spawn thinice.pond` (berm meets the ice, water through a hole).
 - **T6-N06 Pinball Valley** `src/features/pinball/` (feature `pinball`, slot postCamera order 9, `ctx.features.pinball` =
   IPinball, events `pinball.flip|bumper|jackpot|drain|tilt`, config `CONFIG.features.pinball`, command `pinball …`,
   agent state `pinball`, Codex T6-N06, place `pinball` (site), spawnable `pinball.table`, playable `pinball.car`

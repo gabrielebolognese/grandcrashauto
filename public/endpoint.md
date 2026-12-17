@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 918 · 2026-12-17
+Endpoint version: 919 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8910,7 +8910,9 @@ the freeze point): cars drive on it and slide (grip × 0.35, trucks × 0.55: han
   horn + a "GOAL!" toast when you're near, faceoffs. Players hit by your car or on a cracking tile become ragdolls
   (the lake skaters too, now).
 - Max 2 sheets (a third freeze drops the farthest). Places: Teleport ▸ Sites ▸ "Ice road (<lake>)" for each sheet, "Hockey rink (<lake>)" for each rink.
-  Spawn ▸ Props ▸ "Ice sheet (120 m frozen pond)" puts a frozen pond anywhere, even on dry land.
+  Spawn ▸ Props ▸ "Frozen pond (120 m, hockey rink)" puts a frozen pond anywhere, even on dry land: a raised pond
+  in a snow berm (drive up its outer slope onto the ice, or launch off the crest on the way out), dark water showing
+  through every hole, 2.4 m deep (the under-ice camera works there too), with a hockey rink in the middle.
 - Phone: stop within 300 m of an unfrozen lake / the sea → a **FREEZE ❄️** button for 8 s. God menu: World ▸ Thin
   Ice (Freeze the nearest lake, Ice thickness 0.15 / 0.5 / 1.2 / 3, Thaw, Ice road convoy, Crack it all, Go to the
   ice road).
@@ -12115,6 +12117,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v919 · 2026-12-17:** Spawned frozen ponds are now raised ponds in a snow berm with dark water showing through every hole (2.4 m deep, the under-ice camera works) and a hockey rink in the middle. Try Spawn ▸ Props ▸ Frozen pond, then blow a hole in it.
 
 - **v918 · 2026-12-17:** Big highway junctions are now 3–5-level stack interchanges with traffic on every flyover; Seaview Junction east of the city is the 5-level hero with the Ramp to Nowhere (64 m up). Try 'knot go ramp' or Tab ▸ World ▸ Roads ▸ Collapse the nearest knot.
 

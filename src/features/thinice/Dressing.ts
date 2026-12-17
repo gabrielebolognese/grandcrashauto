@@ -11,6 +11,7 @@ import type { DestructibleHandle } from '../damage/types';
 import { ICE } from './config';
 import { BROKEN, type Sheet } from './Sheet';
 import { Rink } from './Rink';
+import { PondBasin } from './Pond';
 import { RINK_HL } from './shader';
 
 /**
@@ -125,6 +126,7 @@ export class Dressing {
   readonly skaters: Skater[] = [];
   /** T6-N05-b: the hockey rink (lakes and ponds; null when no 72 × 42 m of interior ice fits). */
   rink: Rink | null = null;
+  private basin: PondBasin | null = null;
 
   constructor(private ctx: GameContext, private sheet: Sheet) {}
 
@@ -218,6 +220,11 @@ export class Dressing {
         g.add(m);
       }
       this.poles.castShadow = true;
+    }
+    // ── a spawned pond's dark water, basin wall and snow berm
+    if (sh.pond) {
+      this.basin = new PondBasin(this.ctx, sh);
+      this.basin.build();
     }
     // ── the hockey rink
     this.placeRink();
@@ -393,6 +400,8 @@ export class Dressing {
   dispose(): void {
     this.rink?.dispose();
     this.rink = null;
+    this.basin?.dispose();
+    this.basin = null;
     for (const s of this.skaters) if (!s.gone) s.h.dispose();
     this.skaters.length = 0;
     for (const h of this.huts) h.d01?.unregister();
