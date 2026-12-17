@@ -900,3 +900,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   heights by eye; D03 column frames may not carry the site yaw (drop-tower sections could twist on the fall); park
   placement ignores real town positions (country road proxy); no far LOD (parks pop in at 3.8 km); riders on the drop
   tower are painted boxes; ride cam on foot not wired (car F only).
+- **S12 placement constraint (ASK-T3-mxqtk81x, B05)**: `place.rocket` biomes MUST include 'desert' (B05 def lists
+  `desert.launchSite` weight 3) + 'saltflats' (B11). Already written: `src/features/rocket/siteFilter.ts`
+  `launchSiteClear(ax, az, seed, padR)` (pure, ABSOLUTE, alloc-free) rejects pads within basin.a + 600 m (+ padR) of a
+  salt-basin centre or 1.2 km (+ padR) of a mine centre (T3's `basinsNear` / `minesNear`). S12's gen.ts calls it for
+  every candidate (incl. the guaranteed ≤ 25 km slot). T3 B05-b registers R01 spur gates `g:salt.<basinId>.a|b` (FYI).
