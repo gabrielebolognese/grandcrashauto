@@ -10,7 +10,9 @@ import { newBiomeMix, sampleBiome, weightOf } from '../../terrain/gen/field';
 import { ISLES_PAL } from '../../terrain/biomes/defs/b15-isles';
 import { CloudSea, SEA_ISLES } from './cloudsea';
 import { makeFallMaterial } from './fallMaterial';
-import { anchorAngles, anchorLocal, beamGeometry, buildIsle, fallGeometry, fallsOf, impostorGeometry, linkGeometry, localAngle, topH, treeGeometry, type FallDef, type IsleBuild } from './geo';
+import { anchorAngles, anchorLocal, beamGeometry, buildIsle, fallGeometry, fallsOf, HOUSE_WALLS, houseRoofGeometry, houseWallGeometry, impostorGeometry, linkGeometry, localAngle, topH, treeGeometry, type FallDef, type IsleBuild } from './geo';
+import { DebrisPool, rockGeometry } from './debris';
+import { Swifts, type SwiftHost } from './swifts';
 import { ISLE, forIslesInRect, isleCand, rimR, type IsleRec } from './layout';
 import { IsleSound } from './sound';
 
@@ -46,7 +48,21 @@ export const IC = defineFeatureConfig(NAME, {
   tiltTime: 20,
   /** Seconds a car / walker survives below the kill line before the reset. */
   killDelay: 2.6,
+  /** B15-b: swift flocks (14 birds each) low / medium / high; 0 = none. */
+  swiftsLow: 2,
+  swiftsMed: 4,
+  swiftsHigh: 6,
+  /** B15-b: chain links thrown per snap, rock chunks per isle collision (pools: 20 links, 16 rocks). */
+  snapLinks: 5,
+  collideRocks: 9,
+  /** B15-b: trees / cottages slide when tan(tilt) > their friction (random in [slideMuMin, slideMuMax]). */
+  slideMuMin: 0.16,
+  slideMuMax: 0.5,
 });
+
+/** B15-b faller stride: kind, px py pz (LOCAL), vx vy vz, qx qy qz qw, wx wy wz, sx sy sz, colour, age. */
+const FS = 19;
+const FALLERS = 96;
 
 interface Drift {
   t: number;
@@ -76,6 +92,8 @@ interface Fate {
   hp: number[];
   drift: Drift | null;
   fallen: boolean;
+  /** B15-b: trees then cottages that slid off (per build item; reallocated if the build's counts differ). */
+  gone: Uint8Array | null;
 }
 
 interface Live {
@@ -97,6 +115,9 @@ interface Live {
   /** Current pose (LOCAL position, rotation). */
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
+  /** B15-b: per build item (trees then cottages) dx, dz, speed, friction, dy (isle frame); cottage colliders. */
+  sl: Float32Array | null;
+  houseCols: (RAPIER.Collider | null)[];
 }
 
 interface Bridge {
@@ -142,13 +163,20 @@ const _qb = new THREE.Quaternion();
 const _x = new THREE.Vector3();
 const PLANK = 8;
 const DECK_W = 10;
+const _g = new THREE.Vector3();
+const _hv = new THREE.Vector3();
+const WALL_COLS = HOUSE_WALLS.map((h) => new THREE.Color(h));
 
 /** A capacity-bounded InstancedMesh written front to back each rebuild. */
 class Inst {
   readonly mesh: THREE.InstancedMesh;
   n = 0;
-  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, name: string, shadow = false) {
+  constructor(geo: THREE.BufferGeometry, mat: THREE.Material, readonly cap: number, name: string, shadow = false, colors = false) {
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
+    if (colors) {
+      this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3).fill(1), 3);
+      this.mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    }
     this.mesh.name = name;
     this.mesh.userData.owner = NAME;
     this.mesh.userData.noOriginShift = true;
@@ -160,8 +188,9 @@ class Inst {
   begin(): void {
     this.n = 0;
   }
-  push(m: THREE.Matrix4): void {
+  push(m: THREE.Matrix4, c?: THREE.Color): void {
     if (this.n >= this.cap) return;
+    if (c) this.mesh.setColorAt(this.n, c);
     this.mesh.setMatrixAt(this.n++, m);
   }
   /** A beam from a to b (LOCAL), thickness t (own temps: callers may pass any shared temp). */
@@ -178,6 +207,7 @@ class Inst {
   end(): void {
     this.mesh.count = this.n;
     this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
 }
 
@@ -215,7 +245,19 @@ export class IslesSystem implements FeatureSystem {
   private links: Inst;
   private rods: Inst;
   private planks: Inst;
-  readonly stats = { isles: 0, near: 0, colliders: 0, bridges: 0, chainsCut: 0, drifting: 0, collisions: 0, fallen: 0, bridgesDropped: 0, kills: 0 };
+  /** B15-b: cottages (walls with instance colours + roofs), swifts, physical debris, things falling off the isles. */
+  private walls: Inst;
+  private roofs: Inst;
+  readonly swifts: Swifts;
+  private linkDebris: DebrisPool;
+  private rockDebris: DebrisPool;
+  private swiftMat: THREE.Material;
+  private wallMat: THREE.Material;
+  private fall = new Float32Array(FALLERS * FS);
+  private nFall = 0;
+  private puffT = 0;
+  private swiftHost: SwiftHost;
+  readonly stats = { isles: 0, near: 0, colliders: 0, bridges: 0, chainsCut: 0, drifting: 0, collisions: 0, fallen: 0, bridgesDropped: 0, kills: 0, slidOff: 0, links: 0, rocks: 0 };
   /** An isle kept loaded with colliders (a teleport onto it) until this clock time. */
   private pinKey = -1;
   private pinUntil = 0;
@@ -238,12 +280,33 @@ export class IslesSystem implements FeatureSystem {
     this.rods = new Inst(beamGeometry(), this.ironMat, 2400, 'isles.iron');
     this.planks = new Inst(beamGeometry(), this.plankMat, 1600, 'isles.planks');
     this.fallsI.mesh.renderOrder = 2;
+    this.wallMat = libMaterial('ic.flat');
+    this.walls = new Inst(houseWallGeometry(), this.wallMat, 160, 'isles.cottages', true, true);
+    this.roofs = new Inst(houseRoofGeometry(), this.isleMat, 160, 'isles.roofs', true);
+    this.swiftMat = sharedStandard({ color: 0x2b2833, roughness: 0.85, metalness: 0, flatShading: true, side: THREE.DoubleSide });
+    this.swifts = new Swifts(this.swiftMat, Math.max(IC.swiftsLow, IC.swiftsMed, IC.swiftsHigh, 1));
+    const linkGeo = this.links.mesh.geometry;
+    this.linkDebris = new DebrisPool(ctx, {
+      name: 'links', geometry: linkGeo, material: this.ironMat, cap: 20, life: 14,
+      collider: () => RAPIER.ColliderDesc.cuboid(1.8, 3.2, 0.45).setDensity(380).setFriction(0.6).setRestitution(0.25),
+    }, NAME);
+    const rockGeo = rockGeometry(ISLES_PAL.rock, ISLES_PAL.underside);
+    this.rockDebris = new DebrisPool(ctx, {
+      name: 'rocks', geometry: rockGeo, material: this.isleMat, cap: 16, life: 22,
+      collider: (i, sc) => {
+        const r = 1.6 + (i % 4) * 1.15;
+        sc.setScalar(r);
+        return RAPIER.ColliderDesc.ball(r * 0.9).setDensity(650).setFriction(0.8).setRestitution(0.15);
+      },
+    }, NAME);
+    this.swiftHost = { pickIsle: (ax, az, r, not, out) => this.pickIsle(ax, az, r, not, out) };
   }
 
   init(): void {
     const ctx = this.ctx;
     this.idx = biomeIndexOf('isles');
     ctx.engine.scene.add(this.sea.mesh, this.trees.mesh, this.imps.mesh, this.fallsI.mesh, this.links.mesh, this.rods.mesh, this.planks.mesh);
+    ctx.engine.scene.add(this.walls.mesh, this.roofs.mesh, this.swifts.mesh, this.linkDebris.mesh, this.rockDebris.mesh);
     const ev = ctx.events;
     this.offs.push(
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius)),
@@ -262,8 +325,16 @@ export class IslesSystem implements FeatureSystem {
         const dmg = e.kind === 'bullet' ? 160 : e.kind === 'beam' ? 220 : e.kind === 'explosion' ? 1800 : 300;
         this.hitNear(e.position, 5, dmg);
       }),
+      ev.on('physicsBudget.cleanup', () => {
+        this.linkDebris.clear();
+        this.rockDebris.clear();
+      }),
       ev.on('originShift', (e) => {
         this.sea.onOriginShift(e.delta.x, e.delta.z);
+        for (let i = 0; i < this.nFall; i++) {
+          this.fall[i * FS + 1] -= e.delta.x;
+          this.fall[i * FS + 3] -= e.delta.z;
+        }
         this.dirty = true;
         this.chainsDirty = true;
       }),
@@ -281,6 +352,9 @@ export class IslesSystem implements FeatureSystem {
       { material: this.plankMat, instanced: true },
       { material: this.fallMat, instanced: true, geometry: this.fallsI.mesh.geometry },
       { material: this.sea.material, geometry: this.sea.mesh.geometry },
+      { material: this.wallMat, instanced: 'color', shadow: true, geometry: this.walls.mesh.geometry },
+      { material: this.ironMat, instanced: true, shadow: true },
+      { material: this.swiftMat, instanced: true, geometry: this.swifts.mesh.geometry },
     ]);
   }
 
@@ -315,7 +389,7 @@ export class IslesSystem implements FeatureSystem {
   fateOf(I: IsleRec): Fate {
     let f = this.fates.get(I.key);
     if (!f) {
-      f = { tc: new Array(I.chains).fill(-1), at: new Array(I.chains).fill(0), hp: new Array(I.chains).fill(IC.chainHp), drift: null, fallen: false };
+      f = { tc: new Array(I.chains).fill(-1), at: new Array(I.chains).fill(0), hp: new Array(I.chains).fill(IC.chainHp), drift: null, fallen: false, gone: null };
       this.fates.set(I.key, f);
     }
     return f;
@@ -374,12 +448,55 @@ export class IslesSystem implements FeatureSystem {
       q();
     }
     this.drift(dt);
+    this.stepFallers(dt);
     this.poses();
     this.updateBridges(dt);
     if (this.dirty) this.writeStatic();
     if (this.chainsDirty || cam.position.distanceToSquared(this.lastCam) > 64 || this.anyAnim()) this.writeChains();
     this.writeSeaShadows();
     this.killLine(realDt);
+    // B15-b: physical debris + swifts
+    const killY = this.sea.level - 60;
+    this.linkDebris.update(dt, killY);
+    this.rockDebris.update(dt, killY);
+    this.stats.links = this.linkDebris.alive;
+    this.stats.rocks = this.rockDebris.alive;
+    const q = ctx.quality?.level ?? 'medium';
+    const flocks = this.stats.near >= 2 ? (q === 'low' ? IC.swiftsLow : q === 'high' ? IC.swiftsHigh : IC.swiftsMed) : 0;
+    const o = ctx.origin.offset;
+    const f = this.focus(_c);
+    _d.set(cam.position.x + o.x, cam.position.y, cam.position.z + o.z);
+    this.swifts.update(dt, this.swiftHost, flocks, f.x + o.x, f.z + o.z, o.x, o.z, _d);
+  }
+
+  /** Public SwiftHost entry (commands). */
+  pickSwiftIsle(ax: number, az: number, r: number, not: number, out: Float64Array): number {
+    return this.pickIsle(ax, az, r, not, out);
+  }
+
+  /** SwiftHost: a random near live isle within r of an ABSOLUTE point (not `not`); ABSOLUTE x, top, z, R → out. */
+  private pickIsle(ax: number, az: number, r: number, not: number, out: Float64Array): number {
+    let n = 0;
+    for (const L of this.live.values()) {
+      if (!L.near || L.fate.fallen || L.I.key === not) continue;
+      this.centreAbs(L, _e);
+      if ((_e.x - ax) ** 2 + (_e.z - az) ** 2 < r * r) n++;
+    }
+    if (!n) return -1;
+    let pick = Math.floor(Math.random() * n);
+    for (const L of this.live.values()) {
+      if (!L.near || L.fate.fallen || L.I.key === not) continue;
+      this.centreAbs(L, _e);
+      if ((_e.x - ax) ** 2 + (_e.z - az) ** 2 >= r * r) continue;
+      if (pick-- === 0) {
+        out[0] = _e.x;
+        out[1] = _e.y;
+        out[2] = _e.z;
+        out[3] = L.I.R;
+        return L.I.key;
+      }
+    }
+    return -1;
   }
 
   private anyAnim(): boolean {
@@ -459,7 +576,25 @@ export class IslesSystem implements FeatureSystem {
     return {
       I, fate, near: false, seen: 0, build: null, building: false, mesh: null, body: null, chainCols: [], colBuilding: false,
       anchors, floor, pads: this.padsOf(I), falls: fallsOf(I), pos: new THREE.Vector3(), quat: new THREE.Quaternion(),
+      sl: null, houseCols: [],
     };
+  }
+
+  /** B15-b: slide state for a fresh build (friction per item; items that already slid off stay gone). */
+  private initSlide(L: Live): void {
+    const B = L.build;
+    if (!B) return;
+    const n = B.nTrees + B.nHouses;
+    if (!L.fate.gone || L.fate.gone.length !== n) L.fate.gone = new Uint8Array(n);
+    const sl = (L.sl = new Float32Array(n * 5));
+    let h = L.I.key >>> 0;
+    for (let i = 0; i < n; i++) {
+      h = (Math.imul(h ^ (h >>> 15), 2246822519) + i) >>> 0;
+      const r = (h & 0xffff) / 0xffff;
+      // cottages give a little earlier than the rooted trees
+      const mu = IC.slideMuMin + (IC.slideMuMax - IC.slideMuMin) * r * (i >= B.nTrees ? 0.75 : 1);
+      sl[i * 5 + 3] = mu;
+    }
   }
 
   private queueBuild(L: Live): void {
@@ -481,6 +616,7 @@ export class IslesSystem implements FeatureSystem {
       mesh.matrixAutoUpdate = true;
       L.mesh = mesh;
       this.ctx.engine.scene.add(mesh);
+      this.initSlide(L);
       this.dirty = true;
       return true;
     }, 1);
@@ -513,6 +649,23 @@ export class IslesSystem implements FeatureSystem {
       L.chainCols = [];
       for (let c = 0; c < L.anchors.length; c++) {
         L.chainCols.push(L.fate.tc[c] < 0 && !L.fate.drift ? this.chainCollider(L, c, body) : null);
+      }
+      // B15-b: one cuboid per cottage still standing where it was built
+      L.houseCols = [];
+      const H = L.build.houses;
+      const nt = L.build.nTrees;
+      for (let h = 0; h < L.build.nHouses; h++) {
+        const k = h * 8;
+        const moved = L.fate.gone?.[nt + h] || (L.sl && (L.sl[(nt + h) * 5] !== 0 || L.sl[(nt + h) * 5 + 1] !== 0));
+        if (moved) {
+          L.houseCols.push(null);
+          continue;
+        }
+        _q.setFromAxisAngle(UP, H[k + 6]);
+        const hd = RAPIER.ColliderDesc.cuboid(H[k + 3], H[k + 4] * 1.25, H[k + 5]).setTranslation(H[k], H[k + 1] + H[k + 4] * 1.25, H[k + 2]).setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w }).setCollisionGroups(groups(G.WORLD)).setFriction(0.7);
+        const hc = w.createCollider(hd, body);
+        ph.tag(hc, { kind: 'building', material: 'wood', data: { isles: 'cottage', key: L.I.key } });
+        L.houseCols.push(hc);
       }
       this.stats.colliders++;
       return true;
@@ -550,6 +703,7 @@ export class IslesSystem implements FeatureSystem {
     ph.removeBody(L.body);
     L.body = null;
     L.chainCols = [];
+    L.houseCols = [];
     this.stats.colliders = Math.max(0, this.stats.colliders - 1);
   }
 
@@ -582,20 +736,46 @@ export class IslesSystem implements FeatureSystem {
     this.trees.begin();
     this.imps.begin();
     this.fallsI.begin();
-    let drifting = false;
+    this.walls.begin();
+    this.roofs.begin();
+    let drifting = this.nFall > 0;
     for (const L of this.live.values()) {
       if (L.fate.fallen) continue;
       if (L.fate.drift) drifting = true;
       _m.compose(L.pos, L.quat, _s.set(1, 1, 1));
       if (L.near && L.build) {
         const T = L.build.trees;
+        const gone = L.fate.gone;
+        const sl = L.sl;
         for (let i = 0; i < L.build.nTrees; i++) {
+          if (gone?.[i]) continue;
           const k = i * 5;
-          _a.set(T[k], T[k + 1], T[k + 2]).applyMatrix4(_m);
+          const j = i * 5;
+          let lean = 0;
+          if (sl && sl[j + 2] > 0) lean = Math.min(0.35, sl[j + 2] * 0.03);
+          _a.set(T[k] + (sl ? sl[j] : 0), T[k + 1] + (sl ? sl[j + 4] : 0), T[k + 2] + (sl ? sl[j + 1] : 0)).applyMatrix4(_m);
           _q2.setFromAxisAngle(UP, T[k + 4]).premultiply(L.quat);
+          if (lean > 0) _q2.multiply(_qa.setFromAxisAngle(_x.set(1, 0, 0), lean));
           _e.setScalar(T[k + 3]);
           _tm.compose(_a, _q2, _e);
           this.trees.push(_tm);
+        }
+        const H = L.build.houses;
+        const nt = L.build.nTrees;
+        for (let h = 0; h < L.build.nHouses; h++) {
+          if (gone?.[nt + h]) continue;
+          const k = h * 8;
+          const j = (nt + h) * 5;
+          const dx = sl ? sl[j] : 0;
+          const dz = sl ? sl[j + 1] : 0;
+          _a.set(H[k] + dx, H[k + 1] + (sl ? sl[j + 4] : 0), H[k + 2] + dz).applyMatrix4(_m);
+          // a sliding cottage slews round as it goes
+          const slew = (h & 1 ? 1 : -1) * Math.sqrt(dx * dx + dz * dz) * 0.012;
+          _q2.setFromAxisAngle(UP, H[k + 6] + slew).premultiply(L.quat);
+          _e.set(H[k + 3], H[k + 4], H[k + 5]);
+          _tm.compose(_a, _q2, _e);
+          this.walls.push(_tm, WALL_COLS[H[k + 7] | 0] ?? WALL_COLS[0]);
+          this.roofs.push(_tm);
         }
       } else if (!L.near) {
         _e.set(L.I.R, L.I.depth, L.I.R);
@@ -613,9 +793,12 @@ export class IslesSystem implements FeatureSystem {
         this.fallsI.push(_tm);
       }
     }
+    this.writeFallers();
     this.trees.end();
     this.imps.end();
     this.fallsI.end();
+    this.walls.end();
+    this.roofs.end();
     if (drifting) this.dirty = true;
   }
 
@@ -738,6 +921,8 @@ export class IslesSystem implements FeatureSystem {
   /** An explosion at a LOCAL point: chains / bridges within reach take damage; a huge one snaps a whole isle loose. */
   private onBlast(p: THREE.Vector3, radius: number, dmgOverride?: number): void {
     if (!this.active || !(radius > 0)) return;
+    const o0 = this.ctx.origin.offset;
+    this.swifts.scatter(this.swiftHost, p.x + o0.x, p.y, p.z + o0.z, 250 + radius * 4);
     const reach = radius + 6;
     const base = dmgOverride ?? 2600 * Math.max(0.5, radius / 8);
     this.hitNear(p, reach, base);
@@ -828,6 +1013,17 @@ export class IslesSystem implements FeatureSystem {
     const dist = _c.distanceTo(cam);
     this.ctx.fx.sparks(_c, UP, 1);
     this.ctx.fx.debrisBurst?.({ position: _c.clone(), velocity: new THREE.Vector3(0, -8, 0), count: 18, size: 1.6, kind: 'metal' });
+    // B15-b: real links fly off the break (pooled bodies), whipping outward
+    if (dist < 1500) {
+      _d.subVectors(_b, _a).normalize();
+      const nl = IC.snapLinks;
+      for (let i = 0; i < nl; i++) {
+        _e.copy(_c).addScaledVector(_d, (i - nl / 2) * 6.2);
+        const out = 6 + Math.random() * 10;
+        const a = Math.random() * Math.PI * 2;
+        this.linkDebris.spawn(_e, Math.cos(a) * out, 3 + Math.random() * 9, Math.sin(a) * out, 2 + Math.random() * 4);
+      }
+    }
     this.sound.snap(dist);
     if (dist < 400) this.ctx.cameraRig.shake(0.35 * (1 - dist / 400), 0.5);
     this.ctx.events.emit('isles.chainSnap', { key: L.I.key, chain: c, left: F.tc.filter((v) => v < 0).length });
@@ -931,6 +1127,7 @@ export class IslesSystem implements FeatureSystem {
       D.oy -= D.sink * Math.min(1, D.t / 12) * (1 + D.t / 40) * dt;
       D.tilt = Math.min(D.tiltMax, D.tilt + (D.tiltMax / IC.tiltTime) * dt * (D.t < 2 ? D.t / 2 : 1));
       D.yaw += D.spin * dt;
+      this.slide(L, D, dt);
       // the remaining chains give one by one
       if (D.t >= D.snapAt) {
         D.snapAt = D.t + 0.8 + Math.random() * 1.4;
@@ -946,6 +1143,189 @@ export class IslesSystem implements FeatureSystem {
       // into the cloud sea
       const top = L.I.top + D.oy;
       if (top < this.sea.level - 40) this.sinkIsle(L, cam);
+    }
+  }
+
+  // ─────────────────────────────── B15-b · sliding off ───────────────────────────────
+
+  /** Trees and cottages of a tilting isle slide downhill (friction per item) and tumble over the rim. */
+  private slide(L: Live, D: Drift, dt: number): void {
+    const B = L.build;
+    const sl = L.sl;
+    const gone = L.fate.gone;
+    if (!B || !sl || !gone) return;
+    // gravity in the isle frame: its horizontal part is the downhill direction, |·| = sin(tilt)
+    _qb.copy(L.quat).invert();
+    _g.set(0, -1, 0).applyQuaternion(_qb);
+    const sinT = Math.sqrt(_g.x * _g.x + _g.z * _g.z);
+    const cosT = Math.max(0.2, -_g.y);
+    if (sinT < 1e-3) return;
+    const ux = _g.x / sinT;
+    const uz = _g.z / sinT;
+    const I = L.I;
+    const nt = B.nTrees;
+    const n = nt + B.nHouses;
+    for (let i = 0; i < n; i++) {
+      if (gone[i]) continue;
+      const j = i * 5;
+      let v = sl[j + 2];
+      const mu = sl[j + 3];
+      if (v <= 0 && sinT < mu * cosT) continue;
+      v = Math.max(0, v + 9.81 * (sinT - mu * 0.6 * cosT) * dt);
+      sl[j + 2] = v;
+      if (v <= 0) continue;
+      const house = i >= nt;
+      const h = house ? i - nt : i;
+      if (house) {
+        const hc = L.houseCols[h];
+        if (hc) {
+          try {
+            this.ctx.physics.removeCollider(hc);
+          } catch {
+            /* gone */
+          }
+          L.houseCols[h] = null;
+        }
+      }
+      sl[j] += ux * v * dt;
+      sl[j + 1] += uz * v * dt;
+      const k = house ? h * 8 : h * 5;
+      const bx = house ? B.houses[k] : B.trees[k];
+      const by = house ? B.houses[k + 1] : B.trees[k + 1];
+      const bz = house ? B.houses[k + 2] : B.trees[k + 2];
+      const x = bx + sl[j];
+      const z = bz + sl[j + 1];
+      const r2 = x * x + z * z;
+      const rim = rimR(I, Math.atan2(z, x));
+      if (r2 < rim * rim * 0.94) {
+        // the height follows the meadow: base y was topH(base) − lift, so dy = topH(now) − topH(base)
+        sl[j + 4] = topH(I, x, z) - topH(I, bx, bz);
+        continue;
+      }
+      // over the rim: it tumbles into the abyss
+      gone[i] = 1;
+      this.stats.slidOff++;
+      _m.compose(L.pos, L.quat, _s.set(1, 1, 1));
+      _a.set(x, by + sl[j + 4], z).applyMatrix4(_m);
+      _hv.set(ux * v, 0, uz * v).applyQuaternion(L.quat);
+      _hv.x += D.vx * Math.min(1, D.t / 6) + _hv.x * 0.3;
+      _hv.z += D.vz * Math.min(1, D.t / 6) + _hv.z * 0.3;
+      _hv.y = -D.sink + 1.5 + Math.random() * 2;
+      if (house) {
+        _qa.setFromAxisAngle(UP, B.houses[k + 6]).premultiply(L.quat);
+        this.launch(1, _a, _hv, _qa, B.houses[k + 3], B.houses[k + 4], B.houses[k + 5], B.houses[k + 7]);
+        const cam = this.ctx.engine.camera.position;
+        const dist = _a.distanceTo(cam);
+        if (dist < 900) {
+          this.ctx.fx.debrisBurst?.({ position: _a.clone(), velocity: _hv.clone(), count: 14, size: 1.4, kind: 'panel' });
+          this.ctx.fx.dust(_a, 1.4, 0xd8c8a8);
+          this.sound.snap(dist * 1.6);
+        }
+      } else {
+        _qa.setFromAxisAngle(UP, B.trees[k + 4]).premultiply(L.quat);
+        const sc = B.trees[k + 3];
+        this.launch(0, _a, _hv, _qa, sc, sc, sc, 0);
+      }
+      this.dirty = true;
+    }
+  }
+
+  /** Shake everything loose on an isle (a collision): every item gets a shove downhill. */
+  private jolt(L: Live, k: number): void {
+    const sl = L.sl;
+    if (!sl) return;
+    for (let i = 2; i < sl.length; i += 5) sl[i] += k * (0.4 + Math.random() * 0.8);
+  }
+
+  /** Something falls off an isle: LOCAL position, velocity, orientation, scale, colour index. */
+  private launch(kind: number, p: THREE.Vector3, v: THREE.Vector3, q: THREE.Quaternion, sx: number, sy: number, sz: number, colour: number): void {
+    // full: recycle the oldest (index 0) by shifting the newest over it
+    if (this.nFall >= FALLERS) this.removeFaller(0);
+    const o = this.nFall++ * FS;
+    const f = this.fall;
+    f[o] = kind;
+    f[o + 1] = p.x;
+    f[o + 2] = p.y;
+    f[o + 3] = p.z;
+    f[o + 4] = v.x;
+    f[o + 5] = v.y;
+    f[o + 6] = v.z;
+    f[o + 7] = q.x;
+    f[o + 8] = q.y;
+    f[o + 9] = q.z;
+    f[o + 10] = q.w;
+    // tumble: about a horizontal axis ⟂ to the motion, a little yaw
+    const hl = Math.sqrt(v.x * v.x + v.z * v.z) || 1;
+    const spin = kind === 1 ? 0.6 + Math.random() * 0.8 : 1 + Math.random() * 1.5;
+    f[o + 11] = (v.z / hl) * spin;
+    f[o + 12] = (Math.random() - 0.5) * 0.6;
+    f[o + 13] = (-v.x / hl) * spin;
+    f[o + 14] = sx;
+    f[o + 15] = sy;
+    f[o + 16] = sz;
+    f[o + 17] = colour;
+    f[o + 18] = 0;
+  }
+
+  private removeFaller(i: number): void {
+    const last = --this.nFall;
+    if (i !== last) this.fall.copyWithin(i * FS, last * FS, last * FS + FS);
+  }
+
+  /** Integrate the fallers (game time): gravity, tumble, gone under the cloud sea with a puff. */
+  private stepFallers(dt: number): void {
+    if (!this.nFall || dt <= 0) return;
+    const f = this.fall;
+    const killY = this.sea.level - 25;
+    const cam = this.ctx.engine.camera.position;
+    this.puffT -= dt;
+    for (let i = this.nFall - 1; i >= 0; i--) {
+      const o = i * FS;
+      f[o + 5] -= 9.81 * dt;
+      f[o + 4] *= 1 - 0.05 * dt;
+      f[o + 6] *= 1 - 0.05 * dt;
+      f[o + 1] += f[o + 4] * dt;
+      f[o + 2] += f[o + 5] * dt;
+      f[o + 3] += f[o + 6] * dt;
+      f[o + 18] += dt;
+      _qa.set(f[o + 7], f[o + 8], f[o + 9], f[o + 10]);
+      _x.set(f[o + 11], f[o + 12], f[o + 13]);
+      const w = _x.length();
+      if (w > 1e-4) {
+        _qb.setFromAxisAngle(_x.multiplyScalar(1 / w), w * dt);
+        _qa.premultiply(_qb).normalize();
+        f[o + 7] = _qa.x;
+        f[o + 8] = _qa.y;
+        f[o + 9] = _qa.z;
+        f[o + 10] = _qa.w;
+      }
+      if (f[o + 2] < killY || f[o + 18] > 40) {
+        if (f[o + 2] < killY && this.puffT <= 0) {
+          _a.set(f[o + 1], this.sea.level + 4, f[o + 3]);
+          if (_a.distanceToSquared(cam) < 2500 * 2500) {
+            this.puffT = 0.25;
+            this.ctx.fx.dust(_a, f[o] === 1 ? 2.2 : 1.2, 0xf4f0f8);
+            this.sea.splash(_a.x, _a.z, f[o] === 1 ? 14 : 7, 4);
+          }
+        }
+        this.removeFaller(i);
+      }
+    }
+    this.dirty = true;
+  }
+
+  private writeFallers(): void {
+    const f = this.fall;
+    for (let i = 0; i < this.nFall; i++) {
+      const o = i * FS;
+      _a.set(f[o + 1], f[o + 2], f[o + 3]);
+      _qa.set(f[o + 7], f[o + 8], f[o + 9], f[o + 10]);
+      _e.set(f[o + 14], f[o + 15], f[o + 16]);
+      _tm.compose(_a, _qa, _e);
+      if (f[o] === 1) {
+        this.walls.push(_tm, WALL_COLS[f[o + 17] | 0] ?? WALL_COLS[0]);
+        this.roofs.push(_tm);
+      } else this.trees.push(_tm);
     }
   }
 
@@ -996,6 +1376,19 @@ export class IslesSystem implements FeatureSystem {
       ctx.fx.dust(_a, 3, 0xb8a48a);
     }
     ctx.fx.debrisBurst?.({ position: p, velocity: new THREE.Vector3(nx * -4, -6, nz * -4), count: 40, size: 6, kind: 'panel' });
+    // B15-b: boulders break off both rims (real bodies: they bounce off the isles below), meadows shaken loose
+    if (dist < 3000) {
+      const nr = IC.collideRocks;
+      for (let i = 0; i < nr; i++) {
+        const side = i % 2 ? 1 : -1;
+        _a.set(p.x + (Math.random() - 0.5) * 40, p.y + 4 + Math.random() * 20, p.z + (Math.random() - 0.5) * 40);
+        const sp = 6 + Math.random() * 14;
+        // sideways along the seam, away from the drifter's centre for half of them
+        this.rockDebris.spawn(_a, -nz * side * sp + nx * side * 4, 2 + Math.random() * 12, nx * side * sp + nz * side * 4, 0.5 + Math.random() * 2);
+      }
+    }
+    this.jolt(L, 4);
+    if (NL) this.jolt(NL, 5);
     this.sound.grind(dist);
     if (dist < 2600) {
       ctx.cameraRig.shake(Math.max(0.25, 1 - dist / 2600), 2.2);
@@ -1452,6 +1845,7 @@ export class IslesSystem implements FeatureSystem {
       mesh.receiveShadow = true;
       L.mesh = mesh;
       this.ctx.engine.scene.add(mesh);
+      this.initSlide(L);
     }
     if (!L.body) {
       L.colBuilding = false;
@@ -1482,10 +1876,14 @@ export class IslesSystem implements FeatureSystem {
     for (const B of this.bridges.values()) this.dropBridgeBodies(B);
     this.bridges.clear();
     this.ctx.tasks.cancel(NAME);
-    for (const I of [this.trees, this.imps, this.fallsI, this.links, this.rods, this.planks]) {
+    for (const I of [this.trees, this.imps, this.fallsI, this.links, this.rods, this.planks, this.walls, this.roofs]) {
       I.begin();
       I.end();
     }
+    this.nFall = 0;
+    this.linkDebris.clear();
+    this.rockDebris.clear();
+    this.swifts.clear();
     this.dirty = true;
     this.chainsDirty = true;
   }
@@ -1510,7 +1908,11 @@ export class IslesSystem implements FeatureSystem {
       collisions: this.stats.collisions,
       colliders: this.stats.colliders,
       cloudSea: Math.round(this.sea.level),
-      draws: { links: this.links.n, rods: this.rods.n, planks: this.planks.n, trees: this.trees.n, far: this.imps.n, falls: this.fallsI.n },
+      slidOff: this.stats.slidOff,
+      falling: this.nFall,
+      debris: { links: this.linkDebris.alive, rocks: this.rockDebris.alive },
+      swifts: this.swifts.mesh.count,
+      draws: { links: this.links.n, rods: this.rods.n, planks: this.planks.n, trees: this.trees.n, far: this.imps.n, falls: this.fallsI.n, cottages: this.walls.n },
     };
   }
 
@@ -1518,11 +1920,15 @@ export class IslesSystem implements FeatureSystem {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.clearAll();
-    for (const I of [this.trees, this.imps, this.fallsI, this.links, this.rods, this.planks]) {
+    for (const I of [this.trees, this.imps, this.fallsI, this.links, this.rods, this.planks, this.walls, this.roofs]) {
       I.mesh.removeFromParent();
       I.mesh.geometry.dispose();
       I.mesh.dispose();
     }
+    this.linkDebris.dispose(); // shares the links' geometry (disposed above)
+    this.rockDebris.dispose();
+    this.rockDebris.mesh.geometry.dispose();
+    this.swifts.dispose();
     this.fallMat.dispose();
     this.sea.mesh.removeFromParent();
     this.sea.dispose();

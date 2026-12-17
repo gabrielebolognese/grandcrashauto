@@ -192,6 +192,9 @@ export interface IsleBuild {
   /** x, y, z, scale, yaw per tree (local). */
   trees: Float32Array;
   nTrees: number;
+  /** B15-b cottages (instanced, they slide off a tilting isle): x, base y, z, half w, half h, half d, yaw, wall colour. */
+  houses: Float32Array;
+  nHouses: number;
   /** x, y, z per chain anchor (local, on the underside). */
   anchors: Float32Array;
   tris: number;
@@ -362,6 +365,7 @@ export function buildIsle(I: IsleRec, pads: number[], low: boolean): IsleBuild {
     }
     taken.push(0, 0, AR + 6);
   }
+  const houseData: number[] = [];
   if (I.kind !== 2 && R > 90) {
     const houses = Math.min(3, 1 + Math.floor(R / 110));
     for (let h = 0, tries = 0; h < houses && tries < 20; tries++) {
@@ -378,9 +382,8 @@ export function buildIsle(I: IsleRec, pads: number[], low: boolean): IsleBuild {
       const w = 4 + rng.next() * 2;
       const d = 3 + rng.next() * 1.5;
       const hh = 2.6 + rng.next();
-      solid.box(x, y + hh - 0.5, z, w, hh, d, yaw, WALLS[Math.floor(rng.next() * WALLS.length)]);
-      // gable roof: a squashed 4-sided cone
-      solid.cone(x, y + hh * 2 - 0.5, z, 3.2, Math.max(w, d) * 1.35, 0, 4, ROOF, ROOF, yaw + Math.PI / 4);
+      // B15-b: instanced by the system (walls + roof), own cuboid collider (they slide off a tilting isle)
+      houseData.push(x, y - 0.5, z, w, hh, d, yaw, Math.floor(rng.next() * WALLS.length));
       taken.push(x, z, Math.max(w, d) + 3);
       h++;
     }
@@ -466,6 +469,8 @@ export function buildIsle(I: IsleRec, pads: number[], low: boolean): IsleBuild {
     colIdx: new Uint32Array(col.idx),
     trees: new Float32Array(trees),
     nTrees: trees.length / 5,
+    houses: new Float32Array(houseData),
+    nHouses: houseData.length / 8,
     anchors,
     tris: all.idx.length / 3,
   };
@@ -503,6 +508,31 @@ export function impostorGeometry(): THREE.BufferGeometry {
     }
   const tip = b.v(0.05, -1, -0.04, UNDER, 0.8);
   for (let s = 0; s < NS; s++) b.tri(base(rings.length) + ((s + 1) % NS), base(rings.length) + s, tip);
+  return b.geometry();
+}
+
+/** B15-b cottage wall colours (sRGB hex, instance colours of the walls). */
+export const HOUSE_WALLS = [0xfff4e0, 0xffb38a, 0x9ee0c8, 0xf3dcb2];
+
+/** Cottage walls: unit box x/z ∈ [−1, 1], y ∈ [0, 2] (scale half w, half h, half d). No colours (instance colour). */
+export function houseWallGeometry(): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(2, 2, 2);
+  g.translate(0, 1, 0);
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** Cottage roof (same unit frame): a hipped pyramid from y 2 to 3 (× half h ≈ 2.6–3.6 m tall), eaves at ±1.15. */
+export function houseRoofGeometry(): THREE.BufferGeometry {
+  const b = new Buf();
+  b.cone(0, 2, 0, 1, 1.15 * Math.SQRT2, 0, 4, ROOF, ROOF, Math.PI / 4);
+  // the eaves' underside
+  const e = 1.15;
+  const a0 = b.v(-e, 2, -e, ROOF, 0.7);
+  const a1 = b.v(e, 2, -e, ROOF, 0.7);
+  const a2 = b.v(e, 2, e, ROOF, 0.7);
+  const a3 = b.v(-e, 2, e, ROOF, 0.7);
+  b.quad(a0, a1, a2, a3);
   return b.geometry();
 }
 

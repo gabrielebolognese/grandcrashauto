@@ -1152,6 +1152,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Kill: car / foot below −200 m in the isles → reset after 2.6 s; a puff + cloud crater when anything plunges.
   - Commands `isles status|go [car|air|jumbo|hero] [high|cathedral|pyramid|arch]|cut|bridge drop|restore` (NOT `isle`:
     islands owns that alias), `edge go [car|air|hero]`; `isles go car` primes the isle (sync mesh + collider, pinned 20 s).
+  - **B15-b** (2026-12-17): cottages left the merged isle mesh → `IsleBuild.houses` (x, base y, z, half w/h/d, yaw, wall
+    colour), instanced `walls` (ic.flat + instance colours) + `roofs` (vc.flat), one cuboid collider each on the isle
+    body. Sliding: `Live.sl` (dx, dz, speed, friction, dy per tree-then-cottage, isle frame) stepped in `slide()` while
+    drifting (gravity in the isle frame, tan(tilt) > mu, kinetic 0.6 mu; `jolt()` on collisions); over the rim → a
+    faller (SoA `fall`, stride 19, LOCAL, shifted on originShift, ≤ 96) drawn into the same trees / walls / roofs Insts;
+    `Fate.gone` keeps slid items gone for the session. `debris.ts` DebrisPool: ONE dynamic body per slot, parked
+    disabled and re-used (links 20 cuboids, rocks 16 balls sized by slot), cleared on 'physicsBudget.cleanup'.
+    `swifts.ts`: flocks × 14 birds (2/4/6 by quality, only with ≥ 2 near isles), ABSOLUTE legs between near isles
+    (dip under rims, S-curve), wingbeat = instance x-scale; `scatter()` on every isles blast + `isles scatter`.
 - **F17 FLY THROUGH CLOUDS** (moved from T3; env module): `Clouds.ts` storm-cell slots FIRST in the instance buffer
   (2 × 110 zero-scale puffs, cloud height > 1.5 km = `vCell`), `aCarve` per-instance carve (tunnels, 64 max, heal 60 s),
   `uHoles[16]` blast holes (LOCAL, `shift()` on originShift), `uCloudFlash`, `probe()` (inside / near / h / cell; carve +
@@ -1171,7 +1180,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - **F18 BIOLUMINESCENT SEAS** (moved from T3; env `src/world/env/biolum.ts`): R8 field 256² / 1,024 m (Low 128² / 768)
   recentred in 64 m steps, decay τ 4 s, stamps (wakes, waterEntry, planeImpact water, surface explosions → rings,
   `waterDisturb` event), droplets + fish (1 draw each, GPU-animated), leviathan SDF in the ocean shader. Ocean FRAG
-  `bioEmission` added after envHaze. CONFIG.env.ocean.biolum default now 1 (auto: 35 % of 8 km cells in rings 1–3 +
+  `bioEmission` added after envHaze. F18-b: `src/world/env/biolumWater.ts` `patchBiolumWater(shader, foam, caps)` =
+  the same emission (own uniform names, no leviathan) hooked into T3's lake + river materials (src/terrain/material.ts,
+  2 marked lines, injected before `<aomap_fragment>`). CONFIG.env.ocean.biolum default now 1 (auto: 35 % of 8 km cells in rings 1–3 +
   Neon lakes). Commands `biolum …` in `src/features/biolum/`.
 
 ## Gotchas
@@ -1248,9 +1259,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## Follow-ups
 - **B15/F16/F17/F18 (2026-12-17, never seen in a browser)**: tune by eye: Edge width (ISLE.edgeBand), isle colours, chain
   link scale, falls alpha, cloud-sea amp; F17 wisp density / turbulence numbers; F16 aurora brightness, corona size,
-  rainbow intensity; F18 glow strength. Not built: B15 swifts, houses sliding off tilting isles, chain-link debris
-  bodies, R01 roads over the isle graph, W04 far impostors (own instanced tier instead); F18 terrain lake polygons /
-  O01 river strips (only the ocean grid's active body glows); F16 G10 ground sweep stays G10's own (not synced).
+  rainbow intensity; F18 glow strength. Not built: R01 roads over the isle graph, W04 far impostors (own instanced
+  tier instead); F16 G10 ground sweep stays G10's own (not synced). B15-b (never seen): swift size (×2.2) / speeds,
+  slide friction range (slideMuMin/Max), rock / link densities; F18-b lake/river foam weights in the two hook lines.
 - T7-N01 open (never seen in a browser): turret house / barrel scale vs the barbettes, the ring y values in
   WAR_LAYOUT (hand-computed from the sheer curves), flak tub heights, recoil feel (recoilDv 0.4), AI engagement
   geometry (shore look-ahead flips sides), far-city D01 damage when the city is not streamed (shell cam only shows it).

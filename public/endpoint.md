@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 960 · 2026-12-17
+Endpoint version: 961 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1300,13 +1300,17 @@ void filled with a **sea of white cloud** (y −150 m; fog weather lifts it 80 m
 60–600 m across, 200–1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, 1–3
 **waterfalls** pouring off each rim and unravelling into mist. Iron **anchor chains** as thick as a car (3–6 per
 isle, 12 on the **Chain Cathedral**) hold them into the depths; **plank chain bridges** swing between neighbours and a
-dirt road crosses each isle from bridge to bridge (drivable, colliders seamless). Rock spires rise out of the clouds
-below; **High Isle** (≥ 1,380 m) carries a lighthouse; some isles are inverted pyramids, some carry a stone arch.
+dirt road crosses each isle from bridge to bridge (drivable, colliders seamless). **Flocks of swifts** dart from isle to isle
+in long swooping arcs, diving under the rims and through the gaps, and burst away from every blast. Rock spires rise
+out of the clouds below; **High Isle** (≥ 1,380 m) carries a lighthouse; some isles are inverted pyramids, some carry a stone arch.
 
 - **Cut the anchors**: shoot, bomb or ram a chain (hp 6,000; a car at ~35 m/s snaps it) and it breaks with a whip of
-  links and sparks. With half an isle's chains gone it **tilts toward the cut side (to 25°), drifts toward its
-  neighbour and sinks**; the other chains give one by one. When it **hits another isle**: a grinding slow-motion crash
-  (dust, rock, shake), and the hit isle comes loose too (dominoes). Into the cloud sea it goes with a huge puff and a
+  links and sparks, and **real iron links** (physical bodies, up to 20) fly off the break and tumble into the void.
+  With half an isle's chains gone it **tilts toward the cut side (to 25°), drifts toward its neighbour and sinks**;
+  the other chains give one by one. As it tilts, its **trees and cottages slide downhill** (each with its own grip:
+  the cottages give first) and **tumble over the rim** into the clouds. When it **hits another isle**: a grinding
+  slow-motion crash (dust, shake, **boulders breaking off both rims** as real bodies that bounce off the isles below,
+  both meadows shaken loose), and the hit isle comes loose too (dominoes). Into the cloud sea it goes with a huge puff and a
   crater in the cloud tops.
 - **Drop a bridge**: bomb a chain bridge (hp 4,000) and the deck splits: both halves swing down like pendulums,
   whatever was on them slides into the clouds.
@@ -1315,11 +1319,12 @@ below; **High Isle** (≥ 1,380 m) carries a lighthouse; some isles are inverted
 
 | Command | Example / what it prints |
 |---|---|
-| `isles` · `isles status` (aliases `skyisles`, `floatingisles`) | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, cloudSea, draws…}` |
+| `isles` · `isles status` (aliases `skyisles`, `floatingisles`) | `{active, isles, near, drifting, fallen, chainsCut, bridges, collisions, slidOff, falling, debris {links, rocks}, swifts, cloudSea, draws…}` |
 | `isles go` · `isles go jumbo` · `isles go hero` · `isles go air high` | flying at an isle (a Viper 1.4 km out, level with its top; `high` = the highest around, `cathedral`, `pyramid`, `arch`, `agl N`, `speed N`) |
 | `isles go car` | your car ON an isle (centre, facing a chain bridge): drive the isle road across the bridges |
 | `isles cut` · `isles cut nearest` | half the chains of the nearest anchored isle snap: tilt, drift, collision, sink |
 | `isles bridge drop` | the nearest chain bridge splits, both halves swing down |
+| `isles scatter` (aliases `isles swifts`, `isles birds`) | every swift flock near you bursts away to another isle |
 | `isles restore` | every isle hangs again |
 | `edge go` · `edge go air` · `edge go hero` | a car 160 m from the Edge facing the void (then `gas`), or a jet / the hero over it |
 
@@ -1330,7 +1335,8 @@ Filmable scenes: "Thread the isles" — `day; weather clear; isles go jumbo agl 
 "Isle collision" — `time 17:30; isles go air; wait 6; isles cut nearest; cam director; wait 40` (the isle tilts,
 drifts into its neighbour in slow motion, both sink into the golden cloud sea). "Off the Edge" — `edge go car; gas 8`
 (the car flies off the cliff and falls 800 m into the clouds). "The falling sky road" — `isles go car; wait 3;
-isles bridge drop; cam orbit`.
+isles bridge drop; cam orbit`. "Meadow slide" — `day; isles go air; wait 6; isles cut nearest; wait 12; cam orbit; wait 20`
+(the cut isle tilts, its cottages and trees slide off the rim one by one and tumble into the clouds).
 
 ### B16 · Titan trees
 
@@ -4327,7 +4333,9 @@ every sea and lake). The water glows electric cyan-blue where it is disturbed: b
 (an expanding ring of light), **explosions at the surface** (a ring racing out at 25 m/s), **rain** (the whole sea
 sparkles). **Fish schools** (glowing dots) circle near you and scatter from your plane. Every 4–8 minutes, over deep
 glowing water, **the leviathan**: a 60 m whale-shaped outline of soft light glides under the surface for 40 s (a
-jumbo ditching on top of it makes it dive in a swirl of light). Daytime: no glow (except the Neon Realm, always night).
+jumbo ditching on top of it makes it dive in a swirl of light). **Lakes and rivers glow too** (the
+same light on every lake polygon and river strip in a glowing stretch: shimmer along the shallows, the rapids and the
+current burning brightest, splashes and wakes lighting up). Daytime: no glow (except the Neon Realm, always night).
 Other features can stir it with the event `waterDisturb { position, radius, strength }`.
 
 | Command | Example / what it prints |
@@ -4342,7 +4350,7 @@ Tab → World → Bioluminescence (Glowing seas auto / always / off, Glow colour
 phone ☰ GOD → World.
 
 Filmable scenes: "Glowing wake" — `night; biolum on; fly prop agl 25; heading 180; wait 3; agl 2; cam chase; wait 20`.
-"Ring of light" — `night; biolum on; fly viper agl 300; bomb; cam director; wait 10` (over the sea). "Leviathan" —
+"Ring of light" — `night; biolum on; fly viper agl 300; bomb; cam director; wait 10` (over the sea). "Glowing river" — `night; biolum on; fly prop over river; cam chase; wait 20`. "Leviathan" —
 `night; biolum on; fly heli agl 40; wait 2; biolum leviathan; cam orbit; wait 30`.
 
 ### G01 · God menu
@@ -12624,6 +12632,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v961 · 2026-12-17:** Floating isles: flocks of swifts dart between the isles (isles scatter), a cut isle's trees and cottages slide off its tilting meadows, snapping chains throw real iron links and isle collisions throw boulders. At night, glowing seas now light up lakes and rivers too (night; biolum on).
 
 - **v960 · 2026-12-17:** Planned: slice any skyscraper along a plane and watch the top slide off, a tunnel-boring machine that tears the city open from below and bursts out of a plaza, and a robot car plant that rebuilds your car around you and welds Frankencars when it goes haywire.
 

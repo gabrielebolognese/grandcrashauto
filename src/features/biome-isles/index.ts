@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 /**
  * B15 · Floating isles (T7) — the live module of the def src/terrain/biomes/defs/b15-isles.ts (Codex 'B15').
  * North-west in ring 2 the land ends at THE EDGE, an ~800 m cliff into a void full of white cloud. Over it hang
@@ -141,7 +142,7 @@ function findEdge(S: IslesSystem, sx: number, sz: number): { x: number; z: numbe
 // ─────────────────────────────── commands ───────────────────────────────
 
 const DOC_ISLES =
-  'isles [status | go [car|air|jumbo|hero] [high|cathedral|pyramid|arch|nearest] | cut [nearest] | bridge drop | restore] — B15 Floating isles (ring 2, north-west): status; go = onto an isle by car (on its top: drive its road onto a chain bridge) or flying at it (air default: a jet; jumbo; hero = floating beside it); cut = half the anchor chains of the nearest isle snap: it tilts toward the cut side, drifts into its neighbour (a grinding slow-motion collision that frees that one too) and sinks into the cloud sea; bridge drop = the nearest chain bridge splits, both halves swing down like pendulums; restore = every isle hangs again. Weapons / rams cut chains too (hp 6,000 each). See also: edge';
+  'isles [status | go [car|air|jumbo|hero] [high|cathedral|pyramid|arch|nearest] | cut [nearest] | bridge drop | restore] — B15 Floating isles (ring 2, north-west): status; go = onto an isle by car (on its top: drive its road onto a chain bridge) or flying at it (air default: a jet; jumbo; hero = floating beside it); cut = half the anchor chains of the nearest isle snap: it tilts toward the cut side, drifts into its neighbour (a grinding slow-motion collision that frees that one too) and sinks into the cloud sea; bridge drop = the nearest chain bridge splits, both halves swing down like pendulums; scatter = every swift flock near you bursts away; restore = every isle hangs again. Weapons / rams cut chains too (hp 6,000 each). See also: edge';
 
 function islesCmd(args: string[], _raw: string, ctx: GameContext): string {
   const S = sys;
@@ -175,6 +176,12 @@ function islesCmd(args: string[], _raw: string, ctx: GameContext): string {
       return '⛓️ the nearest isle will be cut loose as soon as the isles are loaded (isles go first)';
     }
     return run();
+  }
+  if (sub === 'scatter' || sub === 'swifts' || sub === 'birds') {
+    const f = S.focus(new THREE.Vector3());
+    const o = ctx.origin.offset;
+    S.swifts.scatter({ pickIsle: (ax, az, r, not, out) => S.pickSwiftIsle(ax, az, r, not, out) }, f.x + o.x, f.y, f.z + o.z, 3000);
+    return `🐦 ${Math.round(S.swifts.mesh.count)} swifts scatter between the isles`;
   }
   if (sub === 'bridge' || sub === 'bridges') {
     const run = (): string => {
@@ -303,7 +310,7 @@ registerCodex({
   id: 'B15',
   title: 'Floating isles',
   pitch:
-    'Islands hanging over a cloud abyss: cut their chains and watch them collide. North-west in the uncanny ring the land ends at the Edge, an 800 m cliff dropping into a void filled with a sea of white cloud. Out over it hang islands of rock 60 to 600 m across, 200 to 1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, waterfalls pouring off their rims and unravelling into mist before they reach the clouds. Iron chains as thick as a car anchor them into the depths; plank chain bridges swing from isle to isle. Shoot or ram the chains and they snap with a whip of links: with half of them gone the isle tilts, drifts into its neighbour in a grinding slow-motion crash that tears that one loose too, and sinks into the cloud sea, waterfalls still pouring. Bomb a chain bridge and both halves swing down like pendulums. Drive off the Edge and you fall, and fall, into the clouds.',
+    'Islands hanging over a cloud abyss: cut their chains and watch them collide. North-west in the uncanny ring the land ends at the Edge, an 800 m cliff dropping into a void filled with a sea of white cloud. Out over it hang islands of rock 60 to 600 m across, 200 to 1,500 m up: meadows, woods and cottages on top, raw stone and dangling roots below, waterfalls pouring off their rims and unravelling into mist before they reach the clouds. Iron chains as thick as a car anchor them into the depths; plank chain bridges swing from isle to isle. Shoot or ram the chains and they snap with a whip of links (real iron links tumbling into the void): with half of them gone the isle tilts (trees and cottages slide off its meadows and tumble over the rim), drifts into its neighbour in a grinding slow-motion crash that throws boulders off both rims and tears that one loose too, and sinks into the cloud sea, waterfalls still pouring. Bomb a chain bridge and both halves swing down like pendulums. Flocks of swifts dart between the isles, diving under the rims, and scatter at every blast. Drive off the Edge and you fall, and fall, into the clouds.',
   category: 'World',
   feature: NAME,
   controls: {

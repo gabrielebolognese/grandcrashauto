@@ -5,6 +5,7 @@ import type { GameContext } from '../game/contracts';
 import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader'; // T4 hook (B23): the neon grid ground
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS, updateHorizonUniforms } from './horizon';
 import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from '../world/env/waterColors';
+import { patchBiolumWater } from '../world/env/biolumWater'; // T7 hook (F18-b)
 
 /**
  * Terrain-module materials (all MeshStandardMaterial + onBeforeCompile patches, created ONCE at init):
@@ -643,6 +644,7 @@ if (vGlowL.r + vGlowL.g + vGlowL.b > 0.0005) {
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
 }`,
       );
+    patchBiolumWater(shader, '0.3 + 0.5 * vGlowL.w * vGlowL.w', '0.25'); // T7 hook (F18-b): bioluminescent lakes
     addHaze(shader);
   });
   return mat;
@@ -777,6 +779,7 @@ if (vGlowC.r + vGlowC.g + vGlowC.b > 0.0005) totalEmissiveRadiance += vGlowC * (
   normal = normalize((viewMatrix * vec4(wn, 0.0)).xyz);
 }`,
       );
+    patchBiolumWater(shader, 'rvFoam * 1.4 + 0.2', '0.45 * (1.0 - abs(vRiver.x))'); // T7 hook (F18-b): glowing rivers
     addHaze(shader);
   });
   return mat;
