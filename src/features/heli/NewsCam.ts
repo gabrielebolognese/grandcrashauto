@@ -152,7 +152,7 @@ export class NewsCam {
     let best = '';
     let bd = 6000;
     try {
-      for (const pl of registry.places(this.ctx)) {
+      for (const pl of registry.placesCached(this.ctx)) { // T1 hook (Z09-g): no cold provider sweep
         const d = len2(pl.ax - ax, pl.az - az);
         if (d < bd) {
           bd = d;

@@ -130,7 +130,50 @@ export async function cpuSample(page, name, seconds = 4, during = null) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 15)
     .map(([site, us]) => ({ site, ms: r1(us / 1000), pct: total ? r1((us * 100) / total) : 0 }));
-  return { file, totalMs: r1(total / 1000), top };
+  // Z09-g: INCLUSIVE (total) time per function and per source folder: what a slow caller spends under itself
+  const parent = new Map();
+  for (const n of profile.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+  const nodeById = new Map(profile.nodes.map((n) => [n.id, n]));
+  const siteOf = new Map();
+  const keyOf = (id) => {
+    let k = siteOf.get(id);
+    if (k === undefined) {
+      const cf = nodeById.get(id).callFrame;
+      k = cf.url ? where(r, cf) : '';
+      siteOf.set(id, k);
+    }
+    return k;
+  };
+  const incl = new Map();
+  const inclDir = new Map();
+  const seen = new Set();
+  const seenDir = new Set();
+  for (let i = 0; i < samples.length; i++) {
+    const us = deltas[i] ?? 0;
+    if (!us) continue;
+    seen.clear();
+    seenDir.clear();
+    for (let id = samples[i]; id !== undefined; id = parent.get(id)) {
+      const k = keyOf(id);
+      if (!k) continue;
+      if (!seen.has(k)) {
+        seen.add(k);
+        incl.set(k, (incl.get(k) ?? 0) + us);
+      }
+      const m = /(src\/(?:features\/)?[^/:]+)/.exec(k);
+      const d = m ? m[1] : null;
+      if (d && !seenDir.has(d)) {
+        seenDir.add(d);
+        inclDir.set(d, (inclDir.get(d) ?? 0) + us);
+      }
+    }
+  }
+  const rank = (map, n) =>
+    [...map.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, n)
+      .map(([site, us]) => ({ site, ms: r1(us / 1000), pct: total ? r1((us * 100) / total) : 0 }));
+  return { file, totalMs: r1(total / 1000), top, inclusive: rank(incl, 60), folders: rank(inclDir, 40) };
 }
 
 /** The scenario's setup as gca steps (CALM prefix included). */
@@ -176,6 +219,10 @@ export default async function (page, h) {
     Object.assign(result, c);
     say(`CPU profile of "${job.arg}": ${c.totalMs} ms sampled → ${c.file} (DevTools › Performance › Load profile)`);
     c.top.forEach((t, i) => say(`${String(i + 1).padStart(2)}. ${String(t.ms).padStart(8)} ms ${String(t.pct).padStart(5)}%  ${t.site}`));
+    say('inclusive (self + callees) by source folder:');
+    c.folders.slice(0, 25).forEach((t, i) => say(`${String(i + 1).padStart(2)}. ${String(t.ms).padStart(8)} ms ${String(t.pct).padStart(5)}%  ${t.site}`));
+    say('inclusive by function (all in profile.json):');
+    c.inclusive.slice(0, 40).forEach((t, i) => say(`${String(i + 1).padStart(2)}. ${String(t.ms).padStart(8)} ms ${String(t.pct).padStart(5)}%  ${t.site}`));
   } else {
     say('nothing to do: GCA_PROFILE {mode: cpu | alloc}');
   }

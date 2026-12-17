@@ -440,6 +440,43 @@ export const registry = {
     }
     return out;
   },
+  /**
+   * Z09-g: the places of ONE feature (its fixed places + its providers only). Use this instead of `places()` when you
+   * look for one kind of place (the nearest stadium, farm gate…): `places()` asks EVERY provider, and after a far jump
+   * that is ~8 s of cold regional searches on the main thread. A provider registered without a `feature` tag is
+   * asked once to learn its feature (from its first non-empty list); tag providers with Object.assign(fn, { feature }).
+   */
+  placesOf(ctx: GameContext, feature: string): readonly PlaceDef[] {
+    const out: PlaceDef[] = [];
+    for (const p of places) if (p.feature === feature) out.push(p);
+    for (const pr of placeProviders) {
+      if (pr.feature !== feature && !(pr.feature === 'provider' && pr.n === 0)) continue;
+      const list = askProvider(pr, ctx);
+      if (pr.feature !== feature) continue;
+      for (const p of list) if (p) out.push(p);
+    }
+    return out;
+  },
+  /**
+   * Z09-g: every place WITHOUT re-asking the providers that answered before (their last list: ABSOLUTE places, kept
+   * fresh by wondersUi's one-provider-a-frame sweep); only never-asked providers are called. For "the nearest place's
+   * name" / "nearest city" lookups (news ticker, live feeds, bookmarks, kaiju): `places()` after a far jump is ~8 s of
+   * cold regional searches in one frame. Menus that must be exact (the Teleport list) keep `places()`.
+   */
+  placesCached(ctx: GameContext): readonly PlaceDef[] {
+    if (!placeProviders.length) return places;
+    const out = places.slice();
+    const seen = new Set(out.map((p) => p.id));
+    for (const pr of placeProviders) {
+      const list = pr.last ?? askProvider(pr, ctx);
+      for (const p of list) {
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        out.push(p);
+      }
+    }
+    return out;
+  },
   // T2 hook (G12): one place source at a time, so wondersUi sweeps the providers across frames (all of them in one
   // frame was a ~0.9 s phone hitch). Source 0 = the fixed places, 1..n = the providers (unfiltered, first id NOT deduped).
   placeSourceCount(): number {

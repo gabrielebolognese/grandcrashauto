@@ -68,8 +68,9 @@ function findSpawnable(q: string): SpawnableDef | undefined {
 }
 
 function findPlace(q: string, ctx: GameContext): PlaceDef | undefined {
-  const all = registry.places(ctx);
-  return all.find((p) => p.id === q) ?? all.find((p) => p.id.endsWith('.' + q)) ?? all.find((p) => p.name.toLowerCase().includes(q));
+  // Z09-g: the cached lists first (no cold sweep of every provider after a far jump), all providers only on a miss
+  const pick = (all: readonly PlaceDef[]) => all.find((p) => p.id === q) ?? all.find((p) => p.id.endsWith('.' + q)) ?? all.find((p) => p.name.toLowerCase().includes(q));
+  return pick(registry.placesCached(ctx)) ?? pick(registry.places(ctx));
 }
 
 const num = (s: string | undefined) => (s === undefined ? NaN : parseFloat(s));

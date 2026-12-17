@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 865 · 2026-12-17
+Endpoint version: 866 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11585,6 +11585,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v866 · 2026-12-17:** Fixed a multi-second freeze 8 s after start and after far teleports: Try this!, the news ticker, live feeds, bookmarks and kaiju/UFO no longer ask every place provider at once (try: teleport at 60000 -55000 and keep driving).
 
 - **v865 · 2026-12-17:** A 430 m carrier on twelve fans now patrols the sky: land on its deck, catapult off it, shoot its fan pods, Become it (Become ▸ Other ▸ Halcyon) or bring it down on a city with `halcyon doom downtown` (god menu ▸ Chaos ▸ Halcyon).
 

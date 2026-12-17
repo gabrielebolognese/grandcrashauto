@@ -116,7 +116,7 @@ export class UfoSystem implements FeatureSystem {
     const px = p.x + o.x, pz = p.z + o.z;
     let best: { x: number; z: number; name: string } | null = ctx.commands.findTarget(['downtown']);
     let bd = best ? (best.x - px) ** 2 + (best.z - pz) ** 2 : Infinity;
-    for (const pl of registry.places(ctx)) {
+    for (const pl of registry.placesCached(ctx)) { // T1 hook (Z09-g): no cold provider sweep
       if (pl.category !== 'city' || !Number.isFinite(pl.ax) || !Number.isFinite(pl.az)) continue;
       const d = (pl.ax - px) ** 2 + (pl.az - pz) ** 2;
       if (d < bd) {

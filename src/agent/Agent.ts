@@ -7,7 +7,7 @@ import { clamp, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
 import type { CommandTarget, HomingTarget, ICommands } from '../game/commands';
 import { featureList } from '../game/features';
-import { registry, reserveCommandNames } from '../game/registry';
+import { registry, reserveCommandNames, type PlaceDef } from '../game/registry';
 import { showPerfHud } from '../game/perfCommands';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
@@ -1097,8 +1097,9 @@ export class Agent implements IAgent, ICommands {
     const poi = ctx.nav.pois.find((p) => p.id === q) ?? ctx.nav.pois.find((p) => p.name.toLowerCase().includes(q));
     if (poi) return { x: poi.pose.position.x + o.x, z: poi.pose.position.z + o.z, name: poi.name };
     // every registered place (the `places` list: airports, wonders, biomes, sites…) is a target too: "fly jumbo target <any place>"
-    const all = registry.places(ctx);
-    const pl = all.find((p) => p.id === q) ?? all.find((p) => p.id.endsWith('.' + q)) ?? all.find((p) => p.name.toLowerCase().includes(q));
+    // Z09-g: the cached lists first (no cold provider sweep after a far jump), every provider only when that misses
+    const pick = (all: readonly PlaceDef[]) => all.find((p) => p.id === q) ?? all.find((p) => p.id.endsWith('.' + q)) ?? all.find((p) => p.name.toLowerCase().includes(q));
+    const pl = pick(registry.placesCached(ctx)) ?? pick(registry.places(ctx));
     if (pl && Number.isFinite(pl.ax) && Number.isFinite(pl.az)) return { x: pl.ax, z: pl.az, name: pl.name };
     const tw = ctx.towers?.pois.find((p) => p.id === q) ?? ctx.towers?.pois.find((p) => p.name.toLowerCase().includes(q));
     if (tw) return { x: tw.pose.position.x + o.x, z: tw.pose.position.z + o.z, name: tw.name };

@@ -204,7 +204,7 @@ function findStadium(ctx: GameContext): Spot | null {
   const pz = cam.z + o.z;
   let list: readonly PlaceDef[] = [];
   try {
-    list = registry.places(ctx);
+    list = registry.placesOf(ctx, 'arenas'); // T1 hook (Z09-g): places() asked EVERY provider (8 s after a far jump)
   } catch {
     list = [];
   }
@@ -270,7 +270,7 @@ function nearestFarmGate(ctx: GameContext): { x: number; z: number; heading: num
   const pz = cam.z + o.z;
   let list: readonly PlaceDef[] = [];
   try {
-    list = registry.places(ctx);
+    list = registry.placesOf(ctx, 'farms'); // T1 hook (Z09-g): only the farms provider, not every one
   } catch {
     list = [];
   }

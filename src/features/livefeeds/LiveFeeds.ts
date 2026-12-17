@@ -351,7 +351,7 @@ export class LiveFeeds implements FeatureSystem, LiveFeedsApi {
       const ax = pos.x + off.x;
       const az = pos.z + off.z;
       let best = 4000 * 4000;
-      for (const p of registry.places(this.ctx)) {
+      for (const p of registry.placesCached(this.ctx)) { // T1 hook (Z09-g): no cold provider sweep
         const ddx = p.ax - ax;
         const ddz = p.az - az;
         const d2 = ddx * ddx + ddz * ddz;

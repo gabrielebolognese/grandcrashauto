@@ -322,7 +322,8 @@ function arenaTarget(ctx: GameContext, words: readonly string[]): CommandTarget 
 
 // ─────────────────────────────── places ───────────────────────────────
 const placeCache = { t: -1e9, n: -1, list: [] as PlaceDef[] };
-registerPlace((ctx: GameContext): PlaceDef[] => {
+// T1 hook (Z09-g): tagged with its feature (below) so registry.placesOf(ctx, 'arenas') asks only this provider
+registerPlace(Object.assign((ctx: GameContext): PlaceDef[] => {
   if (!sys || !ctx.origin) return [];
   const now = performance.now();
   if (now - placeCache.t < 2500 && placeCache.n === sys.arenas.size) return placeCache.list;
@@ -349,7 +350,7 @@ registerPlace((ctx: GameContext): PlaceDef[] => {
   placeCache.n = sys.arenas.size;
   placeCache.list = out;
   return out;
-});
+}, { feature: NAME }));
 
 // ─────────────────────────────── god menu ───────────────────────────────
 const godRun = (script: string) => () => {

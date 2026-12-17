@@ -503,7 +503,7 @@ export class Bookmarks implements FeatureSystem, BookmarksApi {
     let where = '';
     let best = 2500 * 2500;
     try {
-      for (const p of registry.places(this.ctx)) {
+      for (const p of registry.placesCached(this.ctx)) { // T1 hook (Z09-g): no cold provider sweep
         const d = (p.ax - c.ax) ** 2 + (p.az - c.az) ** 2;
         if (d < best && p.category !== 'biome') {
           best = d;
