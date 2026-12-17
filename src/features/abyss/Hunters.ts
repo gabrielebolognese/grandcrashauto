@@ -263,6 +263,7 @@ export class Hunters {
     if (a.dead) {
       a.ctl.band = 1;
       s.step(dt, a.ctl);
+      s.events.length = 0;
       a.deadT += dt;
       return;
     }

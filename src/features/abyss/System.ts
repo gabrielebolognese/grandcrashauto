@@ -115,12 +115,14 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
       hit: (e, at, kind) => self.hitPlayer(e, at, kind),
     };
     this.torps.subs.push(this.playerTarget);
+    this.torps.shake = (k) => this.cam.shake(k);
 
     const inp = ctx.input;
     inp.registerAction('abyss.ping', { label: 'Sub: active sonar ping (everything in 8 km lights up · warships hear you)', keys: ['KeyV'], pad: ['SPECIAL1'], touch: 'r3', modes: MODES });
     inp.registerAction('abyss.blow', { label: 'Sub: EMERGENCY BLOW (hold 0.6 s: rocket to the surface, breach)', keys: ['KeyB'], pad: ['SPECIAL2'], touch: 'r4', modes: MODES, kind: 'hold' });
     inp.registerAction('abyss.decoy', { label: 'Sub: Leviathan sonar decoy (warships hunt a singing whale)', keys: ['KeyH'], pad: ['SPECIAL3'], touch: 'r5', modes: MODES });
     inp.registerAction('abyss.cam', { label: 'Sub: torpedo cam → wreck cam → chase', keys: ['KeyG'], pad: ['HORN'], touch: 'r6', modes: MODES });
+    inp.registerAction('abyss.zoom', { label: 'Sub: periscope zoom (×1.5 · ×4 · ×12)', keys: ['KeyT'], touch: 'chip', modes: MODES });
     const ui = ctx.ui;
     ui.addButton({ id: 'abyss.up', slot: 'r1', label: '▲ UP', icon: '▲', modes: MODES, onHold: (d) => (this.touchUp = d) });
     ui.addButton({ id: 'abyss.down', slot: 'r2', label: '▼ DOWN', icon: '▼', modes: MODES, onHold: (d) => (this.touchDown = d) });
@@ -128,6 +130,7 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
     ui.addButton({ id: 'abyss.blow', slot: 'r4', label: 'BLOW', icon: '⇪', modes: MODES, action: 'abyss.blow', progress: () => this.blowRing() });
     ui.addButton({ id: 'abyss.decoy', slot: 'r5', label: 'DECOY', icon: '🐋', modes: MODES, action: 'abyss.decoy' });
     ui.addButton({ id: 'abyss.cam', slot: 'r6', label: 'TORP CAM', icon: '🎥', modes: MODES, action: 'abyss.cam', active: () => this.cam.mode !== 'chase' });
+    ui.addButton({ id: 'abyss.zoom', slot: 'chip', label: 'ZOOM', icon: '🔭', modes: MODES, action: 'abyss.zoom', priority: 5, visible: () => this.cam.mode === 'periscope' });
     ui.setModeCard('sub', () => {
       const p = this.player;
       if (!p) return null;
@@ -151,6 +154,12 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
         }
       }),
       ctx.events.on('physicsBudget.cleanup', () => this.cleanup()),
+      // the keel break shakes the sub camera too (the rig's shake is overwritten in this mode)
+      ctx.events.on('abyss.keelBreak', (e) => {
+        if (!this.active) return;
+        const d = ctx.engine.camera.position.distanceTo(e.position);
+        if (d < 2500) this.cam.shake(Math.max(0.15, 0.9 * (1 - d / 2500)));
+      }),
     );
   }
 
@@ -835,6 +844,10 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
     if (inp.pressed('abyss.ping')) this.toast(this.ping(), 1400);
     if (inp.pressed('abyss.decoy')) this.toast(this.decoy());
     if (inp.pressed('abyss.cam')) this.cycleCam();
+    if (inp.pressed('abyss.zoom')) {
+      if (this.cam.mode !== 'periscope') this.cam.set('periscope');
+      else this.zoom = (this.zoom + 1) % 3;
+    }
     const bh = inp.heldFor('abyss.blow');
     if (bh >= AB.blowHold && this.player && this.player.sim.blowT <= 0 && !this.player.sim.breach) {
       if (!this.blowLatch) this.toast(this.blow(), 1600);
@@ -845,7 +858,7 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
     const W = this.ctx.weapons as { altHeld?: () => boolean } | undefined;
     const alt = !!W?.altHeld?.();
     const cam = this.ctx.engine.camera;
-    if (alt && this.torps.alive(this.torps.lastPlayer)) {
+    if (alt && this.torps.wireLive()) {
       cam.getWorldDirection(_w);
       this.torps.wireYaw = Math.atan2(_w.x, _w.z);
     } else this.torps.wireYaw = NaN;
@@ -978,7 +991,7 @@ export class AbyssSystem implements FeatureSystem, AbyssApi {
     }
     // hold ALT (RMB / I) = periscope (or the sonar display when deep)
     const W = ctx.weapons as { altHeld?: () => boolean } | undefined;
-    const alt = !!W?.altHeld?.() && !this.torps.alive(this.torps.lastPlayer);
+    const alt = !!W?.altHeld?.() && !this.torps.wireLive();
     if (alt && !this.altWas) {
       this.camBefore = this.cam.mode;
       this.cam.set('periscope');

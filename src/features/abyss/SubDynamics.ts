@@ -142,7 +142,11 @@ export class SubSim {
     const I = this.water(this.pos.x, this.pos.z);
     this.level = I.kind === 'none' ? NaN : I.level;
     this.ground = Number.isFinite(I.ground) ? I.ground : -1e4;
+    const env = this.ctx.env as unknown as { waveHeightAt?: (x: number, z: number, l?: number) => number };
+    this.wave = this.level === this.level && env.waveHeightAt ? env.waveHeightAt(this.pos.x, this.pos.z, this.level) : 0;
   }
+  /** wave height over the boat (m) */
+  wave = 0;
 
   /** Lowest hull clearance over the seabed (bow tip, middle, stern tip), < 0 = in the ground. */
   private clearance(): number {
@@ -236,7 +240,9 @@ export class SubSim {
       this.pitch += (25 * DEG - this.pitch) * Math.min(1, dt * 0.8);
       this.vyX += AB.blowAcc * dt - 0.04 * this.vyX * Math.abs(this.vyX) * dt;
     } else {
-      if (!dry && this.surfaced && this.flood < 0.6) vyT += (this.floatY - this.pos.y) * 1.2; // float spring
+      // float spring on the surface (with the swell), unless she is diving (planes down / ballast flooding)
+      const diving = planes < -0.05 || ballast < -0.05;
+      if (!dry && this.surfaced && this.flood < 0.6 && !diving) vyT += (this.floatY + this.wave - this.pos.y) * 1.2;
       this.vyX += (vyT - this.vyX) * (1 - Math.exp(-dt / 1.2));
     }
     if (dry) this.vyX -= 9.81 * dt;

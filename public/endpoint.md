@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1066 · 2026-12-17
+Endpoint version: 1067 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -13945,6 +13945,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1067 · 2026-12-17:** Hold RMB in a sub for the periscope even while your torpedo runs (T zooms ×1.5 · ×4 · ×12); Map ▸ any point ▸ 'Sea-launched strike here' surfaces a Kraken and ripples 16 missiles onto it; Teleport ▸ 'Wreck garden' leads to a seeded field of old wrecks on the seabed.
 
 - **v1066 · 2026-12-17:** New weapons Fuse · Detcord / Slow fuse / Thermite: hold FIRE to lay cord behind you, tap for knot charges, ALT lights it; close a loop for a ring charge that throws everything inside into the air. Try: teleport downtown; fuse ring here radius 120 kind det; fuse light all — or fuse write "BOOM" here size 250.
 

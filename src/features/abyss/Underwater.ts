@@ -80,6 +80,10 @@ void main() {
     a = c * (1.0 - smoothstep(0.55, 1.0, r)) * depthF * uLight.y;
     col = uSunCol * a;
   }
+  // the water swallows it with distance like the fog does (this material has no fog)
+  float fd = exp(-length(vWorld - cameraPosition) / uLight.w * 2.2);
+  a *= fd;
+  col *= fd;
   if (a < 0.003) discard;
   gl_FragColor = vec4(col, 1.0);
 }

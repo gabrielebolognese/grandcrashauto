@@ -73,6 +73,8 @@ export class Torpedoes {
   /** a wire torpedo is steered toward this yaw (NaN = straight) */
   wireYaw = NaN;
   live = 0;
+  /** the sub camera's shake (set by the system) */
+  shake: (k: number) => void = () => {};
   private scanT = 0;
   private dirty = true;
 
@@ -172,6 +174,12 @@ export class Torpedoes {
     if (kind === K_DECOY) this.sound.whale(pos);
     this.dirty = true;
     return i;
+  }
+
+  /** The player's wire-guided torpedo is running (ALT steers it instead of raising the periscope). */
+  wireLive(): boolean {
+    const i = this.lastPlayer;
+    return this.alive(i) && this.D[i * STRIDE + 9] === K_WIRE;
   }
 
   alive(i: number): boolean {
@@ -529,7 +537,10 @@ export class Torpedoes {
     }
     // shake if the camera is close
     const cd = this.ctx.engine.camera.position.distanceTo(_p);
-    if (cd < 300) this.ctx.cameraRig.shake?.(0.5 * big * (1 - cd / 300), 0.8);
+    if (cd < 300) {
+      this.ctx.cameraRig.shake?.(0.5 * big * (1 - cd / 300), 0.8);
+      this.shake(0.7 * big * (1 - cd / 300));
+    }
   }
 
   private pushWake(i: number, x: number, z: number, depth: number, level: number): void {

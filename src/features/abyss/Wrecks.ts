@@ -90,11 +90,13 @@ export class Wrecks {
 
   /** A seeded field of 6 wrecks off the south coast (once). Returns its ABSOLUTE centre, or null (no deep sea). */
   seedField(): { ax: number; az: number } | null {
+    if (this.center) return this.center;
     const o = this.ctx.origin.offset;
     const f = this.sys.findWater(0 - o.x, 2600 - o.z, 45, 3000, 200);
     if (!f) return null;
     const cx = f.x + o.x, cz = f.z + o.z;
-    if (this.seeded) return { ax: cx, az: cz };
+    this.center = { ax: cx, az: cz };
+    if (this.seeded) return this.center;
     this.seeded = true;
     const types: ShipTypeId[] = ['container', 'tanker', 'liner', 'trawler', 'ferry', 'yacht'];
     let k = 0;
@@ -108,8 +110,10 @@ export class Wrecks {
       const spec = SHIP_SPECS[t];
       this.add({ type: t, name: `${spec.name} (old wreck)`, ax: x + o.x, az: z + o.z, ay: I.ground - spec.T * 0.3, yaw: a * 2.3, pitch: 0.05 * (k % 2 ? 1 : -1), roll: 0.2 + 0.1 * k, depth: I.depth, seeded: true });
     }
-    return { ax: cx, az: cz };
+    return this.center;
   }
+  /** the seeded field's ABSOLUTE centre (once found) */
+  private center: { ax: number; az: number } | null = null;
 
   /** The deepest wreck you made (else null). */
   deepest(): WreckRec | null {

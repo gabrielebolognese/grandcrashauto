@@ -12,6 +12,7 @@ import { AB } from './config';
 import { AbyssSystem } from './System';
 import type { AbyssWeapon, SubCamMode, SubKind } from './types';
 import './types';
+import { registerMapAction } from '../../ui/map/actions';
 
 const NAME = 'abyss';
 let sys: AbyssSystem | null = null;
@@ -86,7 +87,11 @@ registerPlace((ctx: GameContext): PlaceDef[] => {
   const out: PlaceDef[] = [];
   const w = S.wrecks.deepest();
   if (w) out.push({ id: 'abyss.wrecks', name: `Wreck garden (${w.name}, ${Math.round(w.depth)} m)`, icon: '⚓', category: 'site', feature: NAME, ax: w.ax + 150, az: w.az + 150, blurb: 'Your deepest wreck on the seabed: dive (Become a sub) and tour the garden.' });
-  else out.push({ id: 'abyss.wrecks', name: 'Wreck garden (old wrecks off the south coast)', icon: '⚓', category: 'site', feature: NAME, ax: 0, az: 2600, blurb: 'A seeded wreck field: Become a sub here and dive.' });
+  else {
+    // the seeded field (searched once, then cached): the old wrecks lie on the seabed from now on
+    const c = S.wrecks.seedField();
+    if (c) out.push({ id: 'abyss.wrecks', name: 'Wreck garden (old wrecks off the south coast)', icon: '⚓', category: 'site', feature: NAME, ax: c.ax + 150, az: c.az + 150, blurb: 'A seeded wreck field: Become a sub here and dive.' });
+  }
   out.push({ id: 'abyss.harbour', name: 'Kraken in the harbour (off the city beach)', icon: '🚀', category: 'site', feature: NAME, ax: 0, az: 1400, blurb: 'Deep water off the city: `sub kraken harbour` surfaces the missile boat here.' });
   void ctx;
   return out;
@@ -118,18 +123,37 @@ registerGodItem({
   command: 'sub surfacing',
 });
 
-/** God menu / `sub strike`: a Kraken surfaces off the nearest coast to the camera and ripples 16 at the city. */
-async function strikeHere(nuke = false): Promise<string> {
+registerMapAction({
+  id: 'abyss.strike',
+  label: (_t, ctx) => (ctx.game.mode === 'sub' ? 'Silo ripple ×16 here' : 'Sea-launched strike here'),
+  icon: '🚀',
+  targets: ['ground', 'place', 'ship', 'vehicle'],
+  feature: NAME,
+  order: 32,
+  tone: 'danger',
+  aliases: ['silo', 'kraken'],
+  doc: 'a Kraken surfaces in the nearest sea and ripples 16 missiles onto this point (in the Kraken: the ripple goes here) (T7-N04)',
+  when: () => !!sys,
+  run: (t) => {
+    void strikeHere(false, t.ax, t.az).then((r) => sys?.toast(r));
+    return '🚀 sea-launched strike…';
+  },
+});
+
+/** God menu / `sub strike` / map: a Kraken surfaces in the nearest sea and ripples 16 at the point (ABSOLUTE). */
+async function strikeHere(nuke = false, tax?: number, taz?: number): Promise<string> {
   const S = sys;
   if (!S) return 'error: abyss is off';
   const ctx = S.ctx;
   const o = ctx.origin.offset;
   const f = ctx.control.active.focus ?? ctx.engine.camera.position;
-  const ax = f.x + o.x, az = f.z + o.z;
+  const ax = tax ?? f.x + o.x, az = taz ?? f.z + o.z;
   if (!(S.active && S.kind === 'kraken')) {
-    const w = S.findWater(f.x, f.z, 30, 6000, 250);
-    if (!w) return 'error: no sea within 6 km of here';
-    const rep = await S.become('kraken', 20);
+    const lx = ax - o.x, lz = az - o.z;
+    const w = S.findWater(lx, lz, 30, 8000, 300);
+    if (!w) return 'error: no sea within 8 km of there';
+    S.setPending({ ax: w.x + o.x, az: w.z + o.z, depth: 20 });
+    const rep = await ctx.control.become('sub.kraken');
     if (rep.startsWith('error')) return rep;
   }
   const r = S.salvo(nuke ? 1 : 16, ax, az, nuke);
