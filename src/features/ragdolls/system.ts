@@ -1088,6 +1088,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     // T2 hook (G09): gravity zones scale a body's gravity (gravityAt = 1 outside every zone; skipped with no zone)
     const gz = this.ctx.physicsSliders;
     const zoned = !!gz && gz.zoneCount > 0;
+    // T2 hook (T2-N11): world tilt: the y part of gravityDir scales g, its x / z part is pushed onto the particles
+    const gd = CONFIG.physics.gravityDir;
+    const tilt = !!gd && gd.y > -0.99999;
+    const tgy = tilt ? -gd.y : 1, tax = tilt ? -g * gd.x * dt * dt : 0, taz = tilt ? -g * gd.z * dt * dt : 0;
     for (let k = this.bodies.length - 1; k >= 0; k--) {
       const b = this.bodies[k];
       if (!b || b.stamp === stamp) continue; // (a drop may swap an already stepped body down)
@@ -1097,8 +1101,10 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
         if (b.ice <= 0) this.thawBody(b);
         else if (b.st === ACTIVE) continue; // held in ice: not stepped
       }
-      if (b.st === ACTIVE) this.stepBody(b, dt, zoned ? g * gz.gravityAt(S.p[b.slot * N3], S.p[b.slot * N3 + 1], S.p[b.slot * N3 + 2]) : g, iters);
-      else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
+      if (b.st === ACTIVE) {
+        this.stepBody(b, dt, (zoned ? g * gz.gravityAt(S.p[b.slot * N3], S.p[b.slot * N3 + 1], S.p[b.slot * N3 + 2]) : g) * tgy, iters);
+        if (tilt && b.st === ACTIVE) for (let q = b.slot * N3, e = q + N3; q < e; q += 3) (S.p[q] += tax), (S.p[q + 2] += taz); // T2 hook (T2-N11)
+      } else if (b.st === BLEND && b.linger === 0) this.stepBlend(b, dt);
     }
     // over the cap (quality dropped): freeze the least interesting
     let active = 0;

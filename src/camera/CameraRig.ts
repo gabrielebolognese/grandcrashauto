@@ -20,6 +20,7 @@ type Ctrl = 'chase' | 'hood' | 'orbit' | 'cine' | 'show' | 'plane' | 'hold';
 const _q = new THREE.Quaternion();
 const _e = new THREE.Euler(0, 0, 0, 'YXZ');
 const _v = new THREE.Vector3();
+const _zAxis = new THREE.Vector3(0, 0, 1);
 
 /**
  * Camera rig (SPEC §10, §11, §13; PART2 cameras/crash camera; PART3 turbo/stunts/floating origin). Owner: camera.
@@ -84,6 +85,15 @@ export class CameraRig implements ICameraRig {
   private slowFov = 0;
   /** T2-N07: extra lens (deg, written by the portals' infinite drop; 0 = none). */
   extraFov = 0;
+  // ── T2-N11 tilt: the horizon follows gravity (a roll about the view axis, applied last in lateUpdate) ──
+  private readonly tiltG = new THREE.Vector3(0, -1, 0);
+  private tiltOn = false;
+  private tiltEase = 0.8;
+  private tiltTarget = 0;
+  /** The roll on screen now (rad, eased, unwrapped). */
+  tiltRoll = 0;
+  private readonly rollWrote = new THREE.Quaternion();
+  private rolled = false;
   private slowFovTarget = 0;
   /** The current car death already got its cinematic; cleared as soon as the car is whole again. */
   private deathCine = false;
@@ -351,6 +361,7 @@ export class CameraRig implements ICameraRig {
     if (this.ovr) this.easeT = this.punchT = -1; // a shot / free cam took over: no swap ease under it
     if (!this.ovr && this.fadeT < 0 && this.easeT < 0 && this.punchT < 0) {
       this.lateValid = false;
+      this.applyTilt(dt);
       return;
     }
     // home = the camera exactly as the rig / walker / missiles / a hero wrote it this frame (shake + lens included)
@@ -399,6 +410,40 @@ export class CameraRig implements ICameraRig {
     }
     this.lastLate.copy(out);
     this.lateValid = true;
+    this.applyTilt(dt);
+  }
+
+  /**
+   * T2-N11 tilt: the gravity direction (unit, world) the horizon follows; `follow` false = the camera eases back level.
+   * The roll = the angle of gravity projected on the screen (atan2(g·right, −g·up)); beyond 90° it turns the sky below.
+   */
+  setTilt(x: number, y: number, z: number, follow: boolean, easeS = 0.8): void {
+    this.tiltG.set(x, y, z);
+    this.tiltOn = follow;
+    this.tiltEase = Math.max(0.05, easeS);
+  }
+
+  private applyTilt(dt: number): void {
+    const cam = this.ctx.engine.camera;
+    if (this.rolled && cam.quaternion.equals(this.rollWrote)) return; // nobody rewrote the camera: rolled already
+    this.rolled = false;
+    let target = this.tiltRoll - wrapPi(this.tiltRoll); // off: the nearest level
+    if (this.tiltOn) {
+      const g = this.tiltG;
+      const gx = g.dot(_v.set(1, 0, 0).applyQuaternion(cam.quaternion));
+      const gy = g.dot(_v.set(0, 1, 0).applyQuaternion(cam.quaternion));
+      // gravity along the view axis: no screen direction, hold the last target
+      target = gx * gx + gy * gy > 0.02 ? this.tiltRoll + wrapPi(Math.atan2(gx, -gy) - this.tiltRoll) : this.tiltTarget;
+    }
+    this.tiltTarget = target;
+    this.tiltRoll += (target - this.tiltRoll) * (1 - Math.exp((-4 * dt) / this.tiltEase));
+    if (!this.tiltOn && Math.abs(this.tiltRoll - target) < 1e-4) {
+      this.tiltRoll = this.tiltTarget = 0;
+      return;
+    }
+    cam.quaternion.multiply(_q.setFromAxisAngle(_zAxis, this.tiltRoll));
+    this.rollWrote.copy(cam.quaternion);
+    this.rolled = true;
   }
 
   /** An override's design pose → what the lens shows: aspect-corrected FOV, bullet-time lens, trauma shake + FOV kick. */
@@ -937,4 +982,12 @@ export class CameraRig implements ICameraRig {
     this.ovr = null;
     this.fadeT = -1;
   }
+}
+
+/** T2-N11: an angle into (−π, π]. */
+function wrapPi(a: number): number {
+  a %= Math.PI * 2;
+  if (a > Math.PI) a -= Math.PI * 2;
+  else if (a <= -Math.PI) a += Math.PI * 2;
+  return a;
 }

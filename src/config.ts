@@ -31,6 +31,8 @@ export const CONFIG = {
     // sub-step cap tightens: heavy destruction slows game time a little instead of stacking 4 steps into 80–400 ms
     // hitches (physics catch-up was the hitch tour's #1 culprit). 0 = off (film mode always keeps every step)
     gravity: -14, // arcade-leaning: snappier jumps than -9.81
+    // T2 (T2-N11 tilt): unit direction of gravity (magnitude = |gravity|); the tilt feature writes it, Physics.step reads it
+    gravityDir: { x: 0, y: -1, z: 0 },
     contactForceThreshold: 4000, // N — default threshold for contact force events
     // Z05 · physics budget (src/core/PhysicsBudget.ts = ctx.physicsBudget; caps per quality: presets below)
     blastMaxBodies: 120, // applyRadialImpulse wakes + kicks at most this many bodies, nearest first

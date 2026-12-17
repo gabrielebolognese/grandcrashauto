@@ -146,7 +146,11 @@ export class Physics {
 
   /** Called by the game loop once per fixed tick, after systems' fixedUpdate. */
   step(): void {
-    this.world.gravity.y = CONFIG.physics.gravity;
+    // T2 hook (T2-N11): gravity direction (tilt): world.gravity = gravityDir × |gravity| (sign of gravity kept)
+    const gd = CONFIG.physics.gravityDir, gm = -CONFIG.physics.gravity;
+    const wg = this.world.gravity;
+    if (gd) (wg.x = gd.x * gm), (wg.y = gd.y * gm), (wg.z = gd.z * gm);
+    else wg.y = CONFIG.physics.gravity;
     const t0 = performance.now();
     this.world.step(this.eventQueue);
     this.stepTimer?.(performance.now() - t0);

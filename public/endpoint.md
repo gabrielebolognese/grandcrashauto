@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 868 · 2026-12-17
+Endpoint version: 869 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8264,6 +8264,45 @@ Filmable scenes:
 - Pull it down: `teleport city; wait 1; become jet.viper; wait 1; string me to tallest steel; string strength 3`, then
   full power away from the tower.
 
+### T2-N11 · Tilt
+
+**Put the world on a hinge.** A god power that swings gravity away from straight down. Every dynamic body follows it
+(woken cars, parked cars, crates, wreck pieces, debris, spawns, boulders, parked planes; your own car too), easing
+like a heavy table (a flip takes ~1.2 s, max 120°/s). From 12° parked cars snap loose and creep, from 22° the traffic
+near you turns physical and slides off the road, from 25° people tumble as ragdolls (downhill), from 45° lamps and
+signs tip over. Held at 40°+ for 3 s, the towers on your downhill side are pushed over one by one (up to 12 per tilt).
+At 90° the city is a cliff face: everything falls SIDEWAYS along the ground. At 180° everything loose within 600 m
+falls into the sky and hangs at the **sky ceiling** (800 m above the ground) like a glittering field; LEVEL brings it
+all back down in slow motion ("Here it all comes"). The camera's horizon rolls with gravity (toggle), so the street
+in front of you really looks like a hillside. Sounds: a wooden groan while it moves, a metal grind from everything
+sliding, a reversed whoosh + THUD on LEVEL. Snow globe: gravity whips ±55° at 0.7 Hz for 4 s, then a THUD with dust
+round every sliding pile. Tilt zones: up to 2 cylinders (r 30–400 m, 400 m tall) where gravity points sideways
+inside only (a zone on a jammed avenue = the cars fall along the avenue).
+
+- The reset button does not level the world (god mode: the world stays tilted). `tilt level`, the LEVEL button or tap 6 do.
+- No 3D draw calls (the chip, the LEVEL button and the trackball are HUD). The walker / hero keep their own gravity.
+
+Controls: PC **hold 6** + mouse (or WASD / arrows while 6 is held) = tilt relative to the camera (push forward = the
+world falls away from you), release keeps it, **tap 6** = LEVEL, **Shift+6** = snow globe, mouse wheel while 6 is held
+= 0° / 15° / 35° / 60° / 90° / 180°. The ⊾ chip in the top bar shows the angle (tap = level). Pad: **View + RB** (POWER,
+when Tilt was the last god power) held + LEFT stick, double-tap = level, View + RB + LT = snow globe. Phone: ☰ GOD →
+World → Tilt (↘ Tip 35°, ⟂ Sideways 90°, ⤒ Upside down, 🌐 Snow globe, ⚖ Level, 📱 Tilt with my phone, 🎛 Trackball,
+🎥 Horizon follows gravity, 🌀 Tilt zone ahead, ✖ Clear tilt zones), the trackball (drag = tilt, double-tap = level),
+**⚖ LEVEL** while tilted. Map: a spot / place card → **🌀 Tilt zone here**.
+
+Commands:
+- `tilt <angle> [heading <deg> | toward <place> | forward | back | left | right | north|east|south|west] [seconds S]`
+  (0 = level, 180 = upside down; heading = compass, 0 = north; default = the current lean, else forward)
+- `tilt level [seconds]` · `tilt shake [seconds]` (snow globe) · `tilt flip` (= 180 forward)
+- `tilt zone here | ahead N | at <ax> <az> [r R] [angle A] [heading H]` · `tilt zones clear` · `tilt zones` (list)
+- `tilt horizon on|off` · `tilt phone on|off` · `tilt ball on|off` · `tilt` (state). Alias `tip`.
+- State: `gca.json().features.tilt = { angle, heading, target: {angle, heading}, zones: [{ax, az, r, angle, heading}],
+  sliding (awake bodies > 3 m/s, 4 Hz), horizon, phone, snowGlobe, toppled, people, towers, hanging }`.
+
+Filmable scene: `teleport city; director on; wait 2; tilt 40 forward; wait 6; tilt 180; wait 5; tilt level; bullettime on 0.3; wait 4; bullettime off`
+· the avalanche: `teleport city; spawn bus x6 ahead 40; wait 1; tilt 35 forward seconds 3; wait 8`
+· the river: `tilt zone ahead 80 r 90 angle 90; wait 6`.
+
 ### T2-N12 · Shrapnel cam
 
 Ride the debris. Every big blast (car / plane / tanker explosions, F01 blasts, D01 destroyed things, D03 collapses,
@@ -11585,6 +11624,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v869 · 2026-12-17:** Hold 6 and move the mouse to tip gravity: the city slides, people tumble, towers topple; 180° = everything falls into the sky; tap 6 = level, Shift+6 = snow globe. Phone: ☰ → World → Tilt. Command: tilt 35 forward / tilt 180 / tilt level.
 
 - **v868 · 2026-12-17:** Notes and a profiling helper for the teleport freeze work (no gameplay change).
 

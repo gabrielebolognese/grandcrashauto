@@ -798,6 +798,11 @@ export interface ICameraRig extends GameSystem {
    * playable's snap() does not cancel it; an override (director shot, free cam) does. Composed in lateUpdate().
    */
   swapEase?(from: { pos: THREE.Vector3; quat: THREE.Quaternion; fov: number }, seconds: number, punchDeg?: number, punchS?: number): void;
+  /**
+   * Part 4 (T2-N11, T2): world tilt. The horizon rolls toward the screen projection of this gravity direction (unit,
+   * world), eased over `easeS`, composed last in lateUpdate; `follow` false = eases back level.
+   */
+  setTilt?(x: number, y: number, z: number, follow: boolean, easeS?: number): void;
 }
 
 /** F03: the pose an override writes each frame (CamPose satisfies it). LOCAL coordinates, design FOV (16:9, deg). */
