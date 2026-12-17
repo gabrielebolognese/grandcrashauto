@@ -9,7 +9,9 @@
  *    (90 s), a blinding diamond-ring flash ends it.
  *  - Hail: a `hail` event every 0.5 s while it hails hard; your car's glass cracks after 20 s and shatters after 60 s,
  *    roof dents, shop windows burst around you.
- * Commands: time HH:MM | lock | unlock, timespeed <x>, weather <kind|auto>, mood <preset|none>, eclipse.
+ *  - The round sun / moon dial (Dial.ts, a G01 card widget): drag = the clock follows, tap = the sun glides there in
+ *    ~3 s (`sweepTo`, real time, eased: the whole scene turns gold instead of a jump cut).
+ * Commands: time HH:MM [sweep [s]] [lock] | lock | unlock, timespeed <x>, weather <kind|auto>, mood <preset|none>, eclipse.
  */
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
@@ -22,6 +24,8 @@ import { registerAgentCommand, registerAgentState, registerBookmarkPart, registe
 import { ECLIPSE_UNIFORMS } from '../../world/env/wet';
 import { skyPresetIds } from '../../world/env/skyOverride';
 import '../../world/env/api';
+import { registerGodWidget } from '../god/widgets';
+import { mountDial } from './Dial';
 import { ensureEclipsePreset, moodId, moodLabel } from './presets';
 
 const NAME = 'timeweather';
@@ -30,6 +34,8 @@ const CFG = defineFeatureConfig(NAME, {
   /** Blend of a manual weather pick (s) and of a mood (s, ≈ 3 τ). */
   weatherBlend: 3,
   moodBlend: 2,
+  /** A dial tap / `time … sweep` glides the sun over this many seconds (real time). */
+  sweepS: 3,
   eclipse: { speed: 2000, startR: 8000, centreDist: 14000, sweepS: 6, holdS: 90, flash: true },
   hail: { crack: 20, shatter: 60, windowsPerS: 1.5, dentEvery: 1.2, minIntensity: 0.5 },
 });
@@ -103,6 +109,11 @@ class TimeWeather implements FeatureSystem {
   hailWindows = 0;
   glass = 0;
   private offs: (() => void)[] = [];
+  // time glide (sweepTo): from / to hours (to may be < 0 or > 24: the shortest arc), t (s, -1 = idle), duration
+  private swFrom = 0;
+  private swTo = 0;
+  private swT = -1;
+  private swDur = 3;
 
   constructor(private ctx: GameContext) {}
 
@@ -130,7 +141,30 @@ class TimeWeather implements FeatureSystem {
   }
 
   setTime(h: number): void {
+    this.swT = -1; // a direct set (dial drag, command) ends a glide
     this.ctx.env.setTime?.(h);
+  }
+  /** Glide the clock to `h` along the shortest arc over `seconds` (real time, eased in and out). */
+  sweepTo(h: number, seconds = CFG.sweepS): void {
+    const from = this.hours;
+    let d = ((((h - from) % 24) + 24) % 24);
+    if (d > 12) d -= 24;
+    if (Math.abs(d) < 1e-3) return;
+    this.swFrom = from;
+    this.swTo = from + d;
+    this.swDur = Math.max(0.1, seconds);
+    this.swT = 0;
+  }
+  get sweeping(): boolean {
+    return this.swT >= 0;
+  }
+  private updateSweep(realDt: number): void {
+    if (this.swT < 0) return;
+    this.swT += realDt;
+    const k = Math.min(1, this.swT / this.swDur);
+    const e = k * k * (3 - 2 * k);
+    this.ctx.env.setTime?.((((this.swFrom + (this.swTo - this.swFrom) * e) % 24) + 24) % 24);
+    if (k >= 1) this.swT = -1;
   }
   lock(on: boolean): void {
     this.ctx.settings.set({ timeLocked: on });
@@ -229,6 +263,9 @@ class TimeWeather implements FeatureSystem {
       CONFIG.env.skyOverride.tau = 0.6;
       CONFIG.env.skyOverride.force = 'eclipse';
       ctx.npcs.hear?.(cam, 400);
+      // a low murmur of the crowd looking up (no screams: awe, not panic)
+      _p.copy(cam);
+      ctx.events.emit('npcStartled', { position: _p, count: 14, scream: false, level: 0.3 });
       ctx.events.emit('timeweather.eclipse', { phase: 'front' });
       ctx.events.emit('vibrate', { pattern: [30, 60, 30] });
     }
@@ -346,6 +383,7 @@ class TimeWeather implements FeatureSystem {
   }
 
   uiUpdate(realDt: number): void {
+    this.updateSweep(realDt);
     this.updateEclipse(realDt);
   }
 
@@ -353,6 +391,7 @@ class TimeWeather implements FeatureSystem {
     return {
       hours: Math.round(this.hours * 100) / 100,
       time: fmt(this.hours),
+      sweeping: this.sweeping,
       locked: this.locked,
       speed: Math.round(this.speed * 100) / 100,
       weather: this.weather,
@@ -406,13 +445,23 @@ function timeCmd(args: string[], _raw: string, ctx: GameContext): string {
     return S.locked ? `time locked at ${fmt(S.hours)}` : 'time running';
   }
   const h = parseHours(a);
-  if (!Number.isFinite(h) || !ctx.env.setTime) return 'error: time HH | HH:MM | noon | sunset | lock | unlock';
+  if (!Number.isFinite(h) || !ctx.env.setTime) return 'error: time HH | HH:MM | noon | sunset [sweep [s]] [lock] | lock | unlock';
+  const rest = args.slice(1).map((x) => x.toLowerCase());
+  const lock = rest.includes('lock');
+  const si = rest.findIndex((x) => x === 'sweep' || x === 'glide');
+  if (si >= 0) {
+    const sec = parseFloat(rest[si + 1] ?? '');
+    const s = Number.isFinite(sec) && sec > 0 ? Math.min(60, sec) : CFG.sweepS;
+    S.sweepTo(h, s);
+    if (lock) S.lock(true);
+    return `time gliding to ${fmt(h)} over ${s} s${lock ? ' (locked)' : ''}`;
+  }
   S.setTime(h);
-  if (args[1] === 'lock') S.lock(true);
-  return `time ${fmt(h)}${args[1] === 'lock' ? ' (locked)' : ''}`;
+  if (lock) S.lock(true);
+  return `time ${fmt(h)}${lock ? ' (locked)' : ''}`;
 }
 
-registerAgentCommand('time', timeCmd, 'time HH | HH:MM | 7pm | noon | sunset | golden [lock] · set the clock (the sky sweeps over whatever you look at) · time lock | unlock | toggle · time (status)', { feature: NAME, override: true });
+registerAgentCommand('time', timeCmd, 'time HH | HH:MM | 7pm | noon | sunset | golden [sweep [s]] [lock] · set the clock (the sky sweeps over whatever you look at); sweep = the sun glides there in 3 s (or s) · time lock | unlock | toggle · time (status)', { feature: NAME, override: true });
 
 registerAgentCommand(
   'timespeed',
@@ -497,8 +546,15 @@ registerBookmarkPart(NAME, () => {
 // ─────────────────────────────── God → Time & Weather ───────────────────────────────
 
 const SECTION = 'Time & Weather';
+registerGodWidget('timeweather.clock', (range, item) =>
+  mountDial(range, item, {
+    sweepTo: (h, s) => sys?.sweepTo(h, s),
+    speed: () => sys?.speed ?? 1,
+    locked: () => sys?.locked ?? false,
+  }),
+);
 registerGodItem({
-  id: 'timeweather.clock', tab: 'time', section: SECTION, label: 'Time of day (drag: the sky sweeps live)', icon: '🕰️', feature: NAME, kind: 'slider',
+  id: 'timeweather.clock', tab: 'time', section: SECTION, label: 'Time of day (drag the sun: the sky sweeps live)', icon: '🕰️', feature: NAME, kind: 'slider',
   min: 0, max: 24, step: 0.05,
   get: () => sys?.hours ?? 12,
   set: (v) => sys?.setTime(Number(v)),
@@ -565,10 +621,10 @@ registerCodex({
   category: 'God tools',
   feature: NAME,
   controls: {
-    pc: 'Tab → Time & Weather: drag Time of day, Lock time, Clock speed (×1 … ×120), Weather (blizzard, thick fog, hail, sandstorm…), Sky mood (blood-red, aurora, eclipse, neon…), Auto to hand it back. No new keys.',
-    pad: 'GOD → Time & Weather: left stick moves the slider, FIRE / A picks.',
-    phone: '☰ GOD → Time & Weather: drag the slider with one finger, tap the tiles. No HUD buttons.',
+    pc: 'Tab → Time & Weather: drag the sun around the dial (tap the ring or a chip: the sun glides there in 3 s; wheel = ±15 min), Lock time, Clock speed (×1 … ×120), Weather (blizzard, thick fog, hail, sandstorm…), Sky mood (blood-red, aurora, eclipse, neon…), Auto to hand it back. No new keys.',
+    pad: 'GOD → Time & Weather: left stick ← / → turns the dial (15 min a step), the chips under it glide the sun, FIRE / A picks tiles.',
+    phone: '☰ GOD → Time & Weather: drag the sun around the dial with one finger, tap a chip (Dawn · Noon · Golden · Sunset · Midnight) to glide there, tap the tiles. No HUD buttons.',
   },
-  tryIt: 'time 17:30; time lock; mood blood; weather hail; cam orbit',
+  tryIt: 'time 14:00; time lock; time sunset sweep 3; wait 4; mood blood; weather hail; cam orbit',
 });
 

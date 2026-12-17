@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 969 · 2026-12-17
+Endpoint version: 970 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4979,9 +4979,12 @@ Aliases: `phys` = `physics`; `gzone`, `gravzone` = `gravityzone`.
 
 ### G10 · Time & weather control
 
-What it is: the god menu's **Time & Weather** page (Tab / pad GOD / phone ☰ → Time & Weather): drag **Time of day** and
-the sky sweeps through dawn, noon, golden hour and night live over whatever you look at; **Lock time**; **Clock speed**
-×0.5 … ×120 (**×120 = a day in 12 s**); **Weather**: clear, few clouds, cloudy, overcast, drizzle, rain, storm, fog,
+What it is: the god menu's **Time & Weather** page (Tab / pad GOD / phone ☰ → Time & Weather): a round **sun / moon
+dial** (noon at the top, midnight at the bottom, sunrise left, sunset right; the centre wears that hour's sky colour and
+names the light): drag the sun and the sky sweeps through dawn, noon, golden hour and night live over whatever you
+look at; tap the ring or a chip (Dawn · Noon · Golden · Sunset · Midnight) and the sun **glides** there in 3 s;
+mouse wheel over the dial = ±15 min, pad ← / → = 15 min a step; **Lock time**; **Clock speed**
+×0.5 … ×120 (**×120 = a day in 12 s**, and the clouds race across the sky like a real timelapse); **Weather**: clear, few clouds, cloudy, overcast, drizzle, rain, storm, fog,
 snow, sandstorm and the new **blizzard** (snow everywhere in a 22 m/s gale, 60 m visibility, grip 0.35), **thick fog**
 (35 m) and **hail** (bouncing ice pellets out of a dark storm sky); **Sky mood**: every registered sky preset (neon,
 storm, volcanic, aurora, the new **blood-red sky**, the **eclipse**, …) anywhere in the world, overriding the biome sky;
@@ -4995,17 +4998,22 @@ storm, volcanic, aurora, the new **blood-red sky**, the **eclipse**, …) anywhe
   ~60 s; shop windows burst around you (a `hail { intensity }` game event every 0.5 s lets other glass react too).
 
 Commands:
-- `time HH:MM` / `time 7pm` / `time noon|sunset|golden|midnight` [`lock`] · `time lock` · `time unlock` · `time` (status).
+- `time HH:MM` / `time 7pm` / `time noon|sunset|golden|midnight` [`sweep [s]`] [`lock`] · `time lock` · `time unlock` ·
+  `time` (status). `sweep` = the sun glides there along the shortest arc over 3 s (or s, ≤ 60), e.g.
+  `time sunset sweep 3` turns the whole scene gold in 3 s instead of a jump cut.
   `day`, `night`, `sunset`, `dawn` still work.
 - `timespeed <x>`: 1 = normal (a 24-min day), 120 = timelapse (a day in 12 s), 0 = freeze. Alias `timelapse`.
 - `weather clear|clouds|cloudy|overcast|drizzle|rain|storm|fog|snow|sandstorm|blizzard|thickfog|hail|auto`
   (`weather auto` also clears sky moods and restarts the clock).
 - `mood blood|aurora|eclipse|neon|storm|volcanic|none` (any registered sky preset id) · `eclipse` (= mood eclipse).
-- State: `gca.json().features.timeweather` → `{ hours, time, locked, speed, weather, now, mood, eclipse, glass }`.
+- Auto weather: the arctic tundra now brews its own blizzards.
+- State: `gca.json().features.timeweather` → `{ hours, time, sweeping, locked, speed, weather, now, mood, eclipse, glass }`.
 - Bookmarks save `time lock`, `timespeed`, the new weather kinds and the mood.
 
 Filmable scenes:
 - "Golden sweep": `fly viper agl 300; time 14:00; time lock; wait 2; timespeed 120; wait 4; timespeed 1; time lock`
+- "Gold in 3 seconds": `fly viper agl 300; time 13:00; time lock; wait 3; time 18:40 sweep 3; wait 5`
+- "Racing clouds": `weather clouds; time 15:00; cam orbit; timespeed 120; wait 10; timespeed 1`
 - "Blood-red city": `time 17:30; time lock; mood blood; weather hail; cam orbit; wait 15`
 - "Eclipse": `time 13:00; time lock; fly viper agl 400; wait 3; mood eclipse; wait 12`
 - "Whiteout": `weather blizzard; car; gas; wait 15`
@@ -12742,6 +12750,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v970 · 2026-12-17:** God menu → Time & Weather now has a round sun/moon dial: drag the sun and the sky follows live, tap the ring or Dawn/Noon/Golden/Sunset/Midnight and the sun glides there in 3 s (gca: time sunset sweep 3). Timelapses (timespeed 120) now make the clouds race across the sky, and the arctic brews its own blizzards.
 
 - **v969 · 2026-12-17:** Any sky plane can now be shrunk to a toy (×0.05) or blown up to a 900 m giant (×24): try `traffic size nearest 10` then ram it; shrunk planes still break when you ram or shoot them.
 

@@ -6,6 +6,7 @@ import { GOD } from './config';
 import { codexPage, iconOf } from './tabs/codex';
 import { fmtNum, readBool, readNum, readStr } from './tabs/items';
 import { OPTIONS, TABS, TOOLBAR_TABS, tabDef, type Card, type CardExtra, type TabId, type TabLive } from './model';
+import { godWidget, type GodWidget } from './widgets';
 
 /** What the view needs from the menu controller (GodMenu). */
 export interface GodHost {
@@ -74,6 +75,10 @@ export class GodView {
   private timeChip: HTMLSpanElement;
   private cardEls = new Map<string, HTMLElement>();
   private cardOf = new WeakMap<HTMLElement, Card>();
+  /** G10: custom slider widgets (the sun / moon dial) by card element. */
+  private widgetOf = new WeakMap<HTMLElement, GodWidget>();
+  /** Cards with a widget (refreshed every frame: a ×120 timelapse sweeps the dial smoothly). */
+  private widgetCards: { el: HTMLElement; w: GodWidget; it: NonNullable<Card['item']> }[] = [];
   /** The card shown in the detail strip. */
   selected: Card | null = null;
   /** A Codex page is open in the detail strip. */
@@ -207,6 +212,7 @@ export class GodView {
     const { host } = this;
     const q = host.query.trim();
     this.cardEls.clear();
+    this.widgetCards.length = 0;
     this.liveEl = null;
     const frag = document.createDocumentFragment();
     const td = tabDef(host.tab);
@@ -307,7 +313,22 @@ export class GodView {
     if (c.kind === 'slider' && it) {
       const r = h('input', { class: 'gc-range', type: 'range', min: String(it.min ?? 0), max: String(it.max ?? 1), step: String(it.step ?? 0.01), 'aria-label': c.name });
       r.value = String(readNum(it));
-      el = h('div', { class: 'gc gc-slider', 'data-key': c.key }, ...parts, h('span', { class: 'gc-row' }, r, h('output', { class: 'gc-val', text: fmtNum(readNum(it)) })));
+      // G10: a custom widget (the sun / moon dial) on top of the range, the card spans a whole row
+      const mount = godWidget(it.id);
+      let w: GodWidget | null = null;
+      if (mount) {
+        try {
+          w = mount(r, it);
+        } catch (err) {
+          console.error('[god] widget failed', err);
+        }
+      }
+      const v0 = readNum(it);
+      el = h('div', { class: `gc gc-slider${w ? ' gc-wide' : ''}`, 'data-key': c.key }, ...parts, w ? w.el : null, h('span', { class: 'gc-row' }, r, h('output', { class: 'gc-val', text: w?.format ? w.format(v0) : fmtNum(v0) })));
+      if (w) {
+        this.widgetOf.set(el, w);
+        this.widgetCards.push({ el, w, it });
+      }
     } else if (c.kind === 'choice' && it) {
       const cur = readStr(it);
       const chips = (it.options ?? []).map((o) => h('button', { class: `gc-opt${o.value === cur ? ' on' : ''}`, type: 'button', 'data-v': o.value, text: o.label }));
@@ -620,20 +641,25 @@ export class GodView {
       console.error('[god] slider set failed', err);
     }
     const out = r.parentElement?.querySelector('.gc-val');
-    if (out) out.textContent = fmtNum(v);
+    const card = this.cardEls.get(c.key);
+    const w = card ? this.widgetOf.get(card) : undefined;
+    if (out) out.textContent = w?.format ? w.format(v) : fmtNum(v);
+    w?.refresh?.(v);
     this.host.itemChanged(c, false);
   }
 
   /** Keyboard / pad: nudge a focused range by its step. */
   nudge(r: HTMLInputElement, d: number): void {
     const step = Number(r.step) || 0.01;
-    const v = Math.max(Number(r.min), Math.min(Number(r.max), Number(r.value) + d * step * (step < 0.05 ? 5 : 1)));
+    const per = Number(r.dataset.nudge) || step * (step < 0.05 ? 5 : 1); // G10: a widget's own step (the dial: 15 min)
+    const v = Math.max(Number(r.min), Math.min(Number(r.max), Number(r.value) + d * per));
     r.value = String(v);
     r.dispatchEvent(new Event('input', { bubbles: true }));
   }
 
   /** Keep switches / sliders / choices in step with the game (4 Hz while open; DOM writes only on change). */
   refreshLive(force = false, dt = 0): void {
+    for (const wc of this.widgetCards) if (wc.el.isConnected) wc.w.refresh?.(readNum(wc.it));
     this.liveT -= dt;
     if (!force && this.liveT > 0) return;
     this.liveT = 0.25;
@@ -651,12 +677,13 @@ export class GodView {
         if (sw && sw.classList.contains('on') !== on) sw.classList.toggle('on', on);
       } else if (c.kind === 'slider') {
         const r = el.querySelector('.gc-range') as HTMLInputElement | null;
+        const w = this.widgetOf.get(el); // (its widget refreshed above, every frame)
         if (!r || document.activeElement === r) continue;
         const v = readNum(it);
         if (Math.abs(Number(r.value) - v) > 1e-6) {
           r.value = String(v);
           const out = el.querySelector('.gc-val');
-          if (out) out.textContent = fmtNum(v);
+          if (out) out.textContent = w?.format ? w.format(v) : fmtNum(v);
         }
       } else if (c.kind === 'choice') {
         const cur = readStr(it);

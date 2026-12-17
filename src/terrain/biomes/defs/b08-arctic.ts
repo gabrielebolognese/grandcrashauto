@@ -20,4 +20,6 @@ export default defineBiome({
   // W07 (B08 sky data): a low sun all day (≤ 18°: long golden-pink light), pink horizon, crisp air, more stars, aurora
   // curtains every night
   sky: { fx: ['aurora'], clampSunElevation: [-90, 18], zenith: 0x7fa8e0, horizon: 0xf4c6d0, haze: 0xdce8f4, fogFarMul: 1.2, starsMul: 1.4, tintStrength: 0.7, edge: 0.6 },
+  // T2 hook (G10): tundra blizzards in auto weather (G10's kinds have weight 0 elsewhere)
+  weather: { clear: 30, fewClouds: 18, cloudy: 12, overcast: 14, fog: 6, snow: 14, blizzard: 6 },
 });

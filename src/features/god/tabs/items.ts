@@ -2,6 +2,7 @@ import { registry, type GodItem } from '../../../game/registry';
 import { accentOf, hayOf, SECTION_RANK, type BuildEnv, type Card, type TabId } from '../model';
 import { decorateChaosCard } from './chaos';
 import { decoratePhysicsCard } from './physics';
+import { godWidget } from '../widgets';
 
 /**
  * G01 · Weapons / World / Time & Weather / Chaos: the GodItems other lanes register (`registerGodItem`): buttons,
@@ -34,6 +35,7 @@ export function itemCards(env: BuildEnv, tab: TabId): Card[] {
       command: () => it.command ?? '',
       run: () => runItem(it),
     };
+    if (godWidget(it.id)) card.rank = 0; // G10: a widget card (the sun / moon dial) leads its section
     if (tab === 'chaos') decorateChaosCard(card, env.ctx);
     else if (tab === 'world') decoratePhysicsCard(card);
     out.push(card);

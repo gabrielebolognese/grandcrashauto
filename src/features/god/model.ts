@@ -175,6 +175,7 @@ export function accentOf(group: string): string {
 export const SECTION_RANK: Partial<Record<TabId, Record<string, number>>> = {
   chaos: { 'Chaos director': 1, 'Trigger now': 2 },
   world: { Editor: 0, Physics: 1, 'God menu': 90 },
+  time: { 'Time & Weather': 1 },
 };
 
 /** Sort cards: group rank, group name, card rank, then name (stable muscle memory, whoever registers what). */

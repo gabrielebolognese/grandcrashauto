@@ -91,6 +91,9 @@ export class Environment implements IEnvironment {
   private unsubs: (() => void)[] = [];
 
   private pal = makePalette();
+  /** T2 hook (G10): real ms of the last setTime (dial drag / glide) and of the last refresh: ≤ 2 refreshes/s then. */
+  private scrubAt = -1e9;
+  private envRealAt = -1e9;
   private envKey = { hours: -99, cover: -1, fog: -1, time: -99, sun: new THREE.Vector3(), zenith: new THREE.Color(-1, -1, -1), horizon: new THREE.Color(-1, -1, -1), light: new THREE.Color(-1, -1, -1) };
   private saveTimer = 0;
   private focus = new THREE.Vector3();
@@ -312,6 +315,7 @@ export class Environment implements IEnvironment {
   setTime(hours: number): void {
     this.clock.setHours(hours);
     this.envKey.hours = -99; // force an env-map refresh
+    this.scrubAt = performance.now(); // T2 hook (G10): scrubbing → refresh at ≤ 2/s on real time (envNeedsRefresh)
     if (!this.flat) this.persistClock(); // a flat world's hour is not Earth's
   }
 
@@ -770,7 +774,9 @@ export class Environment implements IEnvironment {
       this.scenery?.update(cam, (1 - 0.85 * ws.fog) * (1 - 0.4 * this.dawnMist));
     }
     if (this.clouds && this.clouds.mesh.visible) {
-      this.clouds.update(cam, dt, this.wind, origin, ws.cloudCover);
+      // T2 hook (G10): a timelapse (timespeed > 1, clock running) makes the clouds race across the sky (×√speed, ≤ 12)
+      const tl = sv.timeLocked || this.holds.clockHeld ? 1 : Math.min(12, Math.max(1, Math.sqrt(24 / Math.max(0.2, sv.dayLengthMin ?? 24))));
+      this.clouds.update(cam, dt * tl, this.wind, origin, ws.cloudCover);
       const frac = this.qLevel >= 2 ? 1 : 0.7;
       const cumulus = Math.max(this.weatherSim.clouds, this.override.cloudFloor); // W07: storm / ash skies fill up
       this.clouds.setAmount(Math.max(0.05, cumulus * frac * this.override.cloudsMul));
@@ -1061,7 +1067,11 @@ export class Environment implements IEnvironment {
     const dh = Math.abs(this.clock.hours - k.hours);
     const minutes = Math.min(dh, 24 - dh) * 60;
     const now = this.ctx.engine.time;
-    if (now - k.time < 1.5) return false; // hard rate limit
+    // hard rate limit (T2 hook (G10): while the clock is scrubbed, 0.5 s of REAL time: slow-mo / a frozen menu too)
+    const rn = performance.now();
+    if (rn - this.scrubAt < 600) {
+      if (rn - this.envRealAt < 500) return false;
+    } else if (now - k.time < 1.5) return false;
     if (k.hours < -50) return true;
     // W07: a sky preset weight moved by > 0.12, a crossfade settled, the neon district changed (clock-independent)
     if (this.override.refreshWanted()) return true;
@@ -1089,6 +1099,7 @@ export class Environment implements IEnvironment {
     k.fog = this.eff.fog;
     this.override.markRefreshed();
     k.time = this.ctx.engine.time;
+    this.envRealAt = performance.now(); // T2 hook (G10)
     k.sun.copy(this.clock.sunDir);
     k.zenith.copy(this.pal.zenith);
     k.horizon.copy(this.pal.horizon);
