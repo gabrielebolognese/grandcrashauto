@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 705 · 2026-12-17
+Endpoint version: 706 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5649,6 +5649,12 @@ cut off.
 - Filmable: `day; drive road causeway speed 34; wait 2; turbo on` — skim the waves, crest the humpback arch, roll
   onto the island. Then `fly` back over it and blow up the trestle behind you.
 
+**Wall-gate roads (B19).** Every seeded gate in the Megastructure wastes' great walls (40 × 60 m openings through
+120 m of concrete) has a real road through it: a concrete country road comes in square to each face from the nearest
+junction, runs dead straight and flat through the tunnel and out the other side, so map directions route through the
+wall instead of around it. Filmable: `teleport mega.wall-gate; car` then drive through the opening at speed with
+the 3 km wall towering over you.
+
 ### R02 · Biome road styles
 
 **Road styles**: roads change with the biome they cross (ice, crystal, candy, neon light-trails, bone, plank & chain,
@@ -9421,6 +9427,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v706 · 2026-12-17:** Every seeded gate in the Megastructure wastes' great walls now has a concrete road running straight through it, joined to the network so GPS routes go through the wall. Try: teleport mega.wall-gate; car.
 
 - **v705 · 2026-12-17:** 300 m Striders walk the far land with a village on their back, whale pods breach offshore, 200 m sky whales glide over the floating isles; all crashable (stagger → topple). Spawn → Giants or Teleport → Wonders (Strider path / Whale waters / Sky whale isles); try `giant spawn walker ahead 3000; fly jumbo target strider in 25`.
 

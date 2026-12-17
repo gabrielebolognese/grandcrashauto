@@ -5,6 +5,8 @@ import { isNarrowsBridgeKey, narrowsEdgeDesc, narrowsEdgesNearRect, narrowsNode 
 import { causewayEdgeDesc, causewayEdgesNearRect, causewayNode, isCausewayKey } from './causeways';
 // R01-c: structure-site gates (S01 / W05 sitesInRect) register as a spur source in every thread that builds the net
 import './siteGates';
+// ASK-T4 (B19): the seeded great-wall gates are spur-gate pairs (a through road per gate)
+import './wallGates';
 // T4 hook (B16-b): titan spiral-road feet (+ B16 landmark gates) register as a worker-safe spur source in every thread
 import '../../terrain/titans/spurs';
 // T3 hook (B05-b): both ends of every desert salt highway are spur gates (worker-safe spur source)

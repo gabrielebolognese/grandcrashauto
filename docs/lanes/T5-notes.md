@@ -931,3 +931,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `launchSiteClear(ax, az, seed, padR)` (pure, ABSOLUTE, alloc-free) rejects pads within basin.a + 600 m (+ padR) of a
   salt-basin centre or 1.2 km (+ padR) of a mine centre (T3's `basinsNear` / `minesNear`). S12's gen.ts calls it for
   every candidate (incl. the guaranteed ≤ 25 km slot). T3 B05-b registers R01 spur gates `g:salt.<basinId>.a|b` (FYI).
+- **ASK-T4 B19 wall-gate roads**: `src/highway/net/wallGates.ts` (imported by net.ts in every thread) registers each
+  seeded wall gate (not breach, B19 dominant at the PANEL centre = live module's `isMega` test, memoized) as two
+  'country' spur gates at the SAME point (`g:wall.<f>_<k>_<p>.a|b`, dirs ∓ face normal): nav merges them → through
+  route. New optional `SpurGate.lin` (straight flat lead, here 130 m = tunnel half + 70) and `SpurGate.front` (min
+  cosine to the target junction, here 0.4: no access road doubling back through the wall). Road y = H at panel centre
+  (= live gate floor `yc`). Off switch `CONFIG.highway.spur.wallGates`. Untested in a browser (user rule): check the
+  deck vs the gate floor / lintel and that the carve doesn't dig under the wall boxes.

@@ -30,6 +30,10 @@ export interface SpurGate {
   cls?: EdgeClass;
   /** R01-c · a viewpoint gate (wonders, landmarks): the point it faces (ABSOLUTE site centre) → turning circle + board */
   vista?: { x: number; z: number };
+  /** m of straight, flat lead out of the gate (default 30; B19 wall gates: through the tunnel) */
+  lin?: number;
+  /** min cosine between dir and the direction to the target junction (default -0.2: anything not behind the site) */
+  front?: number;
 }
 
 /** A PURE gate source: push the gates of every site whose gate lies in the ABSOLUTE rectangle. `known` = the main
@@ -128,7 +132,7 @@ export function spurOf(g: SpurGate): EdgeRef | null {
     const d = len2(c2.n.x - g.x, c2.n.z - g.z);
     if (d > R || d < 160) continue;
     // in front of the gate (a spur never wraps around its own site)
-    if ((c2.n.x - g.x) * g.dirX + (c2.n.z - g.z) * g.dirZ < -0.2 * d) continue;
+    if ((c2.n.x - g.x) * g.dirX + (c2.n.z - g.z) * g.dirZ < (g.front ?? -0.2) * d) continue;
     if (Math.abs(cNodeY(c2.key) - g.y) > G * Math.max(0, d - 80)) continue; // too steep: next candidate
     // an isolated highway junction (every highway edge absent) is no way out: next candidate
     if (!isCountryNode(c2.key) && presentIncident(c2.key).length === 0) continue;
@@ -242,7 +246,7 @@ export function spurEdgeDesc(key: string): EdgeDesc | null {
   if (!ref || ref.key !== key) return null;
   const a = gateNode(g.key), b = isCountryNode(ref.b) ? getCNode(ref.b) : getNode(ref.b);
   if (!a || !b) return null;
-  const endA: EdgeEnd = { dir: { x: g.dirX, z: g.dirZ }, grade: 0, lin: 30, main: true, fork: 0, lanes: 1, exit: false, trim: 0 };
+  const endA: EdgeEnd = { dir: { x: g.dirX, z: g.dirZ }, grade: 0, lin: g.lin ?? 30, main: true, fork: 0, lanes: 1, exit: false, trim: 0 };
   const d: EdgeDesc = { ref, a, b, ya: g.y, yb: cNodeY(b.key), endA, endB: joinEnd(b, g), lanes: 1 };
   descs.set(key, d);
   bound(descs, 3000);
