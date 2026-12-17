@@ -92,6 +92,7 @@ process.on('exit', releaseSlot);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => process.exit(130));
 // Part-4 rule (user): BUILD, don't test. A lane session gets at most control/config.json smokePerTask (default 1)
 // smoke runs per task; more are skipped (exit 0) so nobody loops on screenshots.
+let budgetCount = () => {};
 if (process.env.GCA_LANE && process.env.GCA_TASK) {
   const fs = await import('node:fs');
   const ctrl = 'C:/gca/control';
@@ -111,12 +112,16 @@ if (process.env.GCA_LANE && process.env.GCA_TASK) {
     console.log(JSON.stringify({ ok: true, skipped: true, reason: 'smoke budget used' }));
     process.exit(0);
   }
-  s.n++;
-  try {
-    fs.writeFileSync(f, JSON.stringify(s));
-  } catch {}
+  // Z08-c: counted once the slot is ACQUIRED (below): a run stopped while it still waits for the slot ran nothing
+  budgetCount = () => {
+    s.n++;
+    try {
+      fs.writeFileSync(f, JSON.stringify(s));
+    } catch {}
+  };
 }
 await acquireSlot();
+budgetCount();
 console.error(`[smoke] slot acquired (${tag})`);
 // Z08: long runs (the 30-min leak flight) keep their lock fresh: others reclaim a lock untouched for 20 min
 const lockBeat = setInterval(() => {

@@ -512,6 +512,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   task: follow-up tasks Z08-c (explode re-run), Z08-d (spawn --leaky, must FAIL naming test.leaky), Z08-e (flight
   10 min, contact sheet). If explode's heap still grows, read `retained.top` and ask the owner lane.
   Lanes have NOT added `leakWatch.track()` to their big objects yet (asked T5 / T6 / T7).
+- Z08-c (2026-12-17): the explode re-run did NOT happen. My first start ran with the Bash background default
+  timeout (10 min), I stopped it while it was still waiting for the smoke slot, and smoke.mjs had already counted
+  the task's one smoke run, so a second start would have been skipped. Fixed in smoke.mjs: the per-task budget is
+  counted only after the slot is acquired. GOTCHA: start leak runs in the background with `timeout: 3600000`
+  (slot wait + build + 50 cycles can exceed 10 min). Queued Z08-g = the same explode re-run.
 - Z08-e (2026-12-17, main 70d6b5c, GPU, medium): `leak.mjs --mode flight --minutes 10` = FAIL: heap 415.8 -> 481.8 MB,
   slope 5 MB/min (limit 0.5); handlers / DOM / registry flat, survivors 0, pace 91 %, 1 refly (crashed into a tower at
   77 km: new jumbo = cockpit.ts 2.3 MB retained, expected). Contact sheet works (.smoke/leak/flight-sheet.png, 6 frames
