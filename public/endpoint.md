@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 913 · 2026-12-17
+Endpoint version: 914 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11985,6 +11985,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v914 · 2026-12-17:** Teleporting far into the Storm realm, past megastructures or toward the bone wastes no longer freezes for 1–2 s: storm towers, anvils and lightning trees now pop in nearest-first over a few frames. Try: teleport to 'Storm sky border' from the Teleport menu.
 
 - **v913 · 2026-12-17:** Big blasts on frozen lakes now pile the ice into a ring of pressure ridges (tilted slabs, walls one way, kicker ramps the other); try 'ice ridge here 60' on a frozen lake. Fleet cars and trucks now slide on the ice too, and ridges / cars through the ice groan through the cinematic mix.
 

@@ -65,6 +65,7 @@ export class StormRealm implements FeatureSystem {
   private offs: (() => void)[] = [];
   /** The realm's things are drawn (near the realm). */
   private on = false;
+  private spans = { core: -1, tesla: -1, anvils: -1, trees: -1, rods: -1, wall: -1 };
 
   constructor(readonly ctx: GameContext) {
     this.core = new RealmCore(ctx);
@@ -98,6 +99,13 @@ export class StormRealm implements FeatureSystem {
 
   init(): void {
     const { ctx } = this;
+    const S = this.spans;
+    S.core = ctx.perf.id('biomeStorm.core');
+    S.tesla = ctx.perf.id('biomeStorm.tesla');
+    S.anvils = ctx.perf.id('biomeStorm.anvils');
+    S.trees = ctx.perf.id('biomeStorm.trees');
+    S.rods = ctx.perf.id('biomeStorm.rods');
+    S.wall = ctx.perf.id('biomeStorm.wall');
     const ev = ctx.events;
     ctx.engine.scene.add(this.arcs.mesh, this.tesla.group, this.anvils.group, this.trees.group, this.rods.mesh, this.wall.mesh);
     this.arcs.setQuality(ctx.quality.level === 'low');
@@ -157,17 +165,30 @@ export class StormRealm implements FeatureSystem {
       this.testT2 = 21;
       console.warn('[biomeStorm] stormtest:', ctx.commands.run('storm go agl 600 viper; wait 4; tesla go agl 300; wait 3; tesla topple nearest; wait 3; storm tree go agl 500; wait 3; storm tree strike super; wait 1; anvilgate go viper; wait 2; anvil drop nearest; wait 1; glass here; storm superbolt; wait 2; storm status'));
     }
+    // ASK-T1-mxr54ybz: one perf span per part (`perf hitches` names the culprit inside biomeStorm)
+    const P = ctx.perf;
+    const S = this.spans;
+    P.begin(S.core);
     this.core.update(dt);
     this.glass.update(dt);
+    P.end(S.core);
     const near = this.core.nearWeight > 0 && !(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
     if (near) {
       const f = ctx.control?.active?.focus ?? ctx.engine.camera.position;
       const o = ctx.origin.offset;
       const p = this.core.player(_v);
+      P.begin(S.tesla);
       this.tesla.update(dt, f.x + o.x, f.z + o.z, p.x, p.y, p.z);
+      P.end(S.tesla);
+      P.begin(S.anvils);
       this.anvils.update(dt, f.x + o.x, f.z + o.z);
+      P.end(S.anvils);
+      P.begin(S.trees);
       this.trees.update(dt, f.x + o.x, f.z + o.z);
+      P.end(S.trees);
+      P.begin(S.rods);
       this.rods.update(dt, p.x, p.z, this.core.realmWeight > 0.3);
+      P.end(S.rods);
       this.on = true;
     } else if (this.on) {
       this.on = false;
@@ -182,7 +203,11 @@ export class StormRealm implements FeatureSystem {
     const ax = pw.x + o2.x;
     const az = pw.z + o2.z;
     const r4 = CONFIG.terrain.rings.radii[3] ?? 700000;
-    if (len2(ax, az) > r4 - 120000 || this.wall.shown) this.wall.update(dt, ax, az, this.core.realmWeight);
+    if (len2(ax, az) > r4 - 120000 || this.wall.shown) {
+      P.begin(S.wall);
+      this.wall.update(dt, ax, az, this.core.realmWeight);
+      P.end(S.wall);
+    }
     this.arcs.update(dt, ctx.engine.camera);
   }
 

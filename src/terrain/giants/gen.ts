@@ -310,6 +310,36 @@ function giantRulesAround(rules: readonly GiantRuleRef[], cx: number, cz: number
   }
 }
 
+// T4 hook (ASK-T1-mxr54ybz): giantsAround(peek) for SOME rules, sliced (yields after every computed cell): B17's
+// place search needed the bones.* sites around a far bone wastes and ran ensureAround (every rule, 9 km) in one
+// 842 ms frame. Same records as giantsAround(…, false, true) restricted to `want` (cached routes only, not memoized
+// when a route was missing).
+export function* giantRuleSitesJob(want: (R: GiantRuleRef) => boolean, cx: number, cz: number, radius: number, seed: number, found: Float64Array[]): Generator<void, void, void> {
+  for (const R of giantRules()) {
+    if (R.extra || !want(R)) continue;
+    const reach = Math.min(radius, R.reach);
+    const c = R.cell;
+    const r2 = (reach + c) * (reach + c);
+    for (let i = Math.floor((cx - reach) / c); i <= Math.floor((cx + reach) / c); i++) {
+      for (let j = Math.floor((cz - reach) / c); j <= Math.floor((cz + reach) / c); j++) {
+        const dxc = (i + 0.5) * c - cx;
+        const dzc = (j + 0.5) * c - cz;
+        if (dxc * dxc + dzc * dzc > r2 || hash2(seed, i, j, 4000 + R.idx) >= R.chance) continue;
+        const prev = PEEK;
+        PEEK = PEEK_OBJ;
+        let rec: Float64Array | null;
+        try {
+          rec = cellSite(R, i, j, seed);
+        } finally {
+          PEEK = prev;
+        }
+        if (rec && (rec[2] - cx) ** 2 + (rec[4] - cz) ** 2 <= reach * reach) found.push(rec);
+        yield;
+      }
+    }
+  }
+}
+
 /** One site by id (ABSOLUTE record, or null): commands / bookmarks resolve ids that are not loaded. */
 export function giantSite(id: number, seed: number): Float64Array | null {
   const rule = ruleOfSite(id);

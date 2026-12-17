@@ -1249,3 +1249,20 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   pad + blend is rejected by the airport check right after. Keep new wonder accepts' probes inside `radius`.
   meteors / chaos `at <place>` use `registry.placesCached`. Still atomic: T3's `giants.ensureAround` (one step of
   bones' lazy search, after the arrival hold).
+
+- **ASK-T1-mxr54ybz (Z09-h GPU teleport timing: biomeStorm 2 s, wonders.solid compile, structures per hop, bones 842 ms)**:
+  - B25: `biome-storm/lazy.ts` `LazyCells<T>` (map + queue + ONE ctx.tasks job, priority -1, ≤ 1.5 ms + one cell per
+    turn, nearest first): tesla / anvils / trees scans only READ made cells (`lazy.get` → undefined = queued); the
+    job sets `made`, the owner rescans ≤ 3×/s from its last scan point. Anvils skip cells whose centre is > R + C.
+    Physics builds (tesla towers, anvils, trees) are limited to ONE per frame each. Wall's `findBiome('storm', 120 km)`
+    runs in a task. Perf spans `biomeStorm.core|tesla|anvils|trees|rods|wall`. Commands right after a storm teleport
+    (`tesla topple nearest`) need the near cells made: a second or two (nearest first).
+  - S01 wonders: hidden one-instance `BatchedMesh` (`wonders-warmup`, `userData.warmup`, batching colour, shadow
+    caster, attrs position/normal/color/aMat) added in `Wonders.warmup()`: core/warm.ts has no BatchedMesh variant.
+  - S01 Streamer: a jump no longer disposes every far structure in update(): they leave `live` into `dropQ`, disposed
+    in the task slices (`drainDrops`, ≥ 1 per slice, half the budget). Spans `structures.drop|scan|cells` and
+    `structures.build:<type>` (names the lane builder of a long step in `perf hitches`). Not measured (user rule).
+  - B17: place search no longer calls `giants.ensureAround` (every W04 rule, 9 km, one step): **T4 hook in T3's
+    `src/terrain/giants/gen.ts`** `giantRuleSitesJob(want, cx, cz, r, seed, out)` (peek mode, yields per computed cell),
+    bones rules only → `skel.sitesFromRecords(recs, giantRules(), …)` (shares `pushSkel` / `pushBridges` with
+    `sitesAround`). Commands' `findSites` still use the sync ensureAround (commands may block).

@@ -107,11 +107,34 @@ export class StructureStreamer implements FeatureSystem {
   private order: number[] = [];
   private nCells = 0;
   private readonly byDist = (a: number, b: number) => this.cellD[a] - this.cellD[b];
+  /**
+   * ASK-T1-mxr54ybz (Z09-h: 'structures' 180–380 ms in EVERY teleport hop): a jump used to dispose every old structure
+   * (meshes, D01 handles, colliders, other lanes' builders) in the update() of the arrival frame. They leave `live` at
+   * once and are disposed here in the task slices (≥ 1 per slice), far away and out of sight meanwhile.
+   */
+  private readonly dropQ: LiveStructure[] = [];
+  private spanDrop = -1;
+  private spanScan = -1;
+  private spanCells = -1;
+  /** One perf span per builder type ('structures.build:<type>'): `perf hitches` names the builder of a long step. */
+  private readonly buildSpans = new Map<string, number>();
 
   constructor(private ctx: GameContext) {}
 
   init(): void {
     /* builders register at import; the first scan runs on the first update */
+    this.spanDrop = this.ctx.perf.id('structures.drop');
+    this.spanScan = this.ctx.perf.id('structures.scan');
+    this.spanCells = this.ctx.perf.id('structures.cells');
+  }
+
+  private buildSpan(type: string): number {
+    let id = this.buildSpans.get(type);
+    if (id === undefined) {
+      id = this.ctx.perf.id(`structures.build:${type}`);
+      this.buildSpans.set(type, id);
+    }
+    return id;
   }
 
   dispose(): void {
@@ -151,7 +174,7 @@ export class StructureStreamer implements FeatureSystem {
       this.scanWanted = true;
     }
     if (this.scanWanted && !this.scan) this.startScan();
-    if (this.scan || this.current || this.hasPending()) this.ensureTask();
+    if (this.scan || this.current || this.dropQ.length || this.hasPending()) this.ensureTask();
   }
 
   /** Force a rescan next frame (teleports, seed change, reset, quality change). */
@@ -185,12 +208,32 @@ export class StructureStreamer implements FeatureSystem {
     const budget = Math.max(0.5, covered ? CONFIG.perf.taskBudgetFadeMs : CONFIG.perf.taskBudgetMs);
     const t0 = performance.now();
     const end = t0 + budget;
-    if (this.current || this.hasPending()) this.buildUntil(this.scan ? t0 + budget * 0.5 : end);
-    if (this.scan && performance.now() < end) this.scanUntil(end);
+    const P = this.ctx.perf;
+    if (this.dropQ.length) {
+      P.begin(this.spanDrop);
+      this.drainDrops(t0 + budget * 0.5);
+      P.end(this.spanDrop);
+    }
+    if ((this.current || this.hasPending()) && performance.now() < end) this.buildUntil(this.scan ? t0 + budget * 0.5 : end);
+    if (this.scan && performance.now() < end) {
+      P.begin(this.spanScan);
+      this.scanUntil(end);
+      P.end(this.spanScan);
+    }
     const ms = performance.now() - t0;
     this.stats.maxSliceMs = Math.max(this.stats.maxSliceMs * 0.995, ms);
-    return !(this.scan || this.current || this.hasPending());
+    return !(this.scan || this.current || this.dropQ.length || this.hasPending());
   };
+
+  /** Dispose queued far structures until `end` (at least one). */
+  private drainDrops(end: number): void {
+    const q = this.dropQ;
+    let first = true;
+    while (q.length && (first || performance.now() < end)) {
+      first = false;
+      this.dispose1(q.pop()!);
+    }
+  }
 
   // ─────────────────────────────── scan ───────────────────────────────
   private startScan(): void {
@@ -199,14 +242,20 @@ export class StructureStreamer implements FeatureSystem {
     this.scanX = f.x;
     this.scanZ = f.z;
     this.scanT0 = performance.now();
-    // too far: dispose now (cheap; needs no lattice), so a teleport frees the old place at once
+    // too far: out of `live` now (needs no lattice), disposed in the task slices (drainDrops)
     for (const [k, rec] of this.live) {
       const b = builders.get(rec.site.type);
       const d = len2(rec.site.ax - f.x, rec.site.az - f.z);
       rec.dist = d;
-      if (!b || d > b.viewDistance() * 1.3) this.drop(k, rec);
+      if (!b || d > b.viewDistance() * 1.3) {
+        this.live.delete(k);
+        if (this.current === rec) this.current = null;
+        this.dropQ.push(rec);
+      }
     }
+    this.ctx.perf.begin(this.spanCells);
     this.collectCells(f.x, f.z);
+    this.ctx.perf.end(this.spanCells);
     this.scan = this.typeList.length ? this.scanJob() : null;
     this.stats.scanning = this.scan ? 1 : 0;
     this.countLive();
@@ -346,6 +395,12 @@ export class StructureStreamer implements FeatureSystem {
 
   // ─────────────────────────────── builds ───────────────────────────────
   private drop(k: string, rec: LiveStructure): void {
+    this.live.delete(k);
+    this.dispose1(rec);
+  }
+
+  /** Abandon / dispose one record (already out of `live`). */
+  private dispose1(rec: LiveStructure): void {
     if (this.current === rec) this.current = null;
     if (rec.job) {
       const job = rec.job;
@@ -366,7 +421,6 @@ export class StructureStreamer implements FeatureSystem {
       rec.inst = null;
       this.stats.disposed++;
     }
-    this.live.delete(k);
   }
 
   /**
@@ -412,6 +466,8 @@ export class StructureStreamer implements FeatureSystem {
       }
       this.stats.building = 1;
       const t0 = performance.now();
+      const span = this.buildSpan(rec.site.type);
+      this.ctx.perf.begin(span);
       try {
         const job = rec.job;
         if (!job) {
@@ -436,6 +492,8 @@ export class StructureStreamer implements FeatureSystem {
         rec.job = null;
         rec.failed = true;
         this.current = null;
+      } finally {
+        this.ctx.perf.end(span);
       }
       this.jobT += performance.now() - t0;
       if (!rec.job) {
@@ -448,6 +506,7 @@ export class StructureStreamer implements FeatureSystem {
   /** Dispose everything (feature dispose / seed change). */
   clear(): void {
     for (const [k, rec] of Array.from(this.live)) this.drop(k, rec);
+    while (this.dropQ.length) this.dispose1(this.dropQ.pop()!);
     this.current = null;
   }
 }

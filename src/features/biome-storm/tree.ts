@@ -12,6 +12,7 @@ import type { ArcMesh } from './arcs';
 import { BS } from './config';
 import type { RealmTarget } from './core';
 import { stormInstanced, treeBranchGeo, treeSectionGeo, TREE_N, TREE_Q, TREE_R0 } from './models';
+import { LazyCells } from './lazy';
 import { treeOk } from './sites';
 
 /**
@@ -88,6 +89,9 @@ export class LightningTrees {
   private trunk: THREE.InstancedMesh;
   private limbs: THREE.InstancedMesh;
   private cells = new Map<string, LTree | null>();
+  /** ASK-T1-mxr54ybz: cold cells are made in ctx.tasks slices (lazy.ts), the scan reads what exists. */
+  private lazy: LazyCells<LTree>;
+  private lazyT = 0;
   private live: LTree[] = [];
   private down = new Map<string, { pose: Float64Array; mode: Uint8Array }>();
   private dirty = true;
@@ -102,6 +106,10 @@ export class LightningTrees {
   stats = { trees: 0, struck: 0, felled: 0, physics: 0 };
 
   constructor(private ctx: GameContext, private arcs: ArcMesh) {
+    this.lazy = new LazyCells<LTree>(ctx, this.cells, (key, i, j) => {
+      const s = treeCell(i, j, CONFIG.game.seed, { i: 0, j: 0, ax: 0, az: 0, H: 0, yaw: 0, seed: 0 });
+      return s && treeOk(s) ? this.make(key, s) : null;
+    });
     this.trunk = stormInstanced(treeSectionGeo(), 96, 'biomeStorm');
     this.limbs = stormInstanced(treeBranchGeo(), 720, 'biomeStorm');
     this.group.add(this.trunk, this.limbs);
@@ -127,15 +135,12 @@ export class LightningTrees {
     const i0 = Math.floor(fx / C);
     const j0 = Math.floor(fz / C);
     const keep: LTree[] = [];
+    this.lazy.begin();
     for (let di = -n; di <= n; di++) {
       for (let dj = -n; dj <= n; dj++) {
-        const key = `${i0 + di}_${j0 + dj}`;
-        let t = this.cells.get(key);
-        if (t === undefined) {
-          const s = treeCell(i0 + di, j0 + dj, CONFIG.game.seed, { i: 0, j: 0, ax: 0, az: 0, H: 0, yaw: 0, seed: 0 });
-          t = s && treeOk(s) ? this.make(key, s) : null;
-          this.cells.set(key, t);
-        }
+        const i = i0 + di;
+        const j = j0 + dj;
+        const t = this.lazy.get(`${i}_${j}`, i, j, len2((i + 0.5) * C - fx, (j + 0.5) * C - fz));
         if (!t) continue;
         if (len2(t.ax - fx, t.az - fz) > R + 2000 && t.state !== 1) {
           this.unload(t);
@@ -483,11 +488,18 @@ export class LightningTrees {
       this.lastX = fx;
       this.lastZ = fz;
       this.scan(fx, fz);
+    } else if (this.lazy.made && (this.lazyT -= dt) <= 0 && this.lastX === this.lastX) {
+      this.lazyT = 0.3;
+      this.lazy.made = false;
+      this.scan(this.lastX, this.lastZ);
     }
+    let builds = 1; // D03 sections + colliders: one tree per frame
     for (const t of this.live) {
       const d = len2(t.ax - fx, t.az - fz);
-      if (d < 2500 && t.state === 0 && !t.body) this.build(t);
-      else if (d > 3300 && t.body && t.state !== 1 && this.time > t.pinT) this.unload(t);
+      if (d < 2500 && t.state === 0 && !t.body && builds > 0) {
+        builds--;
+        this.build(t);
+      } else if (d > 3300 && t.body && t.state !== 1 && this.time > t.pinT) this.unload(t);
       if (t.flash > 0) {
         t.flash = Math.max(0, t.flash - dt * 1.5);
         this.dirty = true;
@@ -585,6 +597,7 @@ export class LightningTrees {
 
   dispose(): void {
     this.clear();
+    this.lazy.dispose();
     this.group.removeFromParent();
     for (const g of this.geometries()) g.dispose();
     this.trunk.dispose();

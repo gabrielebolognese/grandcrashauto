@@ -27,6 +27,7 @@ import { boneWarmBatch, type SkelSite } from './skeleton';
 import { Skeletons } from './skeletons';
 import { TarPits } from './tar';
 import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
+import { giantRuleSitesJob, giantRules } from '../../terrain/giants/gen';
 
 const NAME = 'bones';
 const TEST = typeof location !== 'undefined' && new URLSearchParams(location.search).has('bonestest');
@@ -584,13 +585,10 @@ function* bonesPlaceSteps(ctx: GameContext, ax: number, az: number): PlaceSteps 
     const site = ctx.terrain?.findBiome?.('bones', ax, az);
     yield;
     if (site) {
-      try {
-        ctx.terrain?.giants?.ensureAround(site.ax, site.az);
-      } catch {
-        /* optional */
-      }
-      yield;
-      sites = S.skel.sitesAround(site.ax, site.az, 9000);
+      // ASK-T1-mxr54ybz: only the bones.* W04 rules, one cell per step (giants.ensureAround = every rule, 842 ms)
+      const recs: Float64Array[] = [];
+      yield* giantRuleSitesJob((R) => R.model.startsWith('bones.'), site.ax, site.az, 9000, CONFIG.game.seed, recs);
+      sites = S.skel.sitesFromRecords(recs, giantRules(), site.ax, site.az, 9000);
       yield;
     }
   }

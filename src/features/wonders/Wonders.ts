@@ -113,10 +113,42 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     this.offs.push(this.ctx.events.on('qualityChanged', () => this.ctx.features.structures?.poke()));
   }
 
-  /** Warm-up: the shared material exists in the scene before the title (shader pre-compilation). */
+  /**
+   * Warm-up: the shared material exists in the scene before the title (shader pre-compilation). ASK-T1-mxr54ybz (Z09-h:
+   * 'wonders.solid' compiled mid-game, 1.3 s): core/warm.ts has no BatchedMesh variant, so a hidden one-instance batch
+   * (degenerate triangle with the wonder attribute set, batching colour, shadow caster) is drawn in the boot warm frames.
+   */
   warmup(): void {
     applyHaze();
+    if (!this.material || this.warmObj) return;
+    try {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(9), 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute([1, 1, 1, 1, 1, 1, 1, 1, 1], 3));
+      g.setAttribute('aMat', new THREE.Float32BufferAttribute(new Float32Array(6), 2));
+      const b = new THREE.BatchedMesh(1, 3, 0, this.material);
+      const id = b.addInstance(b.addGeometry(g));
+      g.dispose(); // the batch holds the copy
+      b.setColorAt(id, new THREE.Color(1, 1, 1));
+      b.sortObjects = false;
+      b.perObjectFrustumCulled = false;
+      b.frustumCulled = false;
+      b.castShadow = true;
+      b.receiveShadow = true;
+      b.visible = false;
+      b.userData.warmup = true;
+      b.userData.noOriginShift = true;
+      b.userData.owner = 'wonders';
+      b.name = 'wonders-warmup';
+      this.ctx.engine.scene.add(b);
+      this.warmObj = b;
+    } catch (err) {
+      console.warn('[wonders] warm-up batch failed', err);
+    }
   }
+
+  private warmObj: THREE.BatchedMesh | null = null;
 
   viewOf(kind: WonderKind): number {
     const V = WONDERS.view;
@@ -543,6 +575,11 @@ export class WondersSystem implements FeatureSystem, WonderHost {
     for (const w of Array.from(this.live.values())) w.dispose();
     this.live.clear();
     this.dust.dispose();
+    if (this.warmObj) {
+      this.warmObj.removeFromParent();
+      this.warmObj.dispose();
+      this.warmObj = null;
+    }
     this.material?.dispose();
   }
 }

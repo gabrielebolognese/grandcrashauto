@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { len2 } from '../../core/math';
+import type { TaskHandle } from '../../core/Tasks';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
@@ -62,6 +63,7 @@ export class WallCloud {
   private t = 0;
   private flashT = 0;
   private site: { ax: number; az: number } | null = null;
+  private search: TaskHandle | null = null;
   private siteX = NaN;
   private siteZ = NaN;
   private placeT = 0;
@@ -145,11 +147,17 @@ export class WallCloud {
     this.want = 0;
     if (inside >= 0.5) return;
     // the nearest realm (W02 site), re-searched every 5 km
+    // ASK-T1-mxr54ybz: the W02 search (a 120 km lattice sweep) runs in ctx.tasks, not in the arrival frame
     if (!(len2(px - this.siteX, pz - this.siteZ) < 5000)) {
       this.siteX = px;
       this.siteZ = pz;
-      const s = ctx.terrain?.findBiome?.('storm', px, pz, 120);
-      this.site = s ? { ax: s.ax, az: s.az } : null;
+      this.site = null;
+      this.search?.cancel();
+      this.search = ctx.tasks.enqueue('biomeStorm', () => {
+        const f = ctx.terrain?.findBiome?.('storm', px, pz, 120);
+        this.site = f ? { ax: f.ax, az: f.az } : null;
+        this.placeT = 0;
+      }, -1);
     }
     const s = this.site;
     if (!s) return;
@@ -183,6 +191,7 @@ export class WallCloud {
   }
 
   dispose(): void {
+    this.search?.cancel();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.mat.dispose();

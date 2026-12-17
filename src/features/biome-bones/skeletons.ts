@@ -108,7 +108,6 @@ export class Skeletons implements SkelHost {
     const out: SkelSite[] = [];
     const giants = this.ctx.terrain?.giants;
     const o = this.ctx.origin.offset;
-    const seed = CONFIG.game.seed;
     const low = this.ctx.quality.level === 'low';
     if (giants) {
       let list: ReturnType<typeof giants.near> = [];
@@ -117,19 +116,41 @@ export class Skeletons implements SkelHost {
       } catch {
         list = [];
       }
-      for (const g of list) {
-        if (!g.kind.startsWith('bones.')) continue;
-        const species = (SPECIES as readonly string[]).indexOf(g.kind.slice(6));
-        if (species < 0) continue;
-        const num = parseInt(g.id, 36);
-        if (!Number.isFinite(num)) continue;
-        const idx = ruleOfSite(num);
-        cellOfSite(num, _site);
-        const yaw = hash2(seed, _site.i, _site.j, 4000 + idx + 106) * Math.PI * 2;
-        const L = skeletonLayout(species);
-        out.push({ key: `g${g.id}`, num, species, ax: g.ax, ay: g.ay, az: g.az, yaw, scale: g.height / L.height, hide: BONES_PROXY[species] * (low ? 0.75 : 1), name: L.name });
-      }
+      for (const g of list) this.pushSkel(out, g.kind, parseInt(g.id, 36), g.ax, g.ay, g.az, g.height, low);
     }
+    this.pushBridges(out, ax, az, r);
+    return out;
+  }
+
+  /**
+   * ASK-T1-mxr54ybz: the same list from raw W04 records (`giantRuleSitesJob`, sliced: B17's place search no longer
+   * runs giants.ensureAround), `rules` = giantRules().
+   */
+  sitesFromRecords(recs: readonly Float64Array[], rules: readonly { model: string }[], ax: number, az: number, r: number): SkelSite[] {
+    const out: SkelSite[] = [];
+    const low = this.ctx.quality.level === 'low';
+    for (const rec of recs) {
+      const model = rules[rec[1]]?.model;
+      if (model && (rec[2] - ax) ** 2 + (rec[4] - az) ** 2 <= r * r) this.pushSkel(out, model, rec[0], rec[2], rec[3], rec[4], rec[7], low);
+    }
+    out.sort((a, b) => (a.ax - ax) ** 2 + (a.az - az) ** 2 - ((b.ax - ax) ** 2 + (b.az - az) ** 2));
+    this.pushBridges(out, ax, az, r);
+    return out;
+  }
+
+  private pushSkel(out: SkelSite[], kind: string, num: number, ax: number, ay: number, az: number, height: number, low: boolean): void {
+    if (!kind.startsWith('bones.')) return;
+    const species = (SPECIES as readonly string[]).indexOf(kind.slice(6));
+    if (species < 0 || !Number.isFinite(num)) return;
+    const idx = ruleOfSite(num);
+    cellOfSite(num, _site);
+    const yaw = hash2(CONFIG.game.seed, _site.i, _site.j, 4000 + idx + 106) * Math.PI * 2;
+    const L = skeletonLayout(species);
+    out.push({ key: `g${Math.round(num).toString(36)}`, num, species, ax, ay, az, yaw, scale: height / L.height, hide: BONES_PROXY[species] * (low ? 0.75 : 1), name: L.name });
+  }
+
+  private pushBridges(out: SkelSite[], ax: number, az: number, r: number): void {
+    const seed = CONFIG.game.seed;
     // Spine Bridges (own lattice, accepted where the bone wastes are)
     const ci = Math.floor(ax / BRIDGE.cell);
     const cj = Math.floor(az / BRIDGE.cell);
@@ -142,7 +163,6 @@ export class Skeletons implements SkelHost {
         out.push({ key, num: -1, species: BRIDGE_SPECIES, ax: s.ax, ay: 0, az: s.az, yaw: s.yaw, scale: 1, hide: 1e9, name: 'Spine Bridge' });
       }
     }
-    return out;
   }
 
   /** A bridge stands where the bone wastes are (weight ≥ 0.85 at the middle and both abutments). */

@@ -11,6 +11,7 @@ import type { ArcMesh } from './arcs';
 import { BS } from './config';
 import type { RealmCore, RealmTarget } from './core';
 import { stormInstanced, teslaHeadGeo, teslaSectionFarGeo, teslaSectionGeo, TESLA_CR, TESLA_N, TESLA_Q, TESLA_W0 } from './models';
+import { LazyCells } from './lazy';
 import { teslaOk } from './sites';
 
 /**
@@ -109,6 +110,9 @@ interface Pending {
 export class TeslaLines {
   readonly group = new THREE.Group();
   readonly lines = new Map<string, LineRec | null>();
+  /** ASK-T1-mxr54ybz: cold lines are made in ctx.tasks slices (lazy.ts), the scan reads what exists. */
+  private lazy: LazyCells<LineRec>;
+  private lazyT = 0;
   readonly targets: RealmTarget[] = [];
   private live: LineRec[] = [];
   private near: THREE.InstancedMesh;
@@ -128,6 +132,7 @@ export class TeslaLines {
   stats = { towers: 0, lines: 0, physics: 0, zaps: 0, overloads: 0, blown: 0, maxChain: 0 };
 
   constructor(private ctx: GameContext, private core: RealmCore, private arcs: ArcMesh) {
+    this.lazy = new LazyCells<LineRec>(ctx, this.lines, (key, i, j) => this.makeLine(key, teslaCell(i, j, CONFIG.game.seed)));
     this.near = stormInstanced(teslaSectionGeo(), 480, 'biomeStorm');
     this.far = stormInstanced(teslaSectionFarGeo(), 900, 'biomeStorm');
     this.heads = stormInstanced(teslaHeadGeo(), 160, 'biomeStorm');
@@ -157,18 +162,13 @@ export class TeslaLines {
     const R = this.drawR();
     const i0 = Math.floor(fx / C);
     const j0 = Math.floor(fz / C);
-    const seed = CONFIG.game.seed;
     const keep = new Set<LineRec>();
+    this.lazy.begin();
     for (let di = -3; di <= 3; di++) {
       for (let dj = -3; dj <= 3; dj++) {
         const i = i0 + di;
         const j = j0 + dj;
-        const key = `${i}_${j}`;
-        let rec = this.lines.get(key);
-        if (rec === undefined) {
-          rec = this.makeLine(key, teslaCell(i, j, seed));
-          this.lines.set(key, rec);
-        }
+        const rec = this.lazy.get(`${i}_${j}`, i, j, len2((i + 0.5) * C - fx, (j + 0.5) * C - fz));
         if (!rec) continue;
         if (len2(rec.mx - fx, rec.mz - fz) - rec.half > R) continue;
         keep.add(rec);
@@ -664,16 +664,24 @@ export class TeslaLines {
         this.lastScanZ = fz;
         this.scan(fx, fz);
       }
+    } else if (this.lazy.made && (this.lazyT -= dt) <= 0 && this.lastScanX === this.lastScanX) {
+      // lines made by the sliced job since the last scan: show them (≤ 3×/s)
+      this.lazyT = 0.3;
+      this.lazy.made = false;
+      this.scan(this.lastScanX, this.lastScanZ);
     }
     // physics within 1.6 km of the focus, off beyond 2.2 km
     const o = this.ctx.origin.offset;
     let towers = 0;
+    let builds = 1; // physics + the D03 column: one tower per frame (a whole line within 1.6 km used to build at once)
     for (const rec of this.live) {
       for (const t of rec.towers) {
         towers++;
         const d = len2(t.ax - fx, t.az - fz);
-        if (d < 1600 && t.state === 0 && !t.body) this.build(t);
-        else if (d > 2200 && t.body && t.state !== 1 && this.time > t.pinT) this.unload(t);
+        if (d < 1600 && t.state === 0 && !t.body && builds > 0) {
+          builds--;
+          this.build(t);
+        } else if (d > 2200 && t.body && t.state !== 1 && this.time > t.pinT) this.unload(t);
         if (t.flash > 0) {
           t.flash = Math.max(0, t.flash - dt * 1.6);
           this.flashDirty = true;
@@ -854,6 +862,7 @@ export class TeslaLines {
 
   dispose(): void {
     this.clear();
+    this.lazy.dispose();
     this.group.removeFromParent();
     for (const g of this.geometries()) g.dispose();
     this.near.dispose();

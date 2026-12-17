@@ -10,6 +10,7 @@ import type { ArcMesh } from './arcs';
 import { BS } from './config';
 import type { RealmTarget } from './core';
 import { ANVIL_BOTTOM, ANVIL_TOP, anvilGeo, stormInstanced } from './models';
+import { LazyCells } from './lazy';
 import { anvilOk, newAnvil, PAIR_OFFS } from './sites';
 
 /**
@@ -80,6 +81,9 @@ export class Anvils {
   readonly targets: RealmTarget[] = [];
   private mesh: THREE.InstancedMesh;
   private cells = new Map<string, Anvil | null>();
+  /** ASK-T1-mxr54ybz: cold cells are made in ctx.tasks slices (lazy.ts), the scan reads what exists. */
+  private lazy: LazyCells<Anvil>;
+  private lazyT = 0;
   private live: Anvil[] = [];
   private gates: Gate[] = [];
   private landed = new Map<string, { ax: number; ay: number; az: number; axis: THREE.Vector3; ang: number }>();
@@ -98,6 +102,7 @@ export class Anvils {
     this.group.add(this.mesh);
     this.group.name = 'storm.anvils';
     this.group.userData.owner = 'biomeStorm';
+    this.lazy = new LazyCells<Anvil>(ctx, this.cells, (key, i, j) => this.make(key, anvilCell(i, j, CONFIG.game.seed, newAnvil())));
   }
 
   get geometry(): THREE.BufferGeometry {
@@ -117,16 +122,16 @@ export class Anvils {
     const n = Math.ceil(R / C);
     const i0 = Math.floor(fx / C);
     const j0 = Math.floor(fz / C);
-    const seed = CONFIG.game.seed;
     const keep: Anvil[] = [];
+    this.lazy.begin();
     for (let di = -n; di <= n; di++) {
       for (let dj = -n; dj <= n; dj++) {
-        const key = `${i0 + di}_${j0 + dj}`;
-        let a = this.cells.get(key);
-        if (a === undefined) {
-          a = this.make(key, anvilCell(i0 + di, j0 + dj, seed, newAnvil()));
-          this.cells.set(key, a);
-        }
+        const i = i0 + di;
+        const j = j0 + dj;
+        // the cell's anvil lies within 0.75 C of its centre: cells whose centre is beyond R + C can't hold one in range
+        const dc = len2((i + 0.5) * C - fx, (j + 0.5) * C - fz);
+        if (dc > R + C && !this.cells.get(`${i}_${j}`)) continue;
+        const a = this.lazy.get(`${i}_${j}`, i, j, dc);
         if (!a) continue;
         if (len2(a.ax - fx, a.az - fz) > R) {
           this.unload(a);
@@ -567,11 +572,19 @@ export class Anvils {
       this.lastX = fx;
       this.lastZ = fz;
       this.scan(fx, fz);
+    } else if (this.lazy.made && (this.lazyT -= dt) <= 0 && this.lastX === this.lastX) {
+      // new cells made by the sliced job: show them (≤ 3×/s)
+      this.lazyT = 0.3;
+      this.lazy.made = false;
+      this.scan(this.lastX, this.lastZ);
     }
+    let builds = 1; // colliders + D01: one anvil per frame (an arrival among several used to build them all at once)
     for (const a of this.live) {
       const d = len2(a.ax - fx, a.az - fz);
-      if (d < 2500 && !a.body && a.state !== 1) this.build(a);
-      else if (d > 3200 && a.body) this.unbuild(a);
+      if (d < 2500 && !a.body && a.state !== 1 && builds > 0) {
+        builds--;
+        this.build(a);
+      } else if (d > 3200 && a.body) this.unbuild(a);
       if (a.flash > 0) {
         a.flash = Math.max(0, a.flash - dt * 1.4);
         this.dirty = true;
@@ -650,6 +663,7 @@ export class Anvils {
 
   dispose(): void {
     this.clear();
+    this.lazy.dispose();
     this.group.removeFromParent();
     this.mesh.geometry.dispose();
     this.mesh.dispose();
