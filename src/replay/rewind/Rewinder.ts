@@ -8,7 +8,9 @@ import type { RewindConfig } from '../../features/rewind/config';
 import { BodyRing, B_P, B_Q, B_V, B_W, P_AGL, P_EXPL, P_GROUND, P_KIND, P_PITCH, P_POS, P_VEL, P_YAW, PL } from './BodyRing';
 import { Echo } from './Echo';
 import { RewindGrade } from './Grade';
+import { Inhale } from './Inhale';
 import { RewindSound } from './Sound';
+import { REWIND_PLAYER_FLOATS } from './types';
 import { UndoLog } from './Undo';
 
 /**
@@ -57,6 +59,7 @@ export class Rewinder {
   readonly echo: Echo;
   readonly grade: RewindGrade;
   readonly sound: RewindSound;
+  readonly inhale: Inhale;
   /** Seconds the ring was allocated for (phones: fewer). */
   readonly capSeconds: number;
 
@@ -117,6 +120,8 @@ export class Rewinder {
     this.echo = new Echo(ctx, cfg.echoGhosts, cfg.hz, cfg.echoS);
     this.grade = new RewindGrade(ctx);
     this.sound = new RewindSound(ctx);
+    this.inhale = new Inhale(ctx);
+    this.undo.onUndo = (p, r) => this.inhale.add(p, r);
   }
 
   init(): void {
@@ -124,6 +129,7 @@ export class Rewinder {
     this.echo.init();
     this.grade.init();
     const em = this.echo.material;
+    this.inhale.init(em);
     if (em) warmMaterials(this.ctx, [{ material: em, instanced: true }, { material: em }]);
     const ev = this.ctx.events;
     ev.on('carReset', () => this.cut());
@@ -204,6 +210,35 @@ export class Rewinder {
     P[q + P_PITCH] = car ? 0 : _h.pitch;
     P[q + P_AGL] = car ? 0 : _h.agl;
     P[q + P_GROUND] = car ? 1 : _h.grounded ? 1 : 0;
+    // the playable's own exact state (IRewindable, optional)
+    const X = this.ring.px;
+    const xo = f * (REWIND_PLAYER_FLOATS + 1);
+    X[xo] = 0;
+    const rb = act?.rewindable;
+    if (rb) {
+      const n = Math.max(0, Math.min(REWIND_PLAYER_FLOATS, rb.rewindFloats | 0));
+      try {
+        rb.rewindWrite(X, xo + 1);
+        X[xo] = n;
+      } catch {
+        X[xo] = 0;
+      }
+    }
+  }
+
+  /** The active playable's IRewindable reads frame i (false = none / no data). */
+  private ownerRead(i: number, final: boolean): boolean {
+    const act = this.ctx.control.active;
+    const rb = act?.rewindable;
+    if (!rb || act !== this.lastPlayable) return false;
+    const xo = this.ring.pxAt(i);
+    if (!(this.ring.px[xo] > 0)) return false;
+    try {
+      rb.rewindRead(this.ring.px, xo + 1, final);
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   // ─────────────────────────────── start / scrub ───────────────────────────────
@@ -285,6 +320,7 @@ export class Rewinder {
       this.liveT -= this.ctx.engine.timeScale * rdt;
       if (this.liveT < 0 && !this.holding) BodyInterpolator.live = null;
     }
+    this.inhale.update(rdt);
     this.sweepT -= rdt;
     if (this.sweepT < 0) this.sweep();
     if (!this.holding) {
@@ -400,10 +436,12 @@ export class Rewinder {
       const ob = r.at(fNext, s);
       this.write(world, h, o, D[ob] === h ? ob : -1, u, false);
     }
-    // the player's car: blown up after the cursor → rebuilt at the cursor (the wreck un-explodes)
+    // the player: its owner's exact state (IRewindable), else the car fallback: blown up after the cursor → rebuilt
+    // at the cursor (the wreck un-explodes)
     const P = r.pl;
     const pq = r.plAt(fNew);
-    if (P[pq + P_KIND] === 1 && P[pq + P_EXPL] === 0 && ctx.game.mode === 'car' && ctx.vehicle.active && ctx.vehicle.state.exploded) {
+    const owned = this.ownerRead(fNew, false);
+    if (!owned && P[pq + P_KIND] === 1 && P[pq + P_EXPL] === 0 && ctx.game.mode === 'car' && ctx.vehicle.active && ctx.vehicle.state.exploded) {
       try {
         _v3.set(P[pq + P_POS], P[pq + P_POS + 1], P[pq + P_POS + 2]);
         ctx.vehicle.reset({ position: _v3, yaw: P[pq + P_YAW] });
@@ -535,7 +573,8 @@ export class Rewinder {
     const P = r.pl;
     const pq = r.plAt(i);
     const kind = P[pq + P_KIND];
-    if (branch && kind === 2 && ctx.control.active === this.lastPlayable) {
+    const owned = this.ownerRead(i, true);
+    if (!owned && branch && kind === 2 && ctx.control.active === this.lastPlayable) {
       _h.position.set(P[pq + P_POS], P[pq + P_POS + 1], P[pq + P_POS + 2]);
       _h.velocity.set(P[pq + P_VEL], P[pq + P_VEL + 1], P[pq + P_VEL + 2]);
       _h.yaw = P[pq + P_YAW];
@@ -655,6 +694,7 @@ export class Rewinder {
     this.ring.shift(dx, dz);
     this.undo.shift(dx, dz);
     this.echo.shift(dx, dz);
+    this.inhale.shift(dx, dz);
     this.prevFocus.x -= dx;
     this.prevFocus.z -= dz;
   }
@@ -680,6 +720,7 @@ export class Rewinder {
     BodyInterpolator.erased = null;
     this.undo.dispose();
     this.echo.dispose();
+    this.inhale.dispose();
     this.grade.dispose();
     this.sound.dispose();
   }

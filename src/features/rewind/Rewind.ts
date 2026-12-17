@@ -47,6 +47,8 @@ export class RewindFeature implements FeatureSystem, RewindApi {
   private padY = false;
   private chipT = 0;
   private readonly offs: (() => void)[] = [];
+  private readonly pidRec: number;
+  private readonly pidScrub: number;
 
   constructor(private readonly ctx: GameContext) {
     this.save = ctx.save.feature<RewindSettings>('rewind', { length: REWIND.length, world: true, echo: true });
@@ -57,6 +59,8 @@ export class RewindFeature implements FeatureSystem, RewindApi {
       echo: s.echo !== false,
     };
     this.rw = new Rewinder(ctx, REWIND, settings);
+    this.pidRec = ctx.perf.id('rewind.record');
+    this.pidScrub = ctx.perf.id('rewind.scrub');
     this.view = new RewindView(ctx);
     ctx.input.registerAction(ACTION, {
       label: 'Rewind (hold; release = resume)',
@@ -178,8 +182,15 @@ export class RewindFeature implements FeatureSystem, RewindApi {
       }
     } else if (!want && rw.holding) rw.stop(true);
     if (rw.holding) this.padScrub();
+    const perf = ctx.perf;
+    perf.begin(this.pidScrub);
     rw.update(rdt);
-    if (!rw.holding) rw.record(dt);
+    perf.end(this.pidScrub);
+    if (!rw.holding) {
+      perf.begin(this.pidRec);
+      rw.record(dt);
+      perf.end(this.pidRec);
+    }
     rw.updateEcho(dt);
   }
 

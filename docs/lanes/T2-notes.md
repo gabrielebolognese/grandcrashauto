@@ -752,8 +752,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (letterbox, 3 title styles, clapper, sting, ticker, tap-to-stop catcher, `#ui-root.sb-hide-hud`), `AutoTrailer.ts` (own
   48-slot moment log from events: ABSOLUTE, merged 3 s / 60 m; auto board + 3 demos), `Sound.ts` (tick, clap, braam hit,
   drum riser, sting). God menu `pick(cb)` added to GodMenu (pick mode: the next card's command goes to the callback).
-  Command `board …` (alias storyboard), F7, World → Storyboard god items, Codex T2-N06, bookmark part (`board load <j code>`),
+  Command `storyboard …` (alias `sb`; `board` is T7's skytraffic verb, registered first: ours was silently dropped until N05), F7, World → Storyboard god items, Codex T2-N06, bookmark part (`board load <j code>`),
   `?board=<code>` opens it with ACTION armed. Not smoke-tested (build-don't-test).
+
+- **T2-N05 Rewind** (feature `src/features/rewind/`, name 'rewind', ids ['T2-N05'], slot preVehicle order 5, `ctx.features.rewind:
+  RewindApi`; config `CONFIG.features.rewind` (`REWIND`); save 'rewind' {length, world, echo}). Engine `src/replay/rewind/`:
+  `BodyRing.ts` (ONE Float64Array: frames × slots × 14 {handle, pos, quat, linvel, angvel}; awake dynamic bodies from
+  `islands.forEachActiveRigidBodyHandle`, a body keeps its slot while awake, NaN = empty; per frame time / fx clock /
+  physics-budget creation serial / cut flag / player block PL (kind, exploded, pos, vel, yaw…) / IRewindable owner block),
+  `Rewinder.ts` (record 30 Hz game time; hold = `holdTimeScale('rewind', 0)` + `blockInput('rewind')`, cursor speed ramp /
+  goal / parked / stick, `pose()` writes bodies straight into Rapier (no stepping) + "first appearance" poses for frames
+  jumped over, car fallback = `vehicle.reset(pose)` when it exploded after the cursor, born-after bodies (budget `born[]` >
+  frame serial, duck-typed) disabled + hidden, fx clock via `fx.replayClock` + uFxTime override in uiUpdate (GPU particles
+  age = clock − birth: they run backwards), release = velocities at the cursor, resting bodies zeroed, ring truncated,
+  F12 `replay.tracks.cut()`, future fires / emitters killed, uCut = (cursor, now), time 0.25 → 1), `Undo.ts` (64 events
+  by game time: damage.destroyed / collapse.fall / explosion / craters.added → `damage.restoreAll({near, radius})` 2 per
+  frame + inhale), `Echo.ts` (12 most-moved bodies as instanced gold fresnel boxes + a clone of the car with the same
+  material, 3 s game time), `Inhale.ts` (collapsing gold shells), `Grade.ts` (VHS gold quad), `Sound.ts`, `types.ts`
+  (`IRewindable` = optional `Playable.rewindable` {rewindFloats ≤ 32, rewindWrite(buf, o), rewindRead(buf, o, final)};
+  ASKED of T6 / T7 / T8). Hooks: `core/Physics.ts` BodyInterpolator `live` / `erased` static sets (apply() reads the LIVE
+  body pose / draws it at y −1e4); `padMap.ts` REWIND = 104 (View + LB, LB added to the chord partners) + `Input.ts`
+  (PadButton, L.ALT suppressed while chorded, L.REWIND); `Game.ts` auto-reset countdown pauses while timeScale = 0.
+  Feature: `Rewind.ts` (action `rewind.hold` Period / REWIND / chip, `ui: true`; window capture wheel / RMB / KeyR while
+  held; raw pad right stick + Y; chip pointer slide; command `rewind …`), `View.ts` + `rewind.css` (VHS time code, PLAY card).
+  Not smoke-verified in action (the one smoke run: machine saturated, booted without rewind errors).
 
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
@@ -860,6 +882,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   deck stays on that surface. Middle / two-finger drag grabs the ground (it follows the pointer).
 
 ## Follow-ups
+- **N05 left**: owners' `rewindable` (T6 car damage / fleet, T7 planes: a plane that broke up after the cursor is NOT rebuilt
+  yet, T8 hero / foot: only `place()`d on release) and D04 `craters.remove(id)` (asked); the bodies are written
+  directly (no kinematic switch: no step runs while scrubbing); objects copying their body pose only in postStep don't
+  follow while scrubbing; meshes without a body (missiles, F12 tracks) are not posed; particles alive at the cursor jump
+  forward in age on release (fx time is monotonic); NPC crowds / traffic AI not rewound (only their bodies if awake).
 - **N06 left**: spawned objects are not used as camera subjects (commands return report strings, no handles): shots
   frame the WHERE point; F11 cine-sound layering not wired (own synth always plays); no per-beat blend option (hard
   cuts only); god pick mode ignores slider / choice cards.

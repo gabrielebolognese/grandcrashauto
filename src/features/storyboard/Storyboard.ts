@@ -109,7 +109,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
     try {
       const b = await decode(text);
       this.setBoard(b, true);
-      return `board "${b.name}" loaded · ${b.beats.length} beats · ${boardLength(b).toFixed(1)} s · board play`;
+      return `board "${b.name}" loaded · ${b.beats.length} beats · ${boardLength(b).toFixed(1)} s · storyboard play`;
     } catch (err) {
       return `error: ${(err as Error)?.message ?? err}`;
     }
@@ -142,12 +142,12 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
       return 'no big moments in the last 3 minutes yet (blow something up first!) · opened the demo "IT CAME FROM THE SKY" instead';
     }
     this.setBoard(b, true);
-    return `"${b.name}": ${b.beats.length} beats from your last ${Math.round(Math.min(180, this.moments.count * 30))} s of chaos · ▶ ACTION (board play)`;
+    return `"${b.name}": ${b.beats.length} beats from your last ${Math.round(Math.min(180, this.moments.count * 30))} s of chaos · ▶ ACTION (storyboard play)`;
   }
 
   demo(id: DemoId): string {
     this.setBoard(demoBoard(this.ctx, id), true);
-    return `demo board "${this.board.name}" · ${this.board.beats.length} beats · ${boardLength(this.board).toFixed(1)} s · board play`;
+    return `demo board "${this.board.name}" · ${this.board.beats.length} beats · ${boardLength(this.board).toFixed(1)} s · storyboard play`;
   }
 
   toast(text: string): void {
@@ -328,12 +328,12 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
       case 'new': {
         const name = rawWords.slice(1).join(' ').trim() || 'My trailer';
         this.setBoard(emptyBoard(name.slice(0, 60)), true);
-        return `new board "${this.board.name}" · board add <t> "<command>" …`;
+        return `new board "${this.board.name}" · storyboard add <t> "<command>" …`;
       }
       case 'name':
       case 'rename': {
         const name = rawWords.slice(1).join(' ').trim();
-        if (!name) return 'error: board name <text>';
+        if (!name) return 'error: storyboard name <text>';
         this.edit((b) => (b.name = name.slice(0, 60)));
         return `board renamed "${this.board.name}"`;
       }
@@ -342,7 +342,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
       case 'remove':
       case 'delete': {
         const n = parseInt(args[1] ?? '', 10);
-        return Number.isFinite(n) ? this.removeBeat(n - 1) : 'error: board remove <beat number>';
+        return Number.isFinite(n) ? this.removeBeat(n - 1) : 'error: storyboard remove <beat number>';
       }
       case 'clear':
         this.edit((b) => (b.beats = []), false);
@@ -368,7 +368,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
         return this.saveBoard();
       case 'saved':
       case 'boards':
-        return this.saved.map((b, i) => `[${i + 1}] ${b.name} (${b.beats.length} beats)`).join('\n') || 'no saved boards (board save)';
+        return this.saved.map((b, i) => `[${i + 1}] ${b.name} (${b.beats.length} beats)`).join('\n') || 'no saved boards (storyboard save)';
       case 'open#':
       case 'loadsaved': {
         const n = parseInt(args[1] ?? '', 10);
@@ -377,14 +377,14 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
       case 'load': {
         const code = rawWords.slice(1).join(' ').trim();
         if (/^\d+$/.test(code)) return this.loadSaved(parseInt(code, 10) - 1);
-        if (!codeOf(code)) return 'error: board load <board:… code | link | saved number>';
+        if (!codeOf(code)) return 'error: storyboard load <board:… code | link | saved number>';
         const b = decodeSync(code);
         if (b) {
           this.setBoard(b, true);
-          return `board "${b.name}" loaded · ${b.beats.length} beats · ${boardLength(b).toFixed(1)} s · board play`;
+          return `board "${b.name}" loaded · ${b.beats.length} beats · ${boardLength(b).toFixed(1)} s · storyboard play`;
         }
         void this.load(code).then((r) => this.ctx.events.emit('toast', { text: r.startsWith('error') ? `⚠ ${r.slice(6)}` : `🎬 ${r}`, ms: 2500 }));
-        return 'loading the board (compressed code)… board list shows it';
+        return 'loading the board (compressed code)… storyboard list shows it';
       }
       case 'share': {
         const c = encodeSync(this.board);
@@ -394,7 +394,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
       }
       case 'demo': {
         const id = (args[1] ?? 'sky') as DemoId;
-        if (!DEMOS.includes(id)) return `error: board demo ${DEMOS.join('|')}`;
+        if (!DEMOS.includes(id)) return `error: storyboard demo ${DEMOS.join('|')}`;
         return this.demo(id);
       }
       case 'auto':
@@ -410,7 +410,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
   }
 
   private cmdAdd(words: string[]): string {
-    // board add <t> "<command>" [options]  ·  board add title "TEXT" [t] …  ·  board add <t> title "TEXT"
+    // storyboard add <t> "<command>" [options]  ·  storyboard add title "TEXT" [t] …  ·  storyboard add <t> title "TEXT"
     let t = NaN;
     let i = 0;
     if (/^-?\d+(\.\d+)?$/.test(words[0] ?? '')) {
@@ -426,7 +426,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
     }
     const err = parseBeatOpts(words.slice(i), beat);
     if (err) return err;
-    if (!beat.cmd && !beat.title && beat.cam === 'auto') return 'error: board add <t> "<gca command>" [cam K] [dur S] [title "T"] [slow F] [where …] [impact]';
+    if (!beat.cmd && !beat.title && beat.cam === 'auto') return 'error: storyboard add <t> "<gca command>" [cam K] [dur S] [title "T"] [slow F] [where …] [impact]';
     if (beat.cam === 'static') beat.pose = this.player.captureCam();
     if (beat.where.k === 'place' && beat.where.q === '@here') {
       const h = this.ctx.control.handoff();
@@ -464,7 +464,7 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
     for (; i < w.length; i += 2) {
       const k = w[i];
       const v = w[i + 1];
-      if (v === undefined) return `error: board setup … ${k} <value>`;
+      if (v === undefined) return `error: storyboard setup … ${k} <value>`;
       if (k === 'alt') s.alt = v;
       else if (k === 'as') s.as = v;
       else if (k === 'time') s.time = Number(v);
@@ -485,9 +485,9 @@ export class Storyboard implements FeatureSystem, StoryboardApi {
 }
 
 export const BOARD_DOC =
-  `board new [name] · board add <t> "<gca command>" [cam ${CAMS.join('|')}] [dur 3] [title "TEXT"] [style trailer|neon|newsreel] [slow 0.2] ` +
-  '[where ahead 300 | where at X Z | where here | where <place>] [impact] [jitter M] [r R] · board setup <place | at X Z | here | clear> [alt 500] [as plane.jumbo] ' +
-  '[time 19.5] [weather storm] [heading 90] · board play [take N] · board stop · board list · board save · board saved · board load <code | n> · board share · ' +
-  'board demo sky|highway|neon · board auto (Make me a trailer: your last 3 minutes of chaos) · board remove <n> · board undo · board log · board open|close — ' +
+  `storyboard new [name] · storyboard add <t> "<gca command>" [cam ${CAMS.join('|')}] [dur 3] [title "TEXT"] [style trailer|neon|newsreel] [slow 0.2] ` +
+  '[where ahead 300 | where at X Z | where here | where <place>] [impact] [jitter M] [r R] · storyboard setup <place | at X Z | here | clear> [alt 500] [as plane.jumbo] ' +
+  '[time 19.5] [weather storm] [heading 90] · storyboard play [take N] · storyboard stop · storyboard list · storyboard save · storyboard saved · storyboard load <code | n> · storyboard share · ' +
+  'storyboard demo sky|highway|neon · storyboard auto (Make me a trailer: your last 3 minutes of chaos) · storyboard remove <n> · storyboard undo · storyboard log · storyboard open|close — ' +
   'T2-N06 Storyboard: a timeline of command beats; ▶ ACTION sets the scene up, counts 3-2-1 and plays every beat on cue with its own camera, ' +
   'title cards, slow-mo and a logo sting. WHERE fills `{at}` (→ at X Z), `{x} {z} {xz}` in the command, or appends `at X Z` to spawn / meteor / blast / tornado / damage / chaos …';

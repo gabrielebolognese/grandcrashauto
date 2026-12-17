@@ -1,4 +1,5 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
+import { REWIND_PLAYER_FLOATS } from './types';
 
 /**
  * T2-N05 · Rewind: the body ring. Every sample (30 Hz game time) stores up to `slots` AWAKE dynamic Rapier bodies as
@@ -33,6 +34,8 @@ export class BodyRing {
   readonly fser: Float64Array; // physics-budget creation serial per frame
   readonly fcut: Uint8Array; // 1 = discontinuity right before this frame
   readonly pl: Float64Array;
+  /** IRewindable owner state per frame: [n, … n floats] (REWIND_PLAYER_FLOATS + 1 per frame). */
+  readonly px: Float64Array;
   head = 0;
   count = 0;
   /** Bodies in the newest frame. */
@@ -59,6 +62,7 @@ export class BodyRing {
     this.fser = new Float64Array(cap);
     this.fcut = new Uint8Array(cap);
     this.pl = new Float64Array(cap * PL);
+    this.px = new Float64Array(cap * (REWIND_PLAYER_FLOATS + 1));
     this.slotH = new Float64Array(slots).fill(NaN);
     this.stamp = new Uint32Array(slots);
     this.aw = new Float64Array(4096);
@@ -84,6 +88,11 @@ export class BodyRing {
   /** Offset of logical frame i's player block in `pl`. */
   plAt(i: number): number {
     return this.idx(i) * PL;
+  }
+
+  /** Offset of logical frame i's owner block in `px` ([n, floats…]). */
+  pxAt(i: number): number {
+    return this.idx(i) * (REWIND_PLAYER_FLOATS + 1);
   }
 
   /** Logical frame i with time(i) ≤ t < time(i+1) (clamped), walking from a hint. */

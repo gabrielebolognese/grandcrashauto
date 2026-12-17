@@ -44,6 +44,8 @@ export class UndoLog {
   /** Explosions crossed this frame (the reversed boom). */
   crossedBlast = 0;
   undoneCount = 0;
+  /** Called for every destruction undone (the inhale effect). */
+  onUndo: ((pos: THREE.Vector3, radius: number) => void) | null = null;
   private readonly offs: (() => void)[] = [];
 
   constructor(
@@ -109,6 +111,7 @@ export class UndoLog {
         }
         const r = e.kind === U_EXPLOSION ? e.radius * 1.4 + margin : e.radius + margin;
         dmg?.restoreAll?.({ near: e.pos, radius: r });
+        this.onUndo?.(e.pos, e.kind === U_EXPLOSION ? e.radius : r);
         if (e.kind === U_EXPLOSION) (ctx.features as Record<string, unknown> as { wildfire?: WildfireLike }).wildfire?.clearNear?.(e.pos, e.radius * 1.2);
       } catch {
         /* an owner threw: the rest still undoes */

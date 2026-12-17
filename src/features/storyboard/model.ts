@@ -1,6 +1,6 @@
 /**
  * T2-N06 · Storyboard model (pure, no ctx): Board / Beat types, validation, share codes (`board:` + z / j +
- * base64url of deflate-raw / plain JSON), the `board add` word parser and the seeded per-take jitter.
+ * base64url of deflate-raw / plain JSON), the `storyboard add` word parser and the seeded per-take jitter.
  * Every stored point is ABSOLUTE (x / z); converted to LOCAL at use.
  */
 
@@ -254,8 +254,8 @@ export function rnd(take: number, beat: number, salt: number): number {
   return (h >>> 0) / 4294967296;
 }
 
-// ─────────────────────────────── `board add` words ───────────────────────────────
-/** Words after the command string of `board add <t> "<cmd>" [cam K] [dur S] [title "T"] [style S] [slow F] [where …] [impact] [jitter N] [r R]`. */
+// ─────────────────────────────── `storyboard add` words ───────────────────────────────
+/** Words after the command string of `storyboard add <t> "<cmd>" [cam K] [dur S] [title "T"] [style S] [slow F] [where …] [impact] [jitter N] [r R]`. */
 export function parseBeatOpts(words: string[], beat: Beat): string | null {
   for (let i = 0; i < words.length; i++) {
     const w = words[i].toLowerCase();

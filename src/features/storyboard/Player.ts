@@ -151,7 +151,7 @@ export class StoryboardPlayer {
       if (ctx.game.state === 'paused') ctx.game.resume();
       else if (ctx.game.state === 'title' || ctx.game.state === 'menu') ctx.game.play();
     }
-    if (!board.beats.length) return 'error: the board has no beats (board add …)';
+    if (!board.beats.length) return 'error: the board has no beats (storyboard add …)';
     this.board = board;
     this.take = Math.max(1, Math.floor(take));
     this.length = boardLength(board);

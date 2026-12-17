@@ -31,13 +31,14 @@ registerFeature({
   create: (ctx: GameContext) => (sys = new Storyboard(ctx)),
 });
 
-registerAgentCommand('board', (args, raw) => (sys ? sys.command(args, raw) : 'error: the storyboard is off (?no=storyboard)'), BOARD_DOC, {
+// `board` is T7's sky-plane command (skytraffic, registered first): ours is `storyboard` (alias `sb`)
+registerAgentCommand('storyboard', (args, raw) => (sys ? sys.command(args, raw) : 'error: the storyboard is off (?no=storyboard)'), BOARD_DOC, {
   feature: NAME,
-  aliases: ['storyboard'],
+  aliases: ['sb'],
 });
 registerAgentState(NAME, () => sys?.json() ?? null);
 // G14: the open board travels with a bookmark (a sync code: loading it never waits)
-registerBookmarkPart(NAME, () => (sys && sys.board.beats.length ? `board load ${encodeSync(sys.board)}` : ''));
+registerBookmarkPart(NAME, () => (sys && sys.board.beats.length ? `storyboard load ${encodeSync(sys.board)}` : ''));
 
 registerCodex({
   id: 'T2-N06',
@@ -51,7 +52,7 @@ registerCodex({
     phone: '☰ GOD → World → Storyboard: a full-screen sheet · tap ＋ Beat, tap a card · big ▶ ACTION · while it plays, tap anywhere = stop',
   },
   actions: [ACTION_OPEN],
-  tryIt: 'board demo sky; board play',
+  tryIt: 'storyboard demo sky; storyboard play',
   caption: { pc: 'F7 opens the Storyboard · Space = ACTION', pad: 'GOD → World → Storyboard · Y = ACTION', phone: '☰ → World → Storyboard → ▶ ACTION' },
   icon: '🎬',
 } as Parameters<typeof registerCodex>[0]);
@@ -65,7 +66,7 @@ const later = (fn: () => string) =>
   }, 60);
 registerGodItem({
   id: 'storyboard.open', tab: 'world', section: SECTION, label: 'Storyboard: direct a trailer (F7)', icon: '🎬', feature: NAME, kind: 'button',
-  onPress: () => later(() => sys?.openPanel() ?? ''), command: 'board open',
+  onPress: () => later(() => sys?.openPanel() ?? ''), command: 'storyboard open',
 });
 registerGodItem({
   id: 'storyboard.auto', tab: 'world', section: SECTION, label: '✨ Make me a trailer (from your last 3 minutes)', icon: '✨', feature: NAME, kind: 'button',
@@ -75,7 +76,7 @@ registerGodItem({
       sys?.openPanel();
       return r;
     }),
-  command: 'board auto',
+  command: 'storyboard auto',
 });
 for (const [id, label, icon] of [
   ['sky', 'Demo trailer: Sky attack', '☄'],
@@ -89,6 +90,6 @@ for (const [id, label, icon] of [
         sys?.demo(id);
         return sys?.play() ?? '';
       }),
-    command: `board demo ${id}; board play`,
+    command: `storyboard demo ${id}; storyboard play`,
   });
 }
