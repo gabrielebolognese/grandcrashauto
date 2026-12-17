@@ -8,7 +8,7 @@ import { DEMO } from './config';
 
 /** Max charge instances, wire segments, overlay boxes. */
 export const CHARGE_CAP = 128;
-const WIRE_SEGS = CHARGE_CAP + 96;
+const WIRE_SEGS = CHARGE_CAP + 200;
 export const OVERLAY_CAP = 420;
 
 /** Overlay box modes (aInfo.w). */

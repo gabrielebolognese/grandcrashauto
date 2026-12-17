@@ -70,7 +70,7 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Hold Z (or [ ]) → Demolition charges · aim at a building: the x-ray shows its bays (cyan) and concrete core (amber) · left mouse / J = snap a charge on the aimed bay (again = remove), Shift or close range at the middle of a face = the core · hold right mouse / I = the preview (IMPLOSION / TOPPLE → E / KINK / FIZZLE + a ghost of the fall), keep holding 0.6 s = ARM: sirens, 5 s, then the charges run up the building 90 ms apart · right mouse during the countdown aborts · charges on one side only = it topples that way onto the next building (DOMINO) · Tab ▸ Weapons ▸ Demolition',
+    pc: 'Hold Z (or [ ]) → Demolition charges · aim at a building: the x-ray shows its bays (cyan) and concrete core (amber) · left mouse / J = snap a charge on the aimed bay (again = remove), Shift or close range at the middle of a face = the core · hold right mouse / I = the preview (IMPLOSION / TOPPLE → E / KINK / FIZZLE + a ghost of the fall), keep holding 0.6 s = ARM: sirens, 5 s, then the charges run up the building 90 ms apart · right mouse during the countdown aborts · the same charges stick on the great wall panels, arcology tiers, bridges, cranes and other structures (an outline, no x-ray; ~4 at the base drop a 2 km wall panel) · charges on one side only = it topples that way onto the next building (DOMINO) · Tab ▸ Weapons ▸ Demolition',
     pad: 'WHEEL → Demolition charges · FIRE = place on the aimed bay · hold ALT = preview, keep holding = arm · ALT in the countdown = abort · GOD ▸ Weapons ▸ Demolition',
     phone: 'WEAPON chip → Demolition charges (it counts them: "12/40") · FIRE = place at the crosshair · hold BOOM = preview, keep holding = arm · ☰ ▸ Weapons ▸ Demolition for presets (implode, topple, chain of 6)',
   },
@@ -99,6 +99,16 @@ registerGodItem({
   id: 'demolition.chain', tab: 'weapons', section: 'Demolition', label: 'Chain: 6 towers, one wave', icon: '🌊', feature: NAME, kind: 'button',
   onPress: () => run('demo chain 6'),
   command: 'demo chain 6',
+});
+registerGodItem({
+  id: 'demolition.wall', tab: 'weapons', section: 'Demolition', label: 'Wire the nearest WALL panel / structure', icon: '🧱', feature: NAME, kind: 'button',
+  onPress: () => run('demo struct nearest'),
+  command: 'demo struct nearest',
+});
+registerGodItem({
+  id: 'demolition.arcology', tab: 'weapons', section: 'Demolition', label: 'Wire an arcology\'s bottom tier (pancake)', icon: '🏛️', feature: NAME, kind: 'button',
+  onPress: () => run('demo struct arcology tier 1'),
+  command: 'demo struct arcology tier 1',
 });
 registerGodItem({
   id: 'demolition.arm', tab: 'weapons', section: 'Demolition', label: 'ARM (5 s countdown)', icon: '🚨', feature: NAME, kind: 'button',

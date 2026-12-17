@@ -17,6 +17,7 @@ import { Planner, anchorOf, compass, newChargeSet, newPlan, orderSteps, sideOf, 
 import { CHARGE_CAP, DemoRender, OV_BAY, OV_CHARGED, OV_CORE, OV_GHOST, OV_HOVER, OV_TRIM } from './Render';
 import { DemoSound } from './sound';
 import { demoCommand } from './agent';
+import { StructCharges, labelOf, structEligible } from './Structures';
 
 export const WEAPON_ID = 'demolitionCharges';
 const MAX_TARGETS = 24;
@@ -112,6 +113,8 @@ export class Demolition implements FeatureSystem {
   readonly sound: DemoSound;
   readonly hud = new DemoHud();
   readonly planner = new Planner();
+  /** Charges on wall panels / arcology tiers / any D01 structure (ask T4 · B19). */
+  readonly structs: StructCharges;
   targets: Target[] = [];
   /** The building the HUD / overlay / preview talk about (last aimed or edited). */
   current: Target | null = null;
@@ -166,6 +169,12 @@ export class Demolition implements FeatureSystem {
   constructor(readonly ctx: GameContext) {
     this.render = new DemoRender(ctx);
     this.sound = new DemoSound(ctx);
+    this.structs = new StructCharges(ctx, {
+      pop: (p, n) => this.pop(this.kit(), p, n),
+      crack: (n, d) => this.sound.crack(n, d),
+      banner: (title, sub, seconds) => this.hud.showBanner(title, sub, this.rt, seconds),
+      rt: () => this.rt,
+    });
   }
 
   // ─────────────────────────────── lifecycle ───────────────────────────────
@@ -240,7 +249,7 @@ export class Demolition implements FeatureSystem {
   get total(): number {
     let n = 0;
     for (const t of this.targets) n += t.cs.n;
-    return n;
+    return n + this.structs.n;
   }
 
   private slider(): number | undefined {
@@ -393,7 +402,26 @@ export class Demolition implements FeatureSystem {
       return;
     }
     if (!this.aim()) {
-      this.ctx.events.emit('toast', { text: '🧨 Aim at a building (its x-ray shows the bays and the core)', ms: 1600 });
+      if (this.structs.hover.on) {
+        this.placeT = this.rt;
+        const r = this.structs.placeHover(this.rt, this.total - this.structs.n);
+        if (r.startsWith('error')) this.ctx.events.emit('toast', { text: '🧨 ' + r.slice(7), ms: 1500 });
+        else if (r === 'ok') {
+          this.sound.place(false);
+          const c = this.structs.list[this.structs.n - 1];
+          if (c) {
+            this.structs.pose(c, _p, _n);
+            try {
+              this.ctx.fx.sparks(_p, _n, 0.6);
+            } catch {
+              /* fx */
+            }
+          }
+          this.ctx.events.emit('demolition', { phase: 'placed', lotId: -1, count: this.structs.n });
+        } else this.sound.place(true);
+        return;
+      }
+      this.ctx.events.emit('toast', { text: '🧨 Aim at a building, a wall or an arcology', ms: 1600 });
       return;
     }
     this.placeT = this.rt;
@@ -441,6 +469,7 @@ export class Demolition implements FeatureSystem {
   aim(): boolean {
     this.hoverLot = null;
     this.hoverChunk = -1;
+    this.structs.setHover(null, -1);
     const dmg = this.ctx.damage;
     if (!dmg) return false;
     const cam = this.ctx.engine.camera;
@@ -492,6 +521,12 @@ export class Demolition implements FeatureSystem {
         this.hoverWant = want;
         return true;
       }
+      if (structEligible(hit.handle)) {
+        // a wall panel / arcology tier / other structure: structure charges (no x-ray, an outline)
+        _p.copy(_org).addScaledVector(_dir, hit.dist);
+        this.structs.setHover(hit.handle, hit.part, _p);
+        return false;
+      }
       // something else in front (tree, car, sign): look past it
       travelled += hit.dist + 0.5;
       _org.addScaledVector(_dir, hit.dist + 0.5);
@@ -537,7 +572,7 @@ export class Demolition implements FeatureSystem {
   arm(): string {
     if (this.phase !== 'plan') return `error: already ${this.phase === 'countdown' ? 'counting down' : 'running'}`;
     const list = this.targets.filter((t) => t.cs.n > 0 && !t.lot.ruined && !!t.lot.handle);
-    if (!list.length) return 'error: no charges placed (demo preset implode, or FIRE on a building with the charges)';
+    if (!list.length && !this.structs.n) return 'error: no charges placed (demo preset implode, demo struct, or FIRE on a building / wall with the charges)';
     list.sort((a, b) => a.order - b.order);
     let k = 0;
     for (const t of list) {
@@ -567,16 +602,21 @@ export class Demolition implements FeatureSystem {
     this.altHolding = false;
     this.previewUntil = 0;
     this.sound.startSiren(this.cdT + 0.4);
+    const sg = this.structs.n ? this.structs.arm(k * Math.max(0, DEMO.chainStagger)) : 0;
     const first = list[0];
-    this.spectators(first);
-    this.ctx.events.emit('demolition', { phase: 'armed', lotId: first.id, count: list.length });
-    this.ctx.events.emit('toast', { text: `🚨 DEMOLITION ARMED · ${list.length > 1 ? `${list.length} buildings` : first.name} · ${Math.round(this.cdT)} s`, ms: 1800 });
+    if (first) this.spectators(first);
+    this.ctx.events.emit('demolition', { phase: 'armed', lotId: first ? first.id : -1, count: list.length + sg });
+    const what = list.length > 1 || (list.length && sg) ? `${list.length + sg} targets` : first ? first.name : `${sg} structure${sg > 1 ? 's' : ''}`;
+    this.ctx.events.emit('toast', { text: `🚨 DEMOLITION ARMED · ${what} · ${Math.round(this.cdT)} s`, ms: 1800 });
     this.ctx.events.emit('vibrate', { pattern: [40, 60, 40] });
-    return `armed: ${list.map((t) => `${t.name} (${t.cs.n} charges → ${t.predicted}${t.predictedDir ? ' ' + t.predictedDir : ''})`).join(', ')} · countdown ${Math.round(this.cdT)} s`;
+    const parts = list.map((t) => `${t.name} (${t.cs.n} charges → ${t.predicted}${t.predictedDir ? ' ' + t.predictedDir : ''})`);
+    if (sg) parts.push(`${sg} structure group${sg > 1 ? 's' : ''} (${this.structs.n} charges: ${this.structs.verdictLine()})`);
+    return `armed: ${parts.join(', ')} · countdown ${Math.round(this.cdT)} s`;
   }
 
   abort(label = 'ABORTED'): void {
     for (const t of this.targets) if (t.seq > 0 && t.seq < 4 && t.step === 0) t.seq = 0;
+    this.structs.abort();
     this.phase = 'plan';
     this.sound.stopSiren();
     this.hud.setCount('');
@@ -587,6 +627,7 @@ export class Demolition implements FeatureSystem {
   clearAll(): number {
     const n = this.total;
     this.targets.length = 0;
+    this.structs.clear();
     this.current = null;
     this.probe = null;
     if (this.phase !== 'plan') {
@@ -606,6 +647,7 @@ export class Demolition implements FeatureSystem {
     }
     const off = this.ctx.origin.offset;
     const r2 = (o.radius ?? Infinity) ** 2;
+    this.structs.clearNear(o.near, o.radius ?? Infinity);
     for (let i = this.targets.length - 1; i >= 0; i--) {
       const l = this.targets[i].lot;
       const dx = l.ax - off.x - o.near.x, dz = l.az - off.z - o.near.z;
@@ -671,6 +713,7 @@ export class Demolition implements FeatureSystem {
       if (t.seq === 4 && this.rt - t.doneT > 1.5) t.seq = 5;
       if (t.seq > 0 && t.seq < 5) active++;
     }
+    active += this.structs.step(this.liveT);
     if (active === 0) {
       // the whole chain is over: fired buildings leave the list
       for (let i = this.targets.length - 1; i >= 0; i--) if (this.targets[i].seq >= 4) this.targets.splice(i, 1);
@@ -849,7 +892,16 @@ export class Demolition implements FeatureSystem {
   /** F03 anticipation shot on the first building (or the camera rig's cinematic when there is no director). */
   private directorShot(): void {
     const t = this.targets.find((x) => x.seq === 1);
-    if (!t) return;
+    if (!t) {
+      if (!this.structs.focusOf(_b)) return;
+      try {
+        if (this.ctx.director) this.ctx.director.request({ position: _b, kind: 'demolition', prefer: 'side', predictedAt: Math.max(0, this.cdT) + 0.6, radius: 80, score: 2.4, duration: 6 });
+        else this.ctx.cameraRig.startCinematic(_b, 6);
+      } catch (err) {
+        reportError('[demolition] director request failed', err);
+      }
+      return;
+    }
     const lot = t.lot;
     const o = this.ctx.origin.offset;
     _b.set(lot.ax - o.x, lot.y, lot.az - o.z);
@@ -1171,9 +1223,12 @@ export class Demolition implements FeatureSystem {
           if (ht) this.current = ht;
         }
       }
-    } else if (this.hoverLot) {
-      this.hoverLot = null;
-      this.hoverChunk = -1;
+    } else {
+      if (this.hoverLot) {
+        this.hoverLot = null;
+        this.hoverChunk = -1;
+      }
+      if (this.structs.hover.on) this.structs.setHover(null, -1);
     }
     // ALT: preview, keep holding = arm
     if (this.altHolding) {
@@ -1190,7 +1245,7 @@ export class Demolition implements FeatureSystem {
     }
     const previewing = this.phase === 'plan' && this.previewUntil > this.rt;
     // the building we talk about
-    const show = this.hoverLot ? (this.targetOf(this.hoverLot.set.name, this.hoverLot.id) ?? this.hoverT) : this.current;
+    const show = this.hoverLot ? (this.targetOf(this.hoverLot.set.name, this.hoverLot.id) ?? this.hoverT) : this.structs.hover.on ? null : this.current;
     if (previewing && show && show.cs.n > 0) {
       this.ovT -= rdt;
       if (this.ovT <= 0) {
@@ -1243,6 +1298,8 @@ export class Demolition implements FeatureSystem {
         R.seg(_p.x, _p.y, _p.z, _a.x, _a.y, _a.z, 0.95, 0.85, 0.2);
       }
     }
+    const wOn = this.ctx.game.state === 'driving' && this.weaponOn();
+    this.structs.draw(R, rate, this.phase === 'plan' && (wOn || this.previewUntil > this.rt || this.cmdUntil > this.rt), CHARGE_CAP);
     this.drawTape();
     // preview ghost arrow
     const show = this.phase === 'plan' && this.previewUntil > this.rt ? (this.hoverLot ? this.targetOf(this.hoverLot.set.name, this.hoverLot.id) : this.current) : null;
@@ -1344,6 +1401,7 @@ export class Demolition implements FeatureSystem {
 
   private drawHud(driving: boolean, wOn: boolean, previewing: boolean, show: Target | null): void {
     const H = this.hud;
+    this.structs.commitHover();
     if (!driving) {
       H.setStrip(false, '', '', '', '');
       return;
@@ -1391,7 +1449,7 @@ export class Demolition implements FeatureSystem {
     const hkey = (show ? show.id * 7919 + show.cs.n * 31 + (show.lot.live ? 1 : 0) : -1) * 1009 + wired * 131 + total * 7 +
       (p0 ? 100 + p0.failSlab * 3 + (p0.outcome === 'TOPPLE' ? 1 : p0.outcome === 'KINK' ? 2 : p0.outcome === 'FIZZLE' ? 3 : 0) * 1e6 + Math.round(p0.dx * 50 + p0.dz * 7) * 1e4 + (p0.unbalanced ? 5e5 : 0) : 0) +
       (this.altHolding ? 0.5 : 0) + (this.hoverLot === show?.lot && this.hoverChunk >= 0 ? (this.hoverCore ? 0.25 : 0.125) : 0) +
-      (wOn ? 0.0625 : 0) + this.devCode() * 0.01;
+      (wOn ? 0.0625 : 0) + this.devCode() * 0.01 + this.structs.ver * 1e7;
     if (hkey === this.hudKey) {
       H.setStrip(true, this.hudL1, this.hudL2, this.hudCls, this.hudHint);
       return;
@@ -1401,8 +1459,12 @@ export class Demolition implements FeatureSystem {
     if (show) {
       const lot = show.lot;
       l1 += ` · ${show.name} · ${Math.round(lot.top)} m · ${lot.nSlabs} slabs · ${show.cs.n}/${per}`;
-    } else l1 += ' · aim at a building';
+    } else if (this.structs.hover.on) {
+      const hv = this.structs.hover;
+      l1 += ` · ${labelOf(hv.kind, hv.part, hv.h)} · ${this.structs.countOn(hv.h, hv.part)} charges here`;
+    } else l1 += ' · aim at a building, a wall or an arcology';
     if (wired > 1) l1 += ` · ${wired} buildings, ${total}`;
+    else if (this.structs.n && show) l1 += ` · +${this.structs.n} on structures`;
     let l2 = '', cls = '';
     if (previewing && show && show.cs.n > 0) {
       const p = show.plan;
@@ -1420,6 +1482,12 @@ export class Demolition implements FeatureSystem {
         cls = 'bad';
       }
       if (this.altHolding) l2 += ' · keep holding to ARM';
+    } else if (previewing && this.structs.n) {
+      l2 = 'PREVIEW · ' + this.structs.verdictLine();
+      cls = this.structs.verdictOk ? 'ok' : 'warn';
+      if (this.altHolding) l2 += ' · keep holding to ARM';
+    } else if (this.structs.hover.on && !this.hoverLot) {
+      l2 = this.structs.countOn(this.structs.hover.h, this.structs.hover.part) ? this.structs.verdictLine() : 'aim: ' + labelOf(this.structs.hover.kind, this.structs.hover.part, this.structs.hover.h);
     } else if (this.hoverLot === show?.lot && this.hoverChunk >= 0) {
       l2 = this.hoverCore ? 'aim: CORE' : 'aim: bay';
     }
@@ -1480,6 +1548,7 @@ export class Demolition implements FeatureSystem {
       buildings: this.targets.filter((x) => x.cs.n > 0).map((x) => ({ lot: x.id, charges: x.cs.n, seq: x.seq, outcome: x.outcome })),
       predicted: p ? { outcome: p.outcome, dir: p.topple ? compass(p.dx, p.dz) : null, failSlab: p.failSlab, step: p.failStep, unbalanced: p.unbalanced, ms: +this.planner.lastMs.toFixed(3) } : null,
       outcome: this.lastOutcome,
+      structures: this.structs.n || this.structs.hover.on ? this.structs.json() : undefined,
     };
   }
 }

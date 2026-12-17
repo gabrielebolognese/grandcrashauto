@@ -39,4 +39,11 @@ export const DEMO = defineFeatureConfig('demolition', {
   previewHz: 5,
   /** Spectators (C04 crowd brush, if present): people behind the tape at k × height, cheering; 0 = off. */
   crowd: { n: 40, k: 1.5 },
+  /**
+   * Structure charges (wall panels, arcology tiers, any D01 'structure' / 'wonder'): each one = ONE directed D01
+   * explosion hit of `damage` on its handle / part (the structure falls by its own hp: wall panel MC.hp × baseMul at
+   * the base, arcology tier `arcoTierHp` = arcology.ts's fill), blast radius / impulse, charge box size (m), groups
+   * (handle + part) `groupStep` game s apart, fireball radius per group.
+   */
+  structure: { damage: 60000, radius: 6, impulse: 2e5, size: 2.4, groupStep: 0.35, fireball: 7, arcoTierHp: 200000 },
 });

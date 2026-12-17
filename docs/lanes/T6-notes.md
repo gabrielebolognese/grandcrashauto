@@ -579,6 +579,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     shader, wires LineSegments, x-ray overlay InstancedMesh: fwidth edges, depth test off, far side dimmed, ghost of the
     fall). `agent.ts` `demo …` (target / place / preset implode|topple <dir|nearest>|kink / chain / preview / arm /
     abort / status / clear / overlay), budget-aware even-by-angle bay picks. Codex D07, god items Weapons ▸ Demolition.
+  - **Structure charges** (ask T4 · B19) `Structures.ts` (`StructCharges`, `sys.structs`): the aim probe stops on
+    any non-lot D01 handle of kind 'structure' / 'wonder' (`structEligible`) → amber box outline + snap cross; FIRE
+    pins a charge in the handle's yawed frame (+ ABSOLUTE fallback, `rebind` by owner + point when the handle was
+    re-registered, e.g. walls drop handles > 1.5 km). ARM groups them (handle + part, by id / tier ascending,
+    `structure.groupStep` apart, after the lot chain); each charge = ONE directed `damage.apply({ target, part,
+    normal })` of `DEMO.structure.damage` (60k): the owner falls by its own hp. Prediction = MC.hp × baseMul (wall
+    base = bottom 20 % of the handle box) / `structure.arcoTierHp` (MIRROR of arcology.ts `hp.fill(200000)`) / D01
+    part / handle hp. Command `demo struct|wall|arcology [nearest|crosshair] [n] [tier N]`, god items Wire the
+    nearest WALL panel / arcology bottom tier. Imports WallSystem / Arcologies / MC from biome-mega (T4) for
+    instanceof + hp. Never seen live: `wall go; demo wall; demo arm` (4–5 charges at the base, 25 s fall).
   - NEVER SEEN IN A BROWSER (no smoke run: user rule). First live look: `teleport downtown ground; walk; demo target
     nearest; demo preset implode; demo arm` (overlay, charges, pops, PERFECT banner, dust wall, spectators), `demo preset
     topple nearest; demo arm` (domino), `demo chain 6; demo arm`. Tune in ?debug `CONFIG.features.demolition` (size,

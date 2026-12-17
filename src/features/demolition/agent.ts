@@ -6,9 +6,15 @@ import type { LotRec } from '../citydamage/lots';
 import { compass, sideOf } from './Planner';
 import { DEMO, PER_CAP } from './config';
 import type { Demolition, Target } from './Demolition';
+import type { Destructible } from '../damage/Destructible';
+import type { DestructibleHandle } from '../damage/types';
+import { WallSystem } from '../biome-mega/walls';
+import { Arcologies } from '../biome-mega/arcology';
+import { STRUCT_KINDS, labelOf, structEligible } from './Structures';
 
 export const DEMO_DOC =
   'demo target <nearest | tallest | ahead | crosshair | <lotId> [set S]> · demo place <slab N | low | mid | top | kink | all | floor N> <core | ring | corners | all | side N|E|S|W> · ' +
+  'demo struct [nearest | crosshair | wall | arcology] [n] [tier N] (charges on a wall panel / arcology tier / any structure, enough to bring it down unless n) · ' +
   'demo preset implode | topple <N|E|S|W|nearest> | kink · demo chain <n> (the n nearest towers, implosions, a left-to-right wave) · demo preview · demo arm · demo abort · demo status · demo clear · demo overlay on|off|auto';
 
 const _v = new THREE.Vector3();
@@ -352,9 +358,67 @@ export function demoCommand(ctx: GameContext, sys: Demolition, args: string[]): 
       sys.overlayForce = v === 'on' ? true : v === 'off' ? false : null;
       return `overlay ${sys.overlayForce === null ? 'auto (charges in hand / preview / commands)' : sys.overlayForce ? 'on' : 'off'}`;
     }
+    case 'struct':
+    case 'structure':
+    case 'wall':
+    case 'arcology':
+      return structCommand(ctx, sys, sub === 'wall' || sub === 'arcology' ? [sub, ...rest] : rest);
     case 'list':
       return sys.targets.filter((t) => t.cs.n > 0).map((t) => `${t.name} ${Math.round(t.lot.top)} m: ${t.cs.n} charges`).join(' · ') || 'no charges placed';
     default:
       return `error: unknown "demo ${sub}". ${DEMO_DOC}`;
   }
+}
+
+const _found: DestructibleHandle[] = [];
+const _c = new THREE.Vector3();
+
+/** `demo struct …`: wire the nearest (or aimed) wall panel / arcology tier / structure. */
+function structCommand(ctx: GameContext, sys: Demolition, w: string[]): string {
+  if (sys.phase !== 'plan') return 'error: a sequence is running';
+  const dmg = ctx.damage;
+  if (!dmg) return 'error: destruction core not ready';
+  const words = w.map((x) => x.toLowerCase());
+  const pick = words.find((x) => ['nearest', 'crosshair', 'aim', 'here', 'wall', 'arcology', 'any'].includes(x)) ?? 'nearest';
+  const ti = words.indexOf('tier');
+  const tier = ti >= 0 ? Math.max(1, parseInt(words[ti + 1] ?? '1', 10) || 1) - 1 : -1;
+  const nWord = words.find((x, i) => /^\d+$/.test(x) && words[i - 1] !== 'tier');
+  let h: Destructible | null = null;
+  let part = -1;
+  if (pick === 'crosshair' || pick === 'aim' || pick === 'here') {
+    sys.aim();
+    const hv = sys.structs.hover;
+    if (!hv.on || !hv.h) return 'error: no structure under the crosshair (aim at a wall panel or an arcology)';
+    h = hv.h;
+    part = hv.part;
+  } else {
+    const f = focus(ctx);
+    const m = dmg.query(f, 1500, _found, STRUCT_KINDS);
+    let best = Infinity;
+    for (let i = 0; i < m; i++) {
+      const c = _found[i];
+      if (!structEligible(c)) continue;
+      const own = c.spec.owner;
+      if (pick === 'wall' && !(own instanceof WallSystem)) continue;
+      if (pick === 'arcology' && !(own instanceof Arcologies)) continue;
+      const d = c.closest(f.x, f.y, f.z, _c);
+      if (d < best) {
+        best = d;
+        h = c;
+      }
+    }
+    _found.length = 0;
+    if (!h) return `error: no ${pick === 'any' || pick === 'nearest' ? 'structure' : pick} within 1.5 km (wall go · or the Megastructure wastes for arcologies)`;
+  }
+  const parts = h.spec.parts;
+  if (tier >= 0 && parts && parts.length) part = Math.min(tier, parts.length - 1);
+  else if (part < 0 && parts && parts.length && h.spec.owner instanceof Arcologies) part = 0;
+  const need = sys.structs.needed(h, part);
+  const n = Math.max(1, Math.min(12, nWord ? parseInt(nWord, 10) : need + 1));
+  const placed = sys.structs.wire(h, part, n, focus(ctx), sys.total - sys.structs.n);
+  if (!placed) return 'error: charge limit reached (demo clear)';
+  sys.selectWeapon();
+  sys.touch(30);
+  sys.preview(4);
+  return `wired ${placed} charges on ${labelOf(sys.structs.list[sys.structs.n - 1]?.kind ?? 'structure', part, h)} (${need} needed) → ${sys.structs.verdictLine()} · then: demo arm`;
 }

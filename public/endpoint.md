@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 713 · 2026-12-17
+Endpoint version: 714 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2313,6 +2313,7 @@ through the streets ("PERFECT IMPLOSION ✔"), or leans, hinges and falls across
 | `demo chain 6` | the 6 nearest towers wired to implode, fired left → right as the camera sees them |
 | `demo preview` | the predicted outcome (+ the ghost on screen for 4 s): `IMPLOSION · slab 0 fails at step 2/6` |
 | `demo arm` | sirens + 5 s countdown, then the sequence (every wired building). `demo abort` stops the countdown |
+| `demo struct` · `demo wall` · `demo arcology tier 1` · `demo struct crosshair 6` | **structure charges**: the nearest (or aimed) great-wall panel, arcology tier or other structure (bridges, cranes, lighthouses, wonders…) gets enough big charges to come down (or `n`), spread over the face toward you, at the base for walls. Each one = one directed hit; the structure falls by its own hit points: ~4 at the base drop a 2 km wall panel (25 s fall), 4 on an arcology tier pancake it and the whole stack rides down. The weapon works on them too (an amber outline instead of the x-ray; ALT preview: `WALL PANEL · 5 charges → PANEL FALLS ✔`) |
 | `demo status` | `{phase, target {lot, height, slabs, chunks, charges}, charges, buildings, predicted {outcome, dir, failSlab}, outcome {outcome, dir, perfect, predicted, match, domino}}` (also `gca.json().features.demolition`) |
 | `demo clear` | removes every charge (also God ▸ World ▸ Restore). Charges survive R |
 
@@ -2324,6 +2325,10 @@ Scene (25 s, the implosion from street level, dust wall rushing at the lens):
 
 Scene (25 s, the "oops": a lopsided layout, the tower topples onto its neighbour):
 `teleport downtown ground; walk; demo target nearest; demo preset topple E; demo arm; cam director; wait 25`
+
+Scene (35 s, a 2 km wall panel going down): `wall go; wait 3; demo wall; demo arm; cam director; wait 35`
+
+Scene (30 s, the arcology pancake): `arcology go car; wait 3; demo arcology tier 1; demo arm; cam director; wait 30`
 
 Scene (30 s, the skyline wave): `teleport downtown; demo chain 6; demo arm; wait 30`
 
@@ -9483,6 +9488,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v714 · 2026-12-17:** Demolition charges now stick to the great wall panels, arcology tiers and other structures (bridges, cranes, wonders): aim the 🧨 charges at one (amber outline), FIRE to place, hold ALT to preview 'PANEL FALLS ✔' and arm. Try: wall go; demo wall; demo arm, or God ▸ Weapons ▸ Demolition ▸ Wire the nearest WALL panel.
 
 - **v713 · 2026-12-17:** Lane notes only (no gameplay change).
 
