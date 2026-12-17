@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1209 · 2026-12-17
+Endpoint version: 1210 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15829,6 +15829,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1210 · 2026-12-17:** During a Deep Freeze thaw, melt water now drips off every frozen car and prop before it comes back to life. Try: deepfreeze freeze here, wait 20, deepfreeze thaw.
 
 - **v1209 · 2026-12-17:** Lane notes for Zenith (no gameplay change).
 

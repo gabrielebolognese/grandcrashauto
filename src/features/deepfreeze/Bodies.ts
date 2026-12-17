@@ -484,6 +484,17 @@ export class Bodies {
     this.stats.released++;
   }
 
+  /** Thaw: a few drops fall off random shells (call ~10×/s). */
+  drip(): void {
+    if (!this.n) return;
+    for (let k = 0; k < 2; k++) {
+      const i = Math.floor(Math.random() * this.n);
+      const hx = this.hx[i] * 0.8, hz = this.hz[i] * 0.8;
+      const y = this.cy[i] - this.hy[i] * 0.85;
+      this.chunks.drop(this.cx[i] + rr(-hx, hx), y, this.cz[i] + rr(-hz, hz), rr(0.07, 0.14), y - Math.max(0.3, this.hy[i] * 0.4));
+    }
+  }
+
   /** Everything frozen goes back to dynamic now (cleanup / dispose): no fx. */
   releaseAll(): void {
     const world = this.ctx.physics.world;

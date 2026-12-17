@@ -137,6 +137,12 @@ export class Chunks {
     }
   }
 
+  /** One drop of melt water / ice falling straight down (thaw drips). */
+  drop(x: number, y: number, z: number, size: number, groundY: number): void {
+    if (this.n >= this.cap - 8) return;
+    this.add(x, y, z, 0, -0.5, 0, size, groundY, 0.9, false);
+  }
+
   /** Static chunks (a heap): they stay until `clear()`, sized `size` ± 40 %. */
   heap(x: number, y: number, z: number, size: number): void {
     this.add(x, y, z, 0, 0, 0, size * rr(0.6, 1.4), y, 1e9, true);

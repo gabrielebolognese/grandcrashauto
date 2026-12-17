@@ -1675,6 +1675,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   (held at their current pose only), P04 AI planes' HP loss, NPC traffic headlights, D02 façade frost overlay (roof snow
   via uSnow only), D03 'ice' collapse look, T6-N05 floes on thaw (the ice retreats from the edge instead), ragdoll
   4-piece burst (C03 shatter = shards + pop). Bodies inside the ice wave's volume stay FIXED (no visibility pass).
+  One smoke run (v1208): boots clean, ocean shader compiles with the hook. ASKED T3: B10 swamp's `liftbridge` alias
+  'lift' kills B16 titans' `lift` command (boot error overlay).
 - INVENT (2026-12-17): specced + queued T4-N07 Landfall (hurricane: surge flood grid + waterInfo layer, roofs, the
   eye), T4-N08 Parting (sea split: extends the Maw hooks to lists `OCEAN_HOLES` / `WATER_LAYERS`, keep old names as
   aliases), T4-N09 Deep Freeze (frost front, sea ice, brittle frozen bodies, `tsunami.freeze/resume` ice wave). N08 and

@@ -488,8 +488,9 @@ export class DeepFreeze implements FeatureSystem {
       if (!this.flash) {
         this.dripT -= dt;
         if (this.dripT <= 0) {
-          this.dripT = 0.15 + Math.random() * 0.4;
-          if (this.bodies.count) dripSound(ctx);
+          this.dripT = 0.08 + Math.random() * 0.08;
+          this.bodies.drip();
+          if (this.bodies.count && Math.random() < 0.3) dripSound(ctx);
         }
         if (thawK > 0.3 && thawK - dt / this.thawS <= 0.3) {
           try {
