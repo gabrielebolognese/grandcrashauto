@@ -58,13 +58,21 @@ function remember(i: number, j: number, list: SpurGate[]): SpurGate[] {
 
 let reachN = -1;
 let reachM = 0;
+/** ASK-T1 (Z09-d): ids of the types that declare a gate — the only ones placed for gates (sitesInRect `types`:
+ * same sites, the overlap verdicts still ask the other types on demand; placing every type cost ~1/3 of a corridor
+ * query's first touch for sites that can never have a gate). */
+let gated: string[] = [];
 /** m: the farthest a declared gate lies from its site centre (cell queries pad the site rect by it). */
 function gateReach(): number {
   const T = structureTypes();
   if (T.length !== reachN) {
     reachN = T.length;
     reachM = 0;
-    for (const t of T) if (t.gate) reachM = Math.max(reachM, t.gate.dist ?? t.radius * 1.6);
+    gated = [];
+    for (const t of T) if (t.gate) {
+      reachM = Math.max(reachM, t.gate.dist ?? t.radius * 1.6);
+      gated.push(t.id);
+    }
   }
   return reachM > 0 ? reachM + 80 : 0;
 }
@@ -107,7 +115,7 @@ export function siteGateCellCompute(i: number, j: number): SpurGate[] {
     const x0 = i * SITE_CELL, z0 = j * SITE_CELL, x1 = x0 + SITE_CELL, z1 = z0 + SITE_CELL;
     busy++;
     try {
-      const list = sitesInRect(x0 - D, z0 - D, x1 + D, z1 + D, CONFIG.game.seed, []);
+      const list = sitesInRect(x0 - D, z0 - D, x1 + D, z1 + D, CONFIG.game.seed, [], gated);
       for (const s of list) {
         const g = s.gate;
         if (!g || g.ax < x0 || g.ax >= x1 || g.az < z0 || g.az >= z1) continue;
@@ -159,9 +167,59 @@ export function siteGatesKnownNear(x: number, z: number, r: number, vistaOnly = 
   return out;
 }
 
+// ───────────────────────────── ASK-T1 (Z09-d): direct box queries ─────────────────────────────
+const gateMemo = new Map<string, SpurGate | null>();
+onSeedChange(() => gateMemo.clear());
+const SITES: StructureSite[] = [];
+const BOX: { g: SpurGate; i: number; j: number }[] = [];
+
+/**
+ * The gates in an ABSOLUTE rectangle straight from `sitesInRect(rect ± gate reach)` (computing threads: terrain
+ * workers, network worker). Same gates in the same order as walking the 4 km gate cells, but the site placement
+ * only covers the rectangle: a spur query (rect ± 3 km) touched up to 9 whole padded cells (~3× the area) on a
+ * region's first touch. gateOfSite is memoized per site key (the box query runs on every corridor chunk).
+ */
+function gatesInBox(minX: number, minZ: number, maxX: number, maxZ: number, out: SpurGate[]): void {
+  const D = gateReach();
+  if (D <= 0) return;
+  busy++;
+  try {
+    sitesInRect(minX - D, minZ - D, maxX + D, maxZ + D, CONFIG.game.seed, SITES, gated);
+    BOX.length = 0;
+    for (const s of SITES) {
+      const g = s.gate;
+      if (!g || g.ax < minX || g.ax > maxX || g.az < minZ || g.az > maxZ) continue;
+      let sg = gateMemo.get(s.key);
+      if (sg === undefined) {
+        sg = gateOfSite(s);
+        gateMemo.set(s.key, sg);
+        if (gateMemo.size > 4000) {
+          let n = 1000;
+          for (const k of gateMemo.keys()) {
+            gateMemo.delete(k);
+            if (--n <= 0) break;
+          }
+        }
+      }
+      if (sg && sg.x >= minX && sg.x <= maxX && sg.z >= minZ && sg.z <= maxZ) BOX.push({ g: sg, i: Math.floor(g.ax / SITE_CELL), j: Math.floor(g.az / SITE_CELL) });
+    }
+  } finally {
+    busy--;
+  }
+  // the cell walk's order: rows (j), then columns (i), then key inside a cell
+  BOX.sort((a, b) => a.j - b.j || a.i - b.i || (a.g.key < b.g.key ? -1 : a.g.key > b.g.key ? 1 : 0));
+  for (const b of BOX) out.push(b.g);
+  SITES.length = 0;
+  BOX.length = 0;
+}
+
 // ───────────────────────────── the spur source ─────────────────────────────
 const SOURCE: SpurSource = (minX, minZ, maxX, maxZ, out, known) => {
   if (!siteGatesOn() || busy > 0) return;
+  if (!known) {
+    gatesInBox(minX, minZ, maxX, maxZ, out);
+    return;
+  }
   const i0 = Math.floor(minX / SITE_CELL), i1 = Math.floor(maxX / SITE_CELL);
   const j0 = Math.floor(minZ / SITE_CELL), j1 = Math.floor(maxZ / SITE_CELL);
   for (let j = j0; j <= j1; j++)

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 842 · 2026-12-17
+Endpoint version: 843 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11316,6 +11316,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v843 · 2026-12-17:** Road carving for a never-visited region now does about half the work (routes that can't reach the spot are skipped, airport and landmark placement checks are lighter). Teleporting to a far place on the ground should feel snappier. Same roads, same world.
 
 - **v842 · 2026-12-17:** Planned: Railbreaker (a freight train that lays its own track wherever you steer, then concertinas or runs off a cliff), Thin Ice (freeze any lake; it cracks and swallows trucks) and Pinball Valley (a 1.6 km pinball table where your car is the ball).
 

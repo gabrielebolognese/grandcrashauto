@@ -151,9 +151,10 @@ export function designRadiusOf(d: EdgeDesc): number {
  * `avoid(x, z)` (optional) adds a cost to lateral-offset candidates — country roads use it to keep off the highway
  * formations they would otherwise run along (crossings stay possible: they become overpasses).
  */
-export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) => number): Generator<void, PlanOut> {
+/** Lead-in lengths + the Dubins base between the lead-in ends (flat [x, z, th, …] every 10 m): step 1–2 of the plan
+ * (no terrain samples: cheap). Shared by planGen and planHull so the hull can never drift from the real plan. */
+function planBase(d: EdgeDesc): { lA: number; lB: number; base: number[] } {
   const A = d.a, B = d.b, eA = d.endA, eB = d.endB;
-  const minor = isMinor(d.ref.cls);
   const R = designRadiusOf(d);
   const leadLen = (e: typeof eA) => (d.ref.key === 'xW>xA' ? 25 : e.main ? e.lin + 20 : 40);
   const lA = leadLen(eA), lB = leadLen(eB);
@@ -173,6 +174,85 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
     }
   }
   if (!base) base = [Ax, Az, th0, Bx, Bz, th1];
+  return { lA, lB, base };
+}
+
+/**
+ * ASK-T1 (Z09-d) · a CONSERVATIVE bounding box of an edge's final centreline, without a single terrain sample: the
+ * Dubins base + lead-ins (exact, same code as planGen) grown by the widest lateral offset the DP may pick (Mh ×
+ * the largest step, × 1.35 for the Catmull-Rom / fairing overshoot) + `margin`. Callers skip routing an edge whose
+ * hull misses their rectangle (terrain workers' first touch of a region routed every edge within ~3 km before).
+ */
+export function planHull(d: EdgeDesc, margin: number, out: Float64Array): Float64Array {
+  const { lA, lB, base } = planBase(d);
+  const A = d.a, B = d.b;
+  let x0 = Math.min(A.x, B.x, A.x + d.endA.dir.x * (lA + 60), B.x + d.endB.dir.x * (lB + 60));
+  let x1 = Math.max(A.x, B.x, A.x + d.endA.dir.x * (lA + 60), B.x + d.endB.dir.x * (lB + 60));
+  let z0 = Math.min(A.z, B.z, A.z + d.endA.dir.z * (lA + 60), B.z + d.endB.dir.z * (lB + 60));
+  let z1 = Math.max(A.z, B.z, A.z + d.endA.dir.z * (lA + 60), B.z + d.endB.dir.z * (lB + 60));
+  let Lb = 0;
+  for (let k = 0; k < base.length; k += 3) {
+    const x = base[k], z = base[k + 1];
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+    if (k) Lb += len2(x - base[k - 3], z - base[k - 2]);
+  }
+  // the DP's widest lateral offset (MH stations of its exact step; 0 without a lateral search)
+  OBST_TMP.length = 0;
+  const lat = MH * dpStep(d, base, Lb, OBST_TMP).step * 1.35;
+  OBST_TMP.length = 0;
+  const p = lat + margin;
+  out[0] = x0 - p;
+  out[1] = z0 - p;
+  out[2] = x1 + p;
+  out[3] = z1 + p;
+  return out;
+}
+
+/** Half the DP's lateral stations (offsets −MH … +MH steps). */
+const MH = 22;
+
+/**
+ * The DP's lateral step (m) and its table obstacles (B21; pushed onto `obst`, radii inflated by half a station):
+ * shared by planGen and planHull. Edges without a lateral search (≤ 500 m, sky / causeway decks) get step 0.
+ */
+function dpStep(d: EdgeDesc, base: number[], Lb: number, obst: number[]): { step: number; obMax: number } {
+  const minor = isMinor(d.ref.cls);
+  const K = Math.max(2, Math.round(Lb / (minor ? 110 : 200)));
+  const Mh = MH;
+  let step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
+  // ASK-T4 (B21): giant's-table floor furniture near the base path → hard DP cost (discs inflated by half a station
+  // so no station-to-station chord cuts one) and a lateral search wide enough to swing around a 420 m clock
+  let obMax = 0;
+  if (Lb > 500 && !d.ref.sky && !d.ref.causeway) {
+    const nb = base.length / 3;
+    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
+    for (let k = 0; k < nb; k++) {
+      const bx = base[3 * k], bz = base[3 * k + 1];
+      if (bx < bx0) bx0 = bx;
+      if (bx > bx1) bx1 = bx;
+      if (bz < bz0) bz0 = bz;
+      if (bz > bz1) bz1 = bz;
+    }
+    const pad = Mh * (minor ? 32 : 44) + TABLE_CLEAR + 100;
+    obMax = tableObstaclesInRect(bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad, obst);
+    if (obMax > 0) {
+      const half = Lb / K / 2;
+      for (let q = 0; q < obst.length; q += 3) obst[q + 2] = Math.sqrt((obst[q + 2] + TABLE_CLEAR) ** 2 + half * half);
+      step = Math.max(step, Math.min(minor ? 32 : 44, (obMax + TABLE_CLEAR + half + 80) / (Mh - 3)));
+    }
+  } else step = 0;
+  return { step, obMax };
+}
+const OBST_TMP: number[] = [];
+
+export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) => number): Generator<void, PlanOut> {
+  const A = d.a, B = d.b, eA = d.endA, eB = d.endB;
+  const minor = isMinor(d.ref.cls);
+  const R = designRadiusOf(d);
+  const { lA, lB, base } = planBase(d);
   const nb = base.length / 3;
   const bcum = new Float64Array(nb);
   for (let k = 1; k < nb; k++) bcum[k] = bcum[k - 1] + len2(base[3 * k] - base[3 * k - 3], base[3 * k + 1] - base[3 * k - 2]);
@@ -193,29 +273,9 @@ export function* planGen(d: EdgeDesc, rng: Rng, avoid?: (x: number, z: number) =
   yield;
   // ── 2nd-order DP over lateral offsets (state = offset, previous step) ──
   const K = Math.max(2, Math.round(Lb / (minor ? 110 : 200)));
-  const Mh = 22, M = 2 * Mh + 1, T = 3, NS = 2 * T + 1;
-  let step = minor ? Math.max(6, Math.min(18, (0.24 * Lb) / Mh)) : Math.max(10, Math.min(44, (0.24 * Lb) / Mh));
-  // ASK-T4 (B21): giant's-table floor furniture near the base path → hard DP cost (discs inflated by half a station
-  // so no station-to-station chord cuts one) and a lateral search wide enough to swing around a 420 m clock
+  const Mh = MH, M = 2 * Mh + 1, T = 3, NS = 2 * T + 1;
   const obst: number[] = [];
-  let obMax = 0;
-  if (Lb > 500 && !d.ref.sky && !d.ref.causeway) {
-    let bx0 = Infinity, bz0 = Infinity, bx1 = -Infinity, bz1 = -Infinity;
-    for (let k = 0; k < nb; k++) {
-      const bx = base[3 * k], bz = base[3 * k + 1];
-      if (bx < bx0) bx0 = bx;
-      if (bx > bx1) bx1 = bx;
-      if (bz < bz0) bz0 = bz;
-      if (bz > bz1) bz1 = bz;
-    }
-    const pad = Mh * (minor ? 32 : 44) + TABLE_CLEAR + 100;
-    obMax = tableObstaclesInRect(bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad, obst);
-    if (obMax > 0) {
-      const half = Lb / K / 2;
-      for (let q = 0; q < obst.length; q += 3) obst[q + 2] = Math.sqrt((obst[q + 2] + TABLE_CLEAR) ** 2 + half * half);
-      step = Math.max(step, Math.min(minor ? 32 : 44, (obMax + TABLE_CLEAR + half + 80) / (Mh - 3)));
-    }
-  }
+  const { step, obMax } = dpStep(d, base, Lb, obst);
   // T5-N03-b: keep off the megaport pads (the terminal's own access spur starts at its gate: exempt)
   const portList: PortSite[] = [];
   if (Lb > 500 && !d.ref.sky && !d.ref.causeway && !d.a.key.startsWith('g:port.') && !d.b.key.startsWith('g:port.')) {

@@ -1,6 +1,6 @@
 import type { CorridorSegment } from '../../core/genTypes';
 import { allEdgesNearRect } from './net';
-import { KIND_NAMES, getRoute, type EdgeRoute } from './route';
+import { KIND_NAMES, getRoute, routeMayMeet, type EdgeRoute } from './route';
 import { checkSeed, onSeedChange } from './terrainSample';
 import { airportPadSegments } from '../../features/airports/gen';
 import { arenaPadSegments } from '../../features/arenas/gen';
@@ -47,6 +47,9 @@ export function corridorsInRect(minX: number, minZ: number, maxX: number, maxZ: 
   // its other corridors (terrain workers would lose all carving there, B26's main-thread trunks their road clearance)
   for (const e of allEdgesNearRect(minX, minZ, maxX, maxZ, 0, { country, onError: report })) {
     if (FAILED.has(e.key)) continue;
+    // ASK-T1 (Z09-d): an edge whose conservative hull misses the rect is never routed (a region's first touch routed
+    // every edge within ~3 km: 0.5–1.7 s per terrain worker on a teleport arrival)
+    if (!routeMayMeet(e.key, minX, minZ, maxX, maxZ)) continue;
     let r: EdgeRoute | null;
     try {
       r = getRoute(e.key);

@@ -5,7 +5,7 @@ import { edgeDescAny } from './net';
 import { countryCellKeys, getCNode } from './country';
 import { H, WATER, checkSeed, onSeedChange, roadStyleAt, sampleStats, waterLevelAt } from './terrainSample';
 import { PARK, placeFeaturesGen, type Features } from './features';
-import { planGen, type PlanOut } from './plan';
+import { planGen, planHull, type PlanOut } from './plan';
 import { len2 } from '../../core/math';
 
 /**
@@ -631,16 +631,73 @@ export function getRoute(key: string): EdgeRoute | null {
   return r.value;
 }
 
+// ───────────────────────────── ASK-T1 (Z09-d): route hulls ─────────────────────────────
+/** m around the hull's centreline bound: formation half widths, rest stops / lay-bys, stunt-park pads, mega lanes. */
+const HULL_MARGIN = 320;
+const hullCache = new Map<string, Float64Array | null>();
+onSeedChange(() => hullCache.clear());
+const HULL_TMP = new Float64Array(4);
+
+/**
+ * A CONSERVATIVE ABSOLUTE bbox [minX, minZ, maxX, maxZ] of an edge's route (segments, features) without routing it
+ * (no terrain samples: plan.ts planHull), memoized; null when the edge does not exist or its hull fails (callers
+ * route it then). A cached route's real bbox is tighter: `routeMayMeet` uses it first.
+ */
+export function routeHull(key: string): Float64Array | null {
+  checkSeed();
+  const c = hullCache.get(key);
+  if (c !== undefined) return c;
+  let h: Float64Array | null = null;
+  try {
+    const d = edgeDescAny(key);
+    if (d) h = Float64Array.from(planHull(d, HULL_MARGIN, HULL_TMP));
+  } catch {
+    h = null;
+  }
+  hullCache.set(key, h);
+  if (hullCache.size > 6000) {
+    let n = 1500;
+    for (const k of hullCache.keys()) {
+      hullCache.delete(k);
+      if (--n <= 0) break;
+    }
+  }
+  return h;
+}
+
+/** False only when the edge's route surely misses the ABSOLUTE rectangle (cached route bbox, else its hull): such an
+ * edge needs no routing for a rect query. Never wrong the other way (true when unsure). */
+export function routeMayMeet(key: string, minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+  const r = peekRoute(key);
+  if (r !== undefined) return !!r && !(r.maxX < minX || r.minX > maxX || r.maxZ < minZ || r.minZ > maxZ);
+  const h = routeHull(key);
+  return !h || !(h[2] < minX || h[0] > maxX || h[3] < minZ || h[1] > maxZ);
+}
+
 // ───────────────────────────── R01: country roads vs highways ─────────────────────────────
 /** Highway routes whose bounding box may meet a country edge (routed inline, time-sliced, when not cached yet). */
 function* highwaysAround(d: EdgeDesc): Generator<void, EdgeRoute[]> {
   const pad = len2(d.b.x - d.a.x, d.b.z - d.a.z) * 0.3 + 500;
-  const minX = Math.min(d.a.x, d.b.x) - pad, maxX = Math.max(d.a.x, d.b.x) + pad;
-  const minZ = Math.min(d.a.z, d.b.z) - pad, maxZ = Math.max(d.a.z, d.b.z) + pad;
+  let minX = Math.min(d.a.x, d.b.x) - pad, maxX = Math.max(d.a.x, d.b.x) + pad;
+  let minZ = Math.min(d.a.z, d.b.z) - pad, maxZ = Math.max(d.a.z, d.b.z) + pad;
+  // ASK-T1 (Z09-d): only highways that can reach this edge's own plan hull matter (the avoid cost is sampled at its
+  // DP stations, crossings lie on its polyline; + 100 m > the widest highway formation + avoid band) → fewer
+  // neighbouring highways routed on a region's first touch
+  try {
+    const h = planHull(d, 100, HULL_TMP);
+    minX = Math.max(minX, h[0]);
+    minZ = Math.max(minZ, h[1]);
+    maxX = Math.min(maxX, h[2]);
+    maxZ = Math.min(maxZ, h[3]);
+  } catch {
+    /* keep the chord box */
+  }
   const out: EdgeRoute[] = [];
   for (const e of edgesNearRect(minX, minZ, maxX, maxZ, 0)) {
     let r = peekRoute(e.key);
     if (r === undefined) {
+      if (!routeMayMeet(e.key, minX, minZ, maxX, maxZ)) continue; // ASK-T1 (Z09-d): its hull misses: never routed
+
       r = yield* routeGen(e.key);
       storeRoute(e.key, r);
     }
