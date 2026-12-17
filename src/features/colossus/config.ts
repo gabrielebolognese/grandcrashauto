@@ -7,7 +7,7 @@ export const COLOSSUS = defineFeatureConfig('colossus', {
   /** Boom: luff range deg (negative = wheel below the crawlers), luff rate deg/s, slew limit deg, slew rate deg/s. */
   boom: { minDeg: -14, maxDeg: 22, rateDeg: 3, godRateDeg: 8, slewMaxDeg: 115, slewDeg: 5, godSlewDeg: 14, startDeg: -3 },
   /** Bucket wheel: spin rpm, bite (D01 impact radius / impulse), bites per s cap, eaten chunks per bite. */
-  wheel: { rpm: 3, biteR: 3.5, biteImpulse: 48, bitesPerS: 10, pointsPerStep: 4, liftS: 2 },
+  wheel: { rpm: 3, biteR: 3.5, biteImpulse: 48, bitesPerS: 10, pointsPerStep: 2, liftS: 2 },
   /** Crawlers: crush query period s, building impact radius / impulse, vehicle crush. */
   crawler: { period: 0.1, bldR: 8, bldImpulse: 38, shake: 0.15, pushOut: 9 },
   /** Boom / mast sweep through buildings (D01 impact every period). */

@@ -18,7 +18,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `Machine.ts`: one kinematic body, 11 colliders (upper ones re-posed per step WrtParent), collision bit
     `G_COLOSSUS = 1 << 12` (the wheel collider ignores DEBRIS: bites spawn debris inside it). Ground fit = plane through
     the 3 crawler groups (3 samples each, my own trench segments bridged at their bench level). Bites: 20 rim points,
-    4 per step, token bucket 10/s: soil under the ground → belt; fleet car → `Conveyor.grab` (kinematic rider round the
+    2 per step, token bucket 10/s: soil under the ground → belt; fleet car → `Conveyor.grab` (kinematic rider round the
     rim then along the belt, dynamic off the end; > 4 = crushed slab); traffic → `traffic.crush` + slab; D01 query →
     impact 48 r 3.5 `noDedupe` (dedupe is position-only!). Crawlers: OBB shape query 1 group / 2 steps (fleet crush +
     sideways shove, traffic crush, props), D01 impact at the leading end; boom / cw / discharge sweep D01 every 0.25 s.
