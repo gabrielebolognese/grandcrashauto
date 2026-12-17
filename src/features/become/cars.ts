@@ -188,7 +188,7 @@ export function halfWidthOf(ctx: GameContext, id: string): number {
 }
 
 /** The V01 def that looks like the car you drive (the generated def itself, else your garage model's look-alike) + its scale. */
-function twinDef(ctx: GameContext): { def: VehicleDef; scale: number } | null {
+export function twinDef(ctx: GameContext): { def: VehicleDef; scale: number } | null {
   const fl = ctx.fleet;
   const v = ctx.vehicle;
   if (!fl) return null;

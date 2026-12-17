@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 659 · 2026-12-17
+Endpoint version: 660 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6810,6 +6810,65 @@ Filmable scene (the crash plays in the corner while you drive):
 `fly jumbo target lake in 14; teleport downtown; feeds show plane; wait 16`
 Control room: `feeds wall on; meteors shower; wait 20; feeds wall off`
 
+### T2-N03 · Time loops (crash into your past selves)
+
+A one-person stunt crew. Start a take, do a run (drive, fly, run on foot, fly as the hero), end it: next time the
+world rewinds (a chromatic smear + reverse whoosh), counts 3-2-1 with your previous takes frozen at their start poses
+(game time held at 0), and on GO every past take plays again as a **REAL vehicle / plane / person on its exact recorded
+line** while you record the next take alongside it. Up to 8 takes (phones 4). A past self is "on rails" (kinematic,
+within centimetres of the recording) until something knocks it off: a car / body closing in on it with enough momentum
+(caught BEFORE the hit, so the crash is momentum-true), a D01 blast / bullet / beam, a NEW obstacle in its path (a
+10 Hz probe compared with what the take saw: a fresh wreck, a spawned wall), a contact force above 25 kN, or its own
+recorded crash (released 0.15 s before the impact, so it crashes for real into whatever is there NOW). From then on
+it is pure physics with its recorded velocity, so every loop plays out differently. Its own recorded explosion replays
+only while it is still on rails. A track that runs out hands the car / plane on (it rolls / flies on as ordinary
+traffic). The first knock-off within 60 m of the camera dips to 0.3× for 1 s.
+
+Looks: each take has a colour: a pulsing hologram halo under the self, a ghost-ribbon trail while on rails, a "T2"
+tag over the 4 nearest ("T2 · REAL" once knocked off, the halo flashes white and swells away). The top pill reads
+`● REC TAKE 3 · 12.4 / 60 s` (or `LOOP · 4.2 s`) with a colour dot per take (hollow = knocked off last loop).
+**PARADOX**: wreck a past self BEFORE the moment a later take still needed it (a later take's recorded path came
+within 10 m of it afterwards) and the screen tears (glitch slices, 0.4 s freeze, a PARADOX stamp) and those later
+takes wobble out of sync for 3 s. `loops paradox off` to disable.
+
+Kinds: cars (your car and its paint, every V01 fleet vehicle you became, `car.*`, `trucks.*` as their tractor) =
+V01 fleet bodies; planes and jets = P04 sky planes under `skyTraffic.control` (a missile / hit = it falls and breaks
+up); the hero and on foot = a C01 character + a kinematic capsule (knocked off = a C03 ragdoll launch; the hero gets
+up). Ships, machines and the editor are not recorded. Becoming something else, resetting or teleporting ends the
+take there. "Rewind the world too" (on by default) runs D01's restoreAll (buildings, glass, scatter heal) and Z05's
+cleanup every loop; off = the previous loop's wrecks stay (up to 16) and the new loop crashes into them.
+
+Controls: PC `,` (comma) = start a take / end it · hold `,` 0.6 s = loop again · Tab → Time → Time loops (● REC, Loop
+again, Watch, Take list, toggles, length, Clear all). Pad: GOD → Time → Time loops; while recording the context button
+shows END TAKE: DIRECTOR (or O) ends the take. Phone: ☰ GOD → Time → Time loops → ● REC; the red ■ STOP chip ends the
+take (hold = loop), the ⟲ LOOP chip loops again (hold = new take).
+
+| Command | Effect |
+|---|---|
+| `loops take` | start a take: rewind + 3-2-1 + record (again while recording = end it) |
+| `loops end` | end the take (kept; during the countdown = cancel) |
+| `loops go` | rewind, every take plays again, you keep control (drive among them) |
+| `loops watch` | the same, you spectate: the F03 director follows one past self after another |
+| `loops list` · `loops panel` | the takes (playable, seconds, how each was knocked off) · the on-screen take list |
+| `loops mute 2` · `loops solo 3` · `loops remove 1` · `loops clear` | per take (numbers from `loops list`) |
+| `loops keep on\|off` | new takes start where you are (default) · off = beside take 1's start |
+| `loops world on\|off` | rewind the world too (default on) · off = the chaos accumulates |
+| `loops length 30` | take length limit, 10–60 s (`CONFIG.features.timeloops.maxSeconds`) |
+| `loops paradox on\|off` | the PARADOX tear |
+
+`gca.json().features.timeloops` = `{ takes: [{ id, playable, seconds, knocked, muted, solo }], recording, looping,
+phase: 'idle'|'rewind'|'countdown'|'run', t, rec, selves: [{ take, state: 'frozen'|'rail'|'free'|'gone', why }],
+settings: { keep, world, paradox, length }, stats, kb }`. Event `timeloops.knock { take, why, position }`.
+
+Timing for scripts: `loops take` returns at once; the rewind (0.5 s) + countdown (3 s, real time; game time is held
+at 0 so `wait` does not advance during it: use real-time pauses or `wait 4` after it, which starts counting at GO)
+come before recording starts. `loops go` / `loops watch` use a 1.5 s countdown.
+
+Filmable scene (an agent T-bones its own first car): `car; teleport downtown; loops clear; loops take; wait 1;
+keys w 6; loops end; loops take; wait 1; turn 90; keys w 6; loops end; loops watch; wait 8`. Bigger: take 1 a bus
+across the bridge (`become fleet.bus`), take 2 a sports car off the ramp onto its roof, take 3 `become plane.viper`
+and shoot both down, then `loops watch` while the director cuts between them.
+
 ### U01 · One control scheme
 
 What it is: one grammar of controls for every machine. The same key, pad button and thumb spot always mean the same
@@ -8770,6 +8829,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v660 · 2026-12-17:** Press , (comma) to record a take, , again to end it; your next take plays alongside a REAL replay of the last one that crashes for real when you hit it (hold , = loop, loops watch = director cuts). Tab → Time → Time loops.
 
 - **v659 · 2026-12-17:** Lean a bike past 44° at speed and the footpeg drags sparks; after a crash a toast tells how far the rider was thrown (with a NEW RECORD marker). Try: bike sport, then corner hard or hit a wall.
 

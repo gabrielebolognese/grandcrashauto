@@ -1,0 +1,317 @@
+/* T2-N03 · Time loops: take HUD, countdown, rewind smear, PARADOX tear, past-self tags, take list. No backdrop-filter. */
+.tl-root {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 7;
+  font-family: var(--font-ui, system-ui, sans-serif);
+  color: #fff;
+}
+.tl-hud {
+  position: absolute;
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 10px;
+  border-radius: 999px;
+  background: rgba(20, 12, 34, 0.72);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 6px 18px rgba(10, 6, 24, 0.35);
+}
+.tl-root.tl-show .tl-hud {
+  display: flex;
+}
+.tl-hud .tl-rec {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ff3b3b;
+  box-shadow: 0 0 10px #ff3b3b;
+  animation: tl-blink 1s steps(2) infinite;
+}
+.tl-hud.loop .tl-rec {
+  background: #9ee0ff;
+  box-shadow: 0 0 10px #9ee0ff;
+  animation: none;
+  border-radius: 2px;
+}
+.tl-dots {
+  display: flex;
+  gap: 3px;
+}
+.tl-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  background: currentColor;
+}
+.tl-dots i.off {
+  opacity: 0.35;
+}
+.tl-dots i.hit {
+  background: transparent;
+}
+@keyframes tl-blink {
+  50% {
+    opacity: 0.15;
+  }
+}
+.tl-count {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  font-size: 120px;
+  font-weight: 900;
+  line-height: 1;
+  text-shadow: 0 0 30px rgba(120, 200, 255, 0.9), 0 6px 0 rgba(0, 0, 0, 0.35);
+  opacity: 0;
+}
+.tl-count.pop {
+  animation: tl-pop 0.9s ease-out forwards;
+}
+.tl-count.go {
+  color: #9effb0;
+  text-shadow: 0 0 34px rgba(80, 255, 140, 0.95), 0 6px 0 rgba(0, 0, 0, 0.35);
+}
+.tl-count small {
+  display: block;
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  text-align: center;
+  margin-top: 6px;
+  opacity: 0.85;
+}
+@keyframes tl-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.8);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.9);
+  }
+}
+/* the rewind: chromatic smear stripes rushing right-to-left + a cold flash */
+.tl-smear {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  background:
+    repeating-linear-gradient(0deg, rgba(255, 40, 90, 0.16) 0 3px, transparent 3px 9px),
+    repeating-linear-gradient(0deg, transparent 0 4px, rgba(40, 220, 255, 0.16) 4px 7px, transparent 7px 13px),
+    radial-gradient(ellipse at center, rgba(180, 230, 255, 0.05) 30%, rgba(30, 10, 60, 0.55) 100%);
+  background-size: 100% 100%, 100% 100%, 100% 100%;
+  mix-blend-mode: screen;
+}
+.tl-smear.on {
+  animation: tl-smear 0.55s ease-in-out forwards;
+}
+@keyframes tl-smear {
+  0% {
+    opacity: 0;
+    transform: translateX(0) skewX(0deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translateX(-4%) skewX(-8deg);
+  }
+  60% {
+    opacity: 0.9;
+    transform: translateX(3%) skewX(6deg);
+    filter: hue-rotate(90deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0) skewX(0deg);
+  }
+}
+.tl-flash {
+  position: absolute;
+  inset: 0;
+  background: #dff4ff;
+  opacity: 0;
+}
+.tl-flash.on {
+  animation: tl-flash 0.5s ease-out forwards;
+}
+@keyframes tl-flash {
+  0% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+/* PARADOX: torn horizontal slices + a stamp */
+.tl-paradox {
+  position: absolute;
+  inset: 0;
+  display: none;
+}
+.tl-paradox.on {
+  display: block;
+}
+.tl-paradox b {
+  position: absolute;
+  left: -5%;
+  width: 110%;
+  background: linear-gradient(90deg, rgba(255, 0, 80, 0.55), rgba(0, 240, 255, 0.55));
+  mix-blend-mode: difference;
+  animation: tl-tear 0.12s steps(2) infinite;
+}
+@keyframes tl-tear {
+  50% {
+    transform: translateX(6%);
+  }
+}
+.tl-stamp {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%) rotate(-8deg);
+  padding: 6px 22px;
+  border: 6px solid #ff2d55;
+  color: #ff2d55;
+  font-size: 64px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  background: rgba(10, 0, 20, 0.35);
+  text-shadow: 3px 0 #00e5ff, -3px 0 #ff2d55;
+  animation: tl-stamp 1.6s ease-out forwards;
+}
+.tl-stamp small {
+  display: block;
+  font-size: 15px;
+  letter-spacing: 0.16em;
+  text-align: center;
+  color: #fff;
+}
+@keyframes tl-stamp {
+  0% {
+    transform: translate(-50%, -50%) rotate(-8deg) scale(2.2);
+    opacity: 0;
+  }
+  12% {
+    transform: translate(-50%, -50%) rotate(-8deg) scale(1);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.tl-tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 1px 7px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #10081c;
+  white-space: nowrap;
+  visibility: hidden;
+  will-change: transform;
+}
+.tl-tag.free {
+  background: #fff !important;
+}
+/* take list */
+.tl-panel {
+  position: absolute;
+  right: 14px;
+  top: 96px;
+  width: min(360px, calc(100vw - 28px));
+  max-height: calc(100vh - 140px);
+  overflow: auto;
+  display: none;
+  pointer-events: auto;
+  border-radius: 16px;
+  background: rgba(22, 14, 38, 0.94);
+  box-shadow: 0 14px 40px rgba(8, 4, 20, 0.55);
+  padding: 10px 12px 12px;
+  font-size: 14px;
+}
+.tl-panel.on {
+  display: block;
+}
+.tl-panel h3 {
+  margin: 2px 0 8px;
+  font-size: 15px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.tl-panel h3 button {
+  font-size: 16px;
+}
+.tl-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.tl-row .c {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  flex: none;
+}
+.tl-row .n {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-row .n small {
+  opacity: 0.6;
+  margin-left: 4px;
+}
+.tl-panel button {
+  pointer-events: auto;
+  border: 0;
+  border-radius: 9px;
+  padding: 6px 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  min-width: 34px;
+}
+.tl-panel button.on {
+  background: #ffd84e;
+  color: #1a1030;
+}
+.tl-panel .tl-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tl-panel .tl-foot button.rec {
+  background: #ff3b3b;
+}
+.tl-panel .tl-empty {
+  opacity: 0.7;
+  padding: 8px 0;
+}
