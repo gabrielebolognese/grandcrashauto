@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 698 · 2026-12-17
+Endpoint version: 699 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9359,6 +9359,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v699 · 2026-12-17:** Long flights no longer pile up highway-carving data in memory: the terrain's corridor cache is compacted and forgets cells left far behind. Nothing to press, flights over 100 km just stay lean.
 
 - **v698 · 2026-12-17:** B19: the Megastructure wastes' 2 km ziggurat arcologies now collapse floor by floor: crash a plane into one (or bomb a tier) and the tiers pancake one after another in curtains of dust. Try 'arcology go air; wait 4; arcology collapse' or Tab → Chaos → Megastructure wastes → Bring down the nearest arcology.
 

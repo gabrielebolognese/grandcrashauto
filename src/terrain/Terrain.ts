@@ -364,6 +364,7 @@ export class Terrain implements ITerrain {
     const camZ = cam.position.z + off.z;
     const camY = cam.position.y;
     this.camAbs.set(camX, camY, camZ);
+    if ((this.frame & 255) === 0 && this.corrCache.size) this.pruneCorridors(camX, camZ); // Z08-f
     if (this.frame % 4 === 1) {
       const g = this.colliders.heightAt(camX, camZ);
       this.groundUnderCam = g === g ? g : sampleTerrain(camX, camZ, this.info);
@@ -481,10 +482,24 @@ export class Terrain implements ITerrain {
     let c = this.corrCache.get(k);
     if (!c) {
       c = CorridorSet.forRect(i * cs, j * cs, (i + 1) * cs, (j + 1) * cs);
+      if (this.corrCache.size >= 32) this.pruneCorridors(ax, az);
       if (this.corrCache.size > 64) this.corrCache.delete(this.corrCache.keys().next().value!);
       this.corrCache.set(k, c);
     }
     return c;
+  }
+
+  /** Z08-f: drop cached corridor cells farther than ~1.5 km from (ax, az) (ABSOLUTE): a long flight leaves none behind. */
+  private pruneCorridors(ax: number, az: number): void {
+    const cs = 256;
+    const R = 1536;
+    for (const k of this.corrCache.keys()) {
+      const i = Math.floor(k / 80000) - 40000;
+      const j = (k % 80000) - 40000;
+      const dx = (i + 0.5) * cs - ax;
+      const dz = (j + 0.5) * cs - az;
+      if (dx * dx + dz * dz > R * R) this.corrCache.delete(k);
+    }
   }
 
   private heightAbs(ax: number, az: number): number {

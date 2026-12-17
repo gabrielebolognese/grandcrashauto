@@ -40,7 +40,11 @@ const MAXN = 64;
 /** Corridor segments of one rectangle, binned for fast per-sample lookup. */
 export class CorridorSet {
   readonly segs: CorridorSegment[];
-  private bins: Int32Array[] = [];
+  /** CSR bins (Z08-f: one flat array instead of 64 tiny Int32Arrays per set): bin b = idx[start[b] .. start[b+1]). */
+  private binStart: Int32Array | null = null;
+  private binIdx: Int32Array | null = null;
+  private binLo = 0;
+  private binHi = 0;
   private B = 8;
   private minX: number;
   private minZ: number;
@@ -51,9 +55,9 @@ export class CorridorSet {
   /** distance (m) from the sample to the nearest segment's paved edge (negative = on the formation). */
   edgeDist = 1e9;
   // scratch
-  private cand = new Int32Array(MAXN);
-  private candD = new Float64Array(MAXN);
-  private candT = new Float64Array(MAXN);
+  private static cand = new Int32Array(MAXN);
+  private static candD = new Float64Array(MAXN);
+  private static candT = new Float64Array(MAXN);
 
   constructor(segs: CorridorSegment[], minX: number, minZ: number, maxX: number, maxZ: number) {
     this.segs = segs;
@@ -62,18 +66,34 @@ export class CorridorSet {
     this.bw = Math.max(1, (maxX - minX) / this.B);
     this.bh = Math.max(1, (maxZ - minZ) / this.B);
     if (!segs.length) return;
-    const lists: number[][] = [];
-    for (let i = 0; i < this.B * this.B; i++) lists.push([]);
-    for (let s = 0; s < segs.length; s++) {
-      const g = segs[s];
-      const m = g.halfWidth + FORMATION_PAD + CARVE_MARGIN;
-      const i0 = Math.max(0, Math.floor((Math.min(g.ax, g.bx) - m - minX) / this.bw));
-      const i1 = Math.min(this.B - 1, Math.floor((Math.max(g.ax, g.bx) + m - minX) / this.bw));
-      const j0 = Math.max(0, Math.floor((Math.min(g.az, g.bz) - m - minZ) / this.bh));
-      const j1 = Math.min(this.B - 1, Math.floor((Math.max(g.az, g.bz) + m - minZ) / this.bh));
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) lists[j * this.B + i].push(s);
+    const NB = this.B * this.B;
+    const start = new Int32Array(NB + 1);
+    // two passes (count, then fill) so no per-bin arrays are kept
+    let fill: Int32Array | null = null;
+    let cur: Int32Array | null = null;
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass === 1) {
+        for (let b = 0; b < NB; b++) start[b + 1] += start[b];
+        fill = new Int32Array(start[NB]);
+        cur = start.slice(0, NB);
+      }
+      for (let s = 0; s < segs.length; s++) {
+        const g = segs[s];
+        const m = g.halfWidth + FORMATION_PAD + CARVE_MARGIN;
+        const i0 = Math.max(0, Math.floor((Math.min(g.ax, g.bx) - m - minX) / this.bw));
+        const i1 = Math.min(this.B - 1, Math.floor((Math.max(g.ax, g.bx) + m - minX) / this.bw));
+        const j0 = Math.max(0, Math.floor((Math.min(g.az, g.bz) - m - minZ) / this.bh));
+        const j1 = Math.min(this.B - 1, Math.floor((Math.max(g.az, g.bz) + m - minZ) / this.bh));
+        for (let j = j0; j <= j1; j++)
+          for (let i = i0; i <= i1; i++) {
+            const k = j * this.B + i;
+            if (fill) fill[cur![k]++] = s;
+            else start[k + 1]++;
+          }
+      }
     }
-    this.bins = lists.map((l) => Int32Array.from(l));
+    this.binIdx = fill;
+    this.binStart = start;
   }
 
   static forRect(minX: number, minZ: number, maxX: number, maxZ: number): CorridorSet {
@@ -84,25 +104,32 @@ export class CorridorSet {
     return this.segs.length === 0;
   }
 
-  private bin(ax: number, az: number): Int32Array | null {
-    if (!this.segs.length) return null;
+  /** Selects the bin of (ax, az): its entries are binIdx[binLo .. binHi). False when empty. */
+  private bin(ax: number, az: number): boolean {
+    if (!this.binStart) return false;
     let i = Math.floor((ax - this.minX) / this.bw);
     let j = Math.floor((az - this.minZ) / this.bh);
     i = i < 0 ? 0 : i >= this.B ? this.B - 1 : i;
     j = j < 0 ? 0 : j >= this.B ? this.B - 1 : j;
-    return this.bins[j * this.B + i];
+    const b = j * this.B + i;
+    this.binLo = this.binStart[b];
+    this.binHi = this.binStart[b + 1];
+    return this.binHi > this.binLo;
   }
 
   /** Carve the natural height `h` at (ax, az). Sets `kind` and `edgeDist`. */
   carve(h: number, ax: number, az: number): number {
     this.kind = CARVE.none;
     this.edgeDist = 1e9;
-    const list = this.bin(ax, az);
-    if (!list || !list.length) return h;
+    if (!this.bin(ax, az)) return h;
+    const list = this.binIdx!;
     const segs = this.segs;
+    const cand = CorridorSet.cand;
+    const candD = CorridorSet.candD;
+    const candT = CorridorSet.candT;
     // gather segments within influence
     let nc = 0;
-    for (let k = 0; k < list.length && nc < MAXN; k++) {
+    for (let k = this.binLo; k < this.binHi && nc < MAXN; k++) {
       const s = list[k];
       const g = segs[s];
       const dx = g.bx - g.ax;
@@ -117,26 +144,26 @@ export class CorridorSet {
       // insertion sort by descending distance (farthest first); ties broken by segment coordinates
       let p = nc++;
       while (p > 0) {
-        const q = this.cand[p - 1];
-        const dq = this.candD[p - 1];
+        const q = cand[p - 1];
+        const dq = candD[p - 1];
         if (dq > d || (dq === d && cmpSeg(segs[q], g) > 0)) break;
-        this.cand[p] = q;
-        this.candD[p] = dq;
-        this.candT[p] = this.candT[p - 1];
+        cand[p] = q;
+        candD[p] = dq;
+        candT[p] = candT[p - 1];
         p--;
       }
-      this.cand[p] = s;
-      this.candD[p] = d;
-      this.candT[p] = t;
+      cand[p] = s;
+      candD[p] = d;
+      candT[p] = t;
     }
     if (!nc) return h;
     const h0 = h;
     let formation = false;
     let tunnelPass = false;
     for (let k = 0; k < nc; k++) {
-      const g = segs[this.cand[k]];
-      const d = this.candD[k];
-      const t = this.candT[k];
+      const g = segs[cand[k]];
+      const d = candD[k];
+      const t = candT[k];
       const edge = d - g.halfWidth;
       if (edge < this.edgeDist) this.edgeDist = edge;
       if (g.kind === 'tunnel') {
@@ -159,11 +186,11 @@ export class CorridorSet {
     }
     if (tunnelPass) {
       for (let k = 0; k < nc; k++) {
-        const g = segs[this.cand[k]];
+        const g = segs[cand[k]];
         if (g.kind !== 'tunnel') continue;
-        const t = this.candT[k];
+        const t = candT[k];
         if (t <= 0 || t >= 1) continue;
-        const edge = this.candD[k] - g.halfWidth;
+        const edge = candD[k] - g.halfWidth;
         if (edge > 4) continue;
         const yr = g.ya + (g.yb - g.ya) * t;
         const cover = yr + TUNNEL_COVER;
@@ -178,10 +205,10 @@ export class CorridorSet {
 
   /** Distance (m) from (ax, az) to the nearest segment's paved edge (scatter avoidance). 1e9 when none near. */
   edgeDistance(ax: number, az: number): number {
-    const list = this.bin(ax, az);
-    if (!list || !list.length) return 1e9;
+    if (!this.bin(ax, az)) return 1e9;
+    const list = this.binIdx!;
     let best = 1e9;
-    for (let k = 0; k < list.length; k++) {
+    for (let k = this.binLo; k < this.binHi; k++) {
       const g = this.segs[list[k]];
       const dx = g.bx - g.ax;
       const dz = g.bz - g.az;

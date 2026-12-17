@@ -962,3 +962,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `CONFIG.terrain.mobile` (phones only, every preset): lodRadiusMul 0.7 (≈ half the tiles per quadtree ring),
   altitudeView 1.0, maxViewDistance 5500, scatter radius × 0.8, tree LOD band edges (lod0/lod1) × 0.75
   (Terrain.update lod0/viewDist, Scatter.radius()/bandMul()). Re-measure with T1's phone tour; tune live in ?debug.
+
+- ASK-T1-mxqu6i5x (Z08-f flight leak: 0.6 MB Int32Array retained at carve.ts CorridorSet ctor): each CorridorSet kept
+  64 tiny per-bin Int32Arrays (+ 3 scratch arrays), and Terrain.corrCache (main-thread height fallback, 256 m cells)
+  held up to 65 sets. Now: bins are CSR (`binStart` + one `binIdx`, 2 arrays per set, built in two passes), the
+  candidate scratch is static (carve is synchronous, never re-entrant), and corrCache drops cells > 1.5 km from the
+  query point on insert (size ≥ 32) and from the camera every 256 frames (`Terrain.pruneCorridors`). Not re-measured
+  (build-don't-test): T1's `node scripts/perf/leak.mjs --mode flight --minutes 10` re-checks.
