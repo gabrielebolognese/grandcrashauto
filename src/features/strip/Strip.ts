@@ -117,6 +117,8 @@ export class Strip {
   sound: StripSound | null = null;
   crowds: StripCrowds | null = null;
   private hidden = false;
+  /** performance.now() until which the near build waits for its shader warm-up (0 = ready) */
+  private warmAt = 0;
   private nearVisible = false;
   private readonly tubeOn = new THREE.Color();
   private readonly tubeOffC = new THREE.Color(0.035, 0.03, 0.04);
@@ -304,10 +306,20 @@ export class Strip {
     // 7 · gameplay parts (slot machine, roulette, fountain…)
     for (const p of this.parts) if (p.build) yield* p.build(this);
     // shader programs before the first show (compileAsync with the real lights / target)
+    // the near objects show once their programs are ready (or after 4 s at the latest)
+    this.warmAt = performance.now() + 4000;
     try {
-      void prewarm(ctx, this.root);
+      const vis = this.nearObjects.concat(this.deck ?? [], this.batch ?? [], this.tubes ?? []);
+      for (const o of vis) o.visible = true;
+      prewarm(ctx, this.root)
+        .then(() => (this.warmAt = 0))
+        .catch(() => (this.warmAt = 0))
+        .finally(() => {
+          if (!this.nearVisible) for (const o of vis) o.visible = false;
+        });
+      for (const o of vis) o.visible = false;
     } catch {
-      /* warm-up is best effort */
+      this.warmAt = 0;
     }
     yield;
   }
@@ -771,7 +783,7 @@ export class Strip {
     }
     const R = STRIP.nearR * (this.phone ? 0.75 : 1);
     if (this.nearState === 0 && this.dist < R) this.startNear();
-    const near = this.nearState === 2 && this.dist < STRIP.lodR && !this.hidden;
+    const near = this.nearState === 2 && this.dist < STRIP.lodR && !this.hidden && (this.warmAt === 0 || performance.now() > this.warmAt);
     if (near !== this.nearVisible) {
       this.nearVisible = near;
       if (this.deck) this.deck.visible = near;

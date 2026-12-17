@@ -5,6 +5,7 @@ import { ringAt, sampleBiome } from '../../terrain/gen/field';
 import { hash2 } from '../../terrain/gen/noise';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { launchSiteClear } from '../rocket/siteFilter';
+import { PAD_STATE } from '../airports/padHook';
 
 /**
  * T5-N04 · Jackpot Strip: the PURE placement core (worker-safe: no three.js, no DOM, no main-thread state, and NO
@@ -53,6 +54,16 @@ const RES_V = new Float64Array(64);
  * local +Z of `yaw`) whose residuals (h + sign·G·v) have the smaller range.
  */
 function relief(ax: number, az: number, yaw: number, seed: number, nz: number): boolean {
+  // NATURAL heights (no airport pads): the same verdict on every thread whatever the caller's pad state
+  PAD_STATE.off++;
+  try {
+    return reliefNatural(ax, az, yaw, seed, nz);
+  } finally {
+    PAD_STATE.off--;
+  }
+}
+
+function reliefNatural(ax: number, az: number, yaw: number, seed: number, nz: number): boolean {
   const cs = Math.cos(yaw), sn = Math.sin(yaw);
   const S = STRIP_SITE;
   let n = 0;

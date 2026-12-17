@@ -1052,6 +1052,28 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Commands `mall [list|go doors|atrium|roof|deck|nearest|lockdown|tree|vault|carts|reset|info]`, places
     `mall-galleria-*`, `mall-nearest`, context buttons 🚨 LOCKDOWN / 🎄 TREE, god World ▸ Destruction + Galleria,
     spawnable `mall.carts`, Codex T5-N05, state `features.mall`, endpoint `features/T5-N05.md`.
+- **T5-N04 Jackpot Strip** (`src/features/strip/`, feature `strip`, slot postVehicle order 9, `ctx.features.strip`):
+  - `site.ts` PURE core with NO S01 / spurs import (country.ts imports it): `stripAccept` (dry, 3.6 × 0.9 km footprint
+    within ±18 m of a 1.5 % graded plane, NATURAL heights via PAD_STATE.off, clear of home + basins/mines + HIGHWAY
+    chords), `stripGuarantee` (flattest legal spot 12–28 km, desert bonus), `rawCandidate` (replicates S01's jitter /
+    salt / ring / biome rule), `stripKeepOut(x, z, m)` / `stripKeepOutSeg` = the R01 hook: country junction candidates,
+    lattice edges and T-links keep off strips (T5 lines in country.ts). `stripFrameYaw`: the frame's +Z runs DOWNHILL.
+  - `gen.ts`: S01 type `place.strip` (priority 18 = first guaranteed place; no S01 `gate`: own spur source
+    `g:strip.<key>.n|s`), `frameOf(site)` (memo), `deckY`, `stripPadSegments` (graded strips ya ≠ yb; in
+    corridors.ts + warmRegion PADS). Imported by siteGates.ts.
+  - `layout.ts` (strip frame), `geo.ts` (SG builder: position/normal/color/aGlow/aWin + ONE facade material with
+    classes window/neon/equalizer/gold/water/bulbs/chrome, DoubleSide; `STRIP_U.uGold/uFlicker`), `towers.ts` (8
+    silhouettes sliced into bands, each centred on its box: instance matrix = D03 frame), `signs.ts` (vector shapes +
+    stroke font, tube prisms), `far.ts` (silhouette + beam + dome).
+  - `Strip.ts`: root top-level unrotated; deck mesh rotated child; ONE BatchedMesh (bands, sign frames, extraGeos of the
+    parts: turntable, fence ×24, lever); ONE tube InstancedMesh; parentless colliders (deck slab = whole footprint, top
+    +0.1 over the deck plane, so the ball / cars never depend on terrain streaming). Near build sliced in ctx.tasks at
+    4.2 km, shows at 3.5 km after its prewarm (warmAt gate). Parts (`parts.ts`): Roulette, SlotMachine, Fountain, Show
+    (implosion + fireworks Points + rocket Clouds dust), StripTraffic (two knot roads `strip:<key>` looping with MIX_STRIP
+    limos / party buses: new traffic kinds + `Road.mix`), StripCrowds (C04 street areas).
+  - Context: in a car F / pad X through `ctx.carInteract` (INTERACT/HORN/CAM are all taken in car/foot by other
+    actions: registering them = boot error); touch buttons 🎰 SPIN / 🎱 RELEASE. Spawnables `strip.sign`, `strip.ball`
+    (`loose.ts`). Commands `strip [list|go …|spin|jackpot|release|implode <t>|fountain|reset [ball]|info]`.
 
 ## Gotchas
 - Highway `graph` is REPLACED (new object) on compaction: never cache `ctx.highways.graph` or its edge ids across
@@ -1167,6 +1189,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics budget's freezer. Both still have kinematic colliders (cars get shoved, planes crash into them).
 
 ## Follow-ups
+- T5-N04: Dice Stack dice are D03 segments (not own dynamic bodies bouncing on corners); the Liner rides D03 (no
+  bow-first slide); D07 detonators / F03 bigMoment not wired; implosion fireworks are our own Points (not F-fireworks).
+  Strip roads are not in nav A* (knot-road traffic only).
 - T5-N05 left (one smoke boot only, user rule): tune by eye (pane tint/opacity, shafts, strobe, door slide, tree fall
   speed, prop fling numbers in CONFIG.features.mall); flagship is 180 × 84 m (spec 240 × 140: the merged 2 × 3 cells
   are 129 × 199 m); highway mall builds are 5 coarse slices (buildShell is one ~10–20 ms step); props are analytic only

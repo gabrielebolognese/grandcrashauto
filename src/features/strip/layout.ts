@@ -133,8 +133,8 @@ export const GIANT = {
 export const PLACES = {
   sign: { x: -8, z: -1840, tx: 0, tz: 0 },
   roundabout: { x: -10, z: 700, tx: 0, tz: ROUND.z },
-  crown: { x: -92, z: -1300, tx: 0, tz: 0, up: 284 },
-  liner: { x: -90, z: 520, tx: 0, tz: 1400, up: 168 },
+  crown: { x: -92, z: -1300, tx: 0, tz: 0, up: 290 },
+  liner: { x: -90, z: 540, tx: 0, tz: 1400, up: 183 },
   lake: { x: -60, z: 1300, tx: 0, tz: LAKE.z },
   giant: { x: -8, z: 1040, tx: 92, tz: 1110 },
 } as const;
