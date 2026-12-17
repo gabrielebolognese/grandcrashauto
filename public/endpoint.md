@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 787 · 2026-12-17
+Endpoint version: 788 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10508,6 +10508,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v788 · 2026-12-17:** Skyshot Cannon: internal tidy-up and notes (no gameplay change). Try it: Tab ▸ Chaos ▸ Skyshot Cannon ▸ Fire me at the concert.
 
 - **v787 · 2026-12-17:** Fix: the last cube of a voxel blast no longer leaves a frozen ghost cube hanging in the air.
 

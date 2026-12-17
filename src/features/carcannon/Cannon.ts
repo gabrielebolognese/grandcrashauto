@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { G, groups } from '../../core/Physics';
+import { G, groups, RAPIER } from '../../core/Physics';
 import { libMaterial, sharedBasic } from '../../core/materials';
 import type { GameContext } from '../../game/contracts';
 

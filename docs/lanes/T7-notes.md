@@ -910,6 +910,40 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     target's scale (fx attaches in the object frame). PartDamage HP × s² (0.05–25), D01 radius × s. SizeRay: kind
     'plane' (z.sky id), aim ray falls back to a 3 km PLANE-only cast (`WW.planeRange`) when nothing is within 150 m;
     commands `size grow|shrink plane [times n]` (nearest real one), `size #id s` (absolute).
+- **Y01 SKYSHOT CANNON** `src/features/carcannon/` (feature `carcannon`, slot postVehicle, `ctx.features.carcannon` =
+  CarCannon; helper feature `carcannon-cam` (postCamera, no ids) calls `cameraRig.lateUpdate` while CANNON CAM rides).
+  - `Cannon.ts`: model = 5 meshes (base / turntable yaw / barrel under a trunnion pivot (pitch) + recoil slide / breech
+    door / beacon), vc.glossy merged geometry SHARED by every cannon (refcounted), 2 parentless static colliders (pad
+    cylinder, ramp slab). Frame: group at the turntable centre rotated by restYaw (+Z = rest barrel dir, ramp climbs from
+    −Z into the breech at restPitch 8°). Helpers boreAt / breechSeat / mouthAtRest / rampFoot / operatorPad (LOCAL).
+  - Fixed cannons built in init (or the first update once `world.data` exists): biggest 'park' wander area (rest yaw →
+    concert stage), airport = runway[0] middle + width/2 + 95 m on the side away from the terminal (clamped to bounds).
+    Places via a `registerPlace` provider (`skyshot-park|airport`, at the ramp foot). Spawnable `carcannon.skyshot`
+    (Machines, slope < 8°, max 3).
+  - `CarCannon.ts` state machine per operation: pick (U02 `map.pickPoint`) → manual (cancelled pick: steer/throttle or
+    moveX/moveY swing + range, DOM ladder) → aim (yaw 25°/s, pitch 12°/s) → ready → count (3-2-1, game time) → salvo /
+    flight. Player held by a per-fixed-step PIN (gravityScale 0, setTranslation/Rotation, zero vel) in the breech (ammo
+    me) or on the operator pad (other ammo); walker via `placeAt`. Drive-in = car within 4 m of the rest breech mouth;
+    F in car mode through the `ctx.carInteract` chain; LOAD/EXIT context button (car + foot). Input = X01 controls
+    LENT: new `Weapons.lend(lender | null, owner)` / `lendLabels()` keep weapon.fire / alt / wheel live + phone FIRE /
+    ALT / WEAPON visible with our labels, the weapons hold fire and leave the presses (we read `ctx.input` in
+    postVehicle, before X01). Hold FIRE through the countdown = salvo (6 random cars, jittered 60 m, each its own arc
+    at the barrel's pitch).
+  - `Shot.ts` (Shots): flights keep ABSOLUTE muzzle / target, LOCAL arc = abs − origin.offset per step. Trajectory
+    keeper = VELOCITY servo (arc velocity + clamp((arc − pos)·2, 30 m/s)) — decision: the spec's ≤ 3 m/s² force can't
+    beat ~100 m/s² of drag at 400 m/s. Impact = dv beyond gravity > 28 m/s after a step ('contact'), under
+    `world.groundHeightAt` ('ground'), or t > T + 0.25 ('end'); logged in `cannon info` (miss m, paths). Ragdolls ride
+    C03 `pin` toward the next arc point (limbs dangle); cows only get the launch velocity (no keeper, C05 has no API).
+    Tanker = V03 `spawnAi('tanker', …, 0, false)` rig, both bodies carried, impact = `fv.explode()` (V03 tanker boom).
+    Own MissileFx instance (ribbon restarted every 34 s: MAX_PTS ≈ 40 s), F15 `trackSupersonic` per flight.
+    Impact: D01 'impact' apply (radius clamp(√E/400, 6, 40), dp E/15000 ≤ 6000) + `fx.blast` (damage false) + D04
+    crater + dust / debris; then vehicle.explode / fleet explode.
+  - Streaming: Z09 `prepare(target, 300 m)` at fire; `game.setFocusOverride(lead pos)` while CANNON CAM rides non-me
+    ammo (and for you on foot); your car carries the focus itself. CannonCam = F03 override (aim → chase → apex side
+    shot + `game.slowMo(0.3, 1.5)` → ground cam beside/past the target last 2 s → 3.5 s hold), `shift()` for the origin.
+  - Commands `cannon park|airport|nearest|fire at …|target|ammo|arc|off|info` (aliases skyshot, carcannon),
+    `cannoncam on|off`; god Chaos → Skyshot Cannon; Codex Y01; fragment Y01.md; agent state `carcannon`.
+
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
   THREE.Vector3 / Quaternion works too): no target = a new object per call. NOGC-T7 (2026-12-16) moved every per-frame
@@ -982,6 +1016,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- Y01 open (never seen in a browser: build-don't-test): tune the cannon look (Cannon.ts geometry), breechSeat height
+  (`BORE_R - 1.0` under the axis), the pad pin height (+0.75), CannonCam framing (CC.camBack / camUp, apex side 70 m,
+  ground cam 34 m side + 46 m past). Park placement = park centre (trees may poke through the ramp). Not built:
+  scripts/scenarios/y01.mjs (lead rule), cow keeper (needs a C05 velocity API), the walker on the ramp collider (LOAD
+  button covers foot), Y07 space view for absurd shots (camera far plane only).
 - X08 open (never seen in a browser): tune CONFIG.features.weirdweapons (impactJPerDp, float numbers, crushK), the
   models' look / grip offsets (models.ts), the bubble shader. X08-c built (never seen in a browser: check a giant plane's
   pieces / fires line up, airport-phase giants sink their belly into the runway). Not built: the 400 t
