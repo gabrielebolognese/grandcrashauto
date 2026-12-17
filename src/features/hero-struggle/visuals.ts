@@ -76,7 +76,7 @@ export class ClashBall {
           // lightning veins crawling over the surface: thin ridges of a moving noise
           float v1 = abs(n3(vL * 3.0 + vec3(uTime * 4.0, -uTime * 3.1, uTime * 2.3)) - 0.5);
           float v2 = abs(n3(vL * 6.3 - vec3(uTime * 6.0)) - 0.5);
-          float vein = smoothstep(0.045, 0.0, v1) + 0.6 * smoothstep(0.03, 0.0, v2);
+          float vein = (1.0 - smoothstep(0.0, 0.045, v1)) + 0.6 * (1.0 - smoothstep(0.0, 0.03, v2));
           float flick = 0.75 + 0.25 * sin(uTime * 53.0 + vL.x * 9.0);
           vec3 col = vec3(1.0, 0.97, 0.92) * core * 3.2 + ki * (rim * 2.4 + 0.5) + (vec3(0.8, 0.9, 1.0) + ki) * vein * flick * 2.2;
           float a = clamp(core * 0.95 + rim * 0.7 + vein * 0.8, 0.0, 1.0) * uI;

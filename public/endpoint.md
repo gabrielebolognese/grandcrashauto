@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 685 · 2026-12-17
+Endpoint version: 686 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -9196,6 +9196,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v686 · 2026-12-17:** The clash ball's lightning veins render the same on every GPU (no reversed smoothstep).
 
 - **v685 · 2026-12-17:** hero clash now holds Vantor's beam mid-way while your answer charges, so the lock always forms in the middle.
 
