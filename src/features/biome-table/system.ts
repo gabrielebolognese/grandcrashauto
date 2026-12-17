@@ -6,13 +6,16 @@ import type { FeatureSystem } from '../../game/features';
 import { ROOM, RK, type RoomSet } from '../../terrain/gen/roomsets';
 import type { DamageHit } from '../damage/types';
 import { WonderDust } from '../wonders/Dust';
+import { RoomLife } from './ambient';
 import { CardHouse } from './cards';
+import { TableCollapse } from './collapse';
 import { TC } from './config';
 import { Dominoes } from './dominoes';
 import { Falls } from './falls';
 import { Furniture, GS, type SetRec } from './furniture';
 import { TABLE_UNIFORMS } from './material';
 import { TableSound } from './sound';
+import { CupSpill } from './spill';
 
 /**
  * B21 · the Giant's table system (`ctx.features.table`): the furniture (furniture.ts), its destruction (falls.ts,
@@ -29,6 +32,8 @@ declare module '../../core/events' {
     'table.fall': { phase: 'start' | 'land'; kind: string; ax: number; az: number; size: number };
     'table.dominoes': { phase: 'start' | 'done'; fallen: number; ax: number; az: number };
     'table.cards': { phase: 'start' | 'done'; ax: number; az: number };
+    'table.spill': { phase: 'start' | 'pour'; ax: number; az: number };
+    'table.collapse': { phase: 'leg' | 'start' | 'edge' | 'slam'; ax: number; az: number };
   }
 }
 
@@ -45,6 +50,9 @@ export class TableSystem implements FeatureSystem {
   readonly falls: Falls;
   readonly dominoes: Dominoes;
   readonly cards: CardHouse;
+  readonly spill: CupSpill;
+  readonly life: RoomLife;
+  readonly collapse: TableCollapse;
   /** B21 within 40 km of the camera (checked every second). */
   near = false;
   private nearT = 0;
@@ -61,7 +69,6 @@ export class TableSystem implements FeatureSystem {
   private velX = 0;
   private velZ = 0;
   private velY = 0;
-  private quality = '';
   readonly stats = { hits: 0, rams: 0, crushed: 0, shattered: 0 };
 
   constructor(readonly ctx: GameContext) {
@@ -71,6 +78,37 @@ export class TableSystem implements FeatureSystem {
     this.falls = new Falls(ctx, this.furniture);
     this.dominoes = new Dominoes(ctx, this.furniture);
     this.cards = new CardHouse(ctx, this.furniture);
+    this.spill = new CupSpill(ctx, this.furniture, this.dust, this.sound);
+    this.life = new RoomLife(ctx, this.furniture, this.dust, this.sound);
+    this.collapse = new TableCollapse(ctx, this.furniture);
+    this.spill.onToyLanded = (r, gi) => this.crushToy(r, gi);
+    this.furniture.onLeg = (r, leg) => this.collapse.breakLeg(r, leg);
+    this.collapse.show = {
+      leg: (r, _leg, at) => {
+        this.sound.boom(at, 600);
+        this.sound.clack(at, 900);
+        this.dust.impact(at.x, at.y, at.z, 120, 0.9, 6);
+        try {
+          this.ctx.damage?.debris.burst(at.clone(), { count: 18, size: 30, look: 'wood', color: 0x6a3e22, speed: 30 });
+        } catch {
+          /* D01 off */
+        }
+        this.ctx.events.emit('table.collapse', { phase: 'leg', ax: at.x + this.ctx.origin.offset.x, az: at.z + this.ctx.origin.offset.z });
+        this.ctx.events.emit('toast', { text: '🪵 a table leg snaps' });
+      },
+      start: (r) => {
+        this.spill.clearSet(r);
+        this.cupShatter(r);
+        const o = this.ctx.origin.offset;
+        _v.set(r.set.ax - o.x, r.set.topY, r.set.az - o.z);
+        this.sound.clack(_v, 2500);
+        this.request(_v, 8, 'table.collapse', 2500);
+        this.ctx.events.emit('table.collapse', { phase: 'start', ax: r.set.ax, az: r.set.az });
+        this.ctx.events.emit('toast', { text: `🍽️ the ${r.set.name} is coming down: 2,500 m of table top tilting off its legs` });
+      },
+      edge: (r, pts) => this.slamPts(r, pts, 1600, 'edge'),
+      slam: (r, pts) => this.slamPts(r, pts, 2600, 'slam'),
+    };
     this.proxy.name = 'table.proxy';
     this.proxy.userData.noOriginShift = true;
     this.furniture.onHit = (r, gi, hit) => this.onHit(r, gi, hit);
@@ -109,6 +147,8 @@ export class TableSystem implements FeatureSystem {
     ctx.engine.scene.add(this.furniture.mesh);
     this.furniture.mesh.visible = false;
     this.dust.init();
+    this.spill.init();
+    this.life.init();
     this.offs.push(
       ctx.events.on('damage.restored', (e) => {
         if (e.near) return;
@@ -135,7 +175,7 @@ export class TableSystem implements FeatureSystem {
       }
       const suspended = !!(ctx.terrain as unknown as { suspended?: boolean } | undefined)?.suspended;
       this.near = w > 0 && !suspended;
-      this.furniture.setActive(this.near || this.falls.list.length > 0);
+      this.furniture.setActive(this.near || this.falls.list.length > 0 || this.collapse.runs.length > 0);
       if (this.near && !this.compiled) {
         this.compiled = true;
         compileBeforeShow(ctx, [this.furniture.mesh]);
@@ -145,6 +185,9 @@ export class TableSystem implements FeatureSystem {
     this.falls.update(dt);
     this.dominoes.update(dt);
     this.cards.update(dt);
+    this.spill.update(dt, realDt, this.clock);
+    this.collapse.update(dt);
+    this.life.update(dt, realDt);
     this.dust.update(dt);
     if (this.near) {
       // the table under the focus gets its colliders at once (teleports, landings)
@@ -210,6 +253,7 @@ export class TableSystem implements FeatureSystem {
         if (g.hp <= 0) this.shatterTeapot(r, gi);
         break;
       case 'table':
+        if (this.nearCup(r, hit.point, 140)) this.spillCup(r, ux, uz);
         break;
       default:
         if (g.hp <= 0) this.falls.fell(r, gi, ux, uz, Math.min(0.3, 0.06 + hit.amount / 60000));
@@ -291,6 +335,14 @@ export class TableSystem implements FeatureSystem {
           }
           break;
         }
+      }
+    }
+    if (s.cup >= 0 && r.groups[0].state === GS.standing && !this.spill.spilled(r) && !this.spill.isSpilling(r)) {
+      const cup = s.items[s.cup];
+      const dy = f.y - cup.y;
+      if (len2(f.x - cup.x, f.z - cup.z) < ROOM.cupR + pad && dy > -pad && dy < ROOM.cupH + pad) {
+        this.stats.rams++;
+        this.spillCup(r, this.velX, this.velZ);
       }
     }
     if (s.cards >= 0 && r.groups[s.cards].state === GS.standing && inside(s.cards)) {
@@ -397,6 +449,10 @@ export class TableSystem implements FeatureSystem {
     const b = pts[pts.length - 1];
     const half = Math.min(g.hx, g.hz) + 40;
     const o = ctx.origin.offset;
+    if (G.onTable && s.cup >= 0) {
+      const cup = s.items[s.cup];
+      if (segDist(cup.x - o.x, cup.z - o.z, a.x, a.z, b.x, b.z) < half + ROOM.cupR) this.spillCup(r, ux, uz);
+    }
     for (let gj = 0; gj < s.groups.length; gj++) {
       if (gj === gi) continue;
       const H = s.groups[gj];
@@ -455,8 +511,10 @@ export class TableSystem implements FeatureSystem {
     if (g.state === GS.gone || G.kind !== 'toy') return;
     const it = r.items[G.i0];
     if (g.state === GS.down && it.cur) return;
+    // squash the pose it has now (it may have been swept off the table)
+    _m.copy(it.cur ?? it.rest);
     if (!it.cur) it.cur = new THREE.Matrix4();
-    it.cur.copy(it.rest).multiply(_s.makeScale(1.12, 0.36, 1.06));
+    it.cur.copy(_m).multiply(_s.makeScale(1.12, 0.36, 1.06));
     this.furniture.writeMatrix(r, it);
     this.furniture.flash(r, gi, 1.2);
     this.furniture.dropCols(g);
@@ -537,6 +595,107 @@ export class TableSystem implements FeatureSystem {
     }
   }
 
+  // ─────────────────────────────── the cup, the table ───────────────────────────────
+
+  /** Is a LOCAL point within d of the cup (on its table)? */
+  private nearCup(r: SetRec, p: THREE.Vector3, d: number): boolean {
+    const s = r.set;
+    if (s.cup < 0) return false;
+    const cup = s.items[s.cup];
+    const o = this.ctx.origin.offset;
+    return len2(p.x + o.x - cup.x, p.z + o.z - cup.z) < d && p.y > s.topY - 20;
+  }
+
+  /** Tip the cup (ABSOLUTE direction; 0, 0 = across the table). */
+  spillCup(r: SetRec, ux: number, uz: number): boolean {
+    const ok = this.spill.spill(r, ux, uz);
+    if (ok) {
+      const cup = r.set.items[r.set.cup];
+      const o = this.ctx.origin.offset;
+      this.ctx.events.emit('table.spill', { phase: 'start', ax: cup.x, az: cup.z });
+      _v.set(cup.x - o.x, cup.y + 60, cup.z - o.z);
+      this.request(_v, 4, 'table.spill', 900);
+    }
+    return ok;
+  }
+
+  /** The table comes down: the cup bursts in a brown splash (no wave on a tilting table). */
+  private cupShatter(r: SetRec): void {
+    const s = r.set;
+    if (s.cup < 0 || r.items[s.cup].hidden) return;
+    const cup = s.items[s.cup];
+    for (const i of [s.cup, s.coffee]) if (i >= 0) this.furniture.setHidden(r, i, true);
+    const o = this.ctx.origin.offset;
+    _v.set(cup.x - o.x, cup.y + 50, cup.z - o.z);
+    this.sound.shatter(_v, 200);
+    this.sound.slosh(_v, 1.3);
+    try {
+      this.ctx.damage?.debris.burst(_v.clone(), { count: 16, size: 14, look: 'glass', color: 0xf4f2ee, speed: 30 });
+    } catch {
+      /* D01 off */
+    }
+    const ps = Math.max(0.35, this.ctx.quality.current.particleScale ?? 1);
+    for (let k = 0; k < Math.round(10 * ps); k++) {
+      const a = Math.random() * Math.PI * 2;
+      this.dust.puff(_v.x, _v.y, _v.z, Math.cos(a) * 30, 10 + Math.random() * 15, Math.sin(a) * 30, 30, 8, 3, 0.7, 0.9, 0.4, -2);
+    }
+  }
+
+  /** The table's slams: dust along the points, the crush, the boom, the shake. */
+  private slamPts(r: SetRec, pts: THREE.Vector3[], size: number, phase: 'edge' | 'slam'): void {
+    const ctx = this.ctx;
+    const cam = ctx.engine.camera.position;
+    const ps = Math.max(0.35, ctx.quality.current.particleScale ?? 1);
+    let dMin = Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      dMin = Math.min(dMin, len3(p.x - cam.x, p.y - cam.y, p.z - cam.z));
+      this.dust.impact(p.x, p.y, p.z, phase === 'slam' ? 260 : 200, 0.95, Math.round(6 * ps));
+      try {
+        ctx.damage?.apply({ position: p.clone(), radius: phase === 'slam' ? 420 : 260, impulse: 80, kind: 'crush', source: 'table.collapse', sourceRef: this.furniture, falloff: 'smooth', legacyEvent: i === 0 });
+      } catch {
+        /* D01 off */
+      }
+    }
+    const mid = pts[Math.floor(pts.length / 2)];
+    this.sound.boom(mid, size);
+    try {
+      ctx.features.shockwave?.spawn({ position: mid.clone(), tier: 'huge', source: 'table.collapse' });
+    } catch {
+      /* F02 off */
+    }
+    ctx.events.emit('collapse.impact', { position: mid.clone(), energy: size * size * 2, size, kind: 'structure' });
+    ctx.events.emit('bigMoment', { position: mid.clone(), score: phase === 'slam' ? 3 : 2.2, kind: 'table.collapse', radius: 2500 });
+    ctx.events.emit('table.collapse', { phase, ax: mid.x + ctx.origin.offset.x, az: mid.z + ctx.origin.offset.z });
+    const reach = 15000;
+    if (dMin < reach) {
+      const f = 1 - dMin / reach;
+      this.shakes.push({ t: dMin / 343, a: Math.min(1.5, 0.3 + 1.2 * f * f), d: 2.5 });
+      ctx.events.emit('vibrate', { pattern: [80, 40, 160] });
+    }
+    if (dMin < 5000 && this.slowUntil === 0) {
+      ctx.game.holdTimeScale(NAME, 0.35);
+      this.slowUntil = this.clock + 1.4;
+    }
+    // what stood under the table goes too (chairs pushed under, toys, the ball)
+    const s = r.set;
+    const o = ctx.origin.offset;
+    for (let gj = 1; gj < s.groups.length; gj++) {
+      const H = s.groups[gj];
+      if (H.onTable || r.groups[gj].state !== GS.standing) continue;
+      let near = false;
+      for (const p of pts) if (len2(H.x - o.x - p.x, H.z - o.z - p.z) < 300 + Math.min(H.r, 300) * 0.5) near = true;
+      if (!near) continue;
+      _v2.set(H.x - o.x, mid.y, H.z - o.z);
+      this.strike(r, gj, H.x - o.x - mid.x, H.z - o.z - mid.z, _v2);
+    }
+  }
+
+  /** Bring the nearest table down (command): the two legs facing ABSOLUTE (fx, fz). */
+  collapseTable(r: SetRec, fx: number, fz: number): boolean {
+    return this.collapse.force(r, fx, fz);
+  }
+
   // ─────────────────────────────── director / helpers ───────────────────────────────
 
   private request(pos: THREE.Vector3, at: number, kind: string, radius: number): void {
@@ -554,7 +713,7 @@ export class TableSystem implements FeatureSystem {
     let best = null as (typeof this.falls.list)[number] | null;
     for (const f of this.falls.list) if (!best || f.L > best.L) best = f;
     if (best && best.L >= 600) this.falls.tipOf(best, this.proxy.position);
-    else if (!this.cards.runs.length && this.proxy.parent) this.proxy.removeFromParent();
+    else if (!this.cards.runs.length && !this.spill.spills.length && !this.collapse.runs.length && this.proxy.parent) this.proxy.removeFromParent();
   }
 
   focusAbs(): { x: number; y: number; z: number } {
@@ -565,6 +724,8 @@ export class TableSystem implements FeatureSystem {
     this.falls.clear();
     this.dominoes.clear();
     this.cards.clear();
+    this.spill.clear();
+    this.collapse.restore();
     this.furniture.restoreAll();
     for (const r of this.furniture.recs.values()) if (r.ok === 1 && r.items.length) this.dominoes.applyQuality(r);
   }
@@ -594,6 +755,8 @@ export class TableSystem implements FeatureSystem {
       falls: { ...this.falls.stats },
       dominoes: { ...this.dominoes.stats, running: this.dominoes.lines.length },
       cards: { ...this.cards.stats, running: this.cards.runs.length },
+      spill: { ...this.spill.stats, running: this.spill.spills.length },
+      collapse: { ...this.collapse.stats, running: this.collapse.runs.length },
       show: { ...this.stats },
     };
   }
@@ -603,6 +766,9 @@ export class TableSystem implements FeatureSystem {
     this.offs.length = 0;
     if (this.slowUntil > 0) this.ctx.game.holdTimeScale(NAME, null);
     this.falls.dispose();
+    this.spill.dispose();
+    this.life.dispose();
+    this.collapse.dispose();
     this.furniture.dispose();
     this.dust.dispose();
     this.sound.dispose();

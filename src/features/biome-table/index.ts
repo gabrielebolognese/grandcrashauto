@@ -99,7 +99,7 @@ registerAirportSource((minX, minZ, maxX, maxZ, out) => {
 // ─────────────────────────────── commands ───────────────────────────────
 
 const DOC_TABLE =
-  'table [status | go [air|top|floor] [car|viper|jumbo…] | restore] — B21 Giant\'s table (ring 4, north-north-east beyond 700 km): status; go = the nearest 1 km dining table: air = in a jet 3.5 km out at 1,100 m facing it (default), top = standing on the table top at the placemat\'s end (the 1 km drop at its edge), floor = at the foot of a table leg looking up; restore = every fallen thing stands again';
+  'table [status | go [air|top|floor] [car|viper|jumbo…] | collapse [toward] | clock|teapot|tower [car] | restore] — B21 Giant\'s table (ring 4, north-north-east beyond 700 km): status; go = the nearest 1 km dining table: air = in a jet 3.5 km out at 1,100 m facing it (default), top = standing on the table top at the placemat\'s end (the 1 km drop at its edge), floor = at the foot of a table leg looking up; collapse = two legs of the nearest table snap (far side; toward = yours): the top tilts on the other two, slams its edge into the rug and slides off flat (~10 s, slow-mo, shockwave); clock / teapot / tower = fly (or drive: car) to the nearest landmark; restore = every fallen thing stands again';
 
 function tableCommand(args: string[], ctx: GameContext): string {
   const S = sys;
@@ -110,6 +110,35 @@ function tableCommand(args: string[], ctx: GameContext): string {
   if (sub === 'restore') {
     S.restore();
     return '🍽️ every chair, book, domino and card is back where it was';
+  }
+  if (sub === 'collapse' || sub === 'down' || sub === 'fall') {
+    const cam = ctx.engine.camera.position;
+    const o = ctx.origin.offset;
+    const cx = cam.x + o.x;
+    const cz = cam.z + o.z;
+    const r = S.furniture.nearest(cx, cz, 30000, (x) => x.groups[0]?.state === GS.standing) ?? S.findSet();
+    if (!r || r.groups[0].state !== GS.standing) return 'error: no standing table within 30 km';
+    const s = r.set;
+    // the far side's legs give: the top tilts away from you (toward = at you)
+    const toward = w.includes('toward') || w.includes('towards') || w.includes('me');
+    const fx = toward ? cx : 2 * s.ax - cx;
+    const fz = toward ? cz : 2 * s.az - cz;
+    S.furniture.prepare(r);
+    if (!S.collapseTable(r, fx, fz)) return 'error: that table is already down (table restore)';
+    return `🍽️ two legs of the ${s.name} snap: 2,500 m of table top tilts ${toward ? 'toward' : 'away from'} you, slams its edge into the rug and slides off (~10 s), ${km(len2(s.ax - cx, s.az - cz))} away`;
+  }
+  if (sub === 'clock' || sub === 'teapot' || sub === 'tower') {
+    const r = S.findSet((x) => x.landmark === sub);
+    if (!r) return `error: no ${sub === 'clock' ? 'grandfather clock' : sub === 'teapot' ? 'teapot' : 'book tower'} within reach`;
+    const s = r.set;
+    const G = s.groups[s.lm];
+    const back = sub === 'clock' ? 3200 : 1800;
+    const x = G.x + Math.sin(G.yaw) * back;
+    const z = G.z + Math.cos(G.yaw) * back;
+    const air = !w.includes('car') && !w.includes('floor');
+    const rep = air ? ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl ${Math.round(Math.max(300, G.h * 0.55))} heading ${Math.round(deg(G.x - x, G.z - z))} speed 120 as plane.viper`) : ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} exact heading ${Math.round(deg(G.x - x, G.z - z))} as car`);
+    const what = sub === 'clock' ? 'a 2.5 km grandfather clock: the pendulum swings a minute each way, it strikes the hours' : sub === 'teapot' ? 'a teapot the size of a hill, steaming' : `the Book Tower, ${Math.round(G.h)} m of books`;
+    return rep.startsWith('error') ? rep : `🕰️ ${what} · 'tabletopple ${sub}' · ${rep}`;
   }
   if (sub === 'go' || sub === 'goto' || sub === 'tp') {
     const r = S.findSet();
@@ -278,6 +307,54 @@ function toppleCommand(args: string[], ctx: GameContext): string {
   return `🪑 the nearest ${kind} (${Math.round(G.h || 0)} m, ${km(b.d)} away) ${kind === 'ball' ? 'is rolling' : kind === 'teapot' ? 'shatters' : kind === 'toy' ? 'is crushed' : 'is going over'}`;
 }
 
+const DOC_CUP = 'cup [spill [toward] | go [air|car]] — the coffee cup on the nearest giant\'s table: spill (default) = it tips (away from you; toward = at you): the 100 m lake drains in 4 s, a brown wave 140° wide races across the table top pushing everything at 15 m/s (toy cars and crumbs ride it off the edge, a kilometre down), then pours off the edge as a 1 km brown waterfall for ~20 s and spreads a puddle on the rug · go = on the table top 500 m from the cup (car) or 1.8 km out level with it (air)';
+
+function cupCommand(args: string[], ctx: GameContext): string {
+  const S = sys;
+  if (!S) return "error: the giant's table is not running";
+  const r = S.findSet((x) => x.cup >= 0);
+  if (!r) return "error: no giant's table within reach (biome go table)";
+  const s = r.set;
+  const cup = s.items[s.cup];
+  const sub = args[0] ?? 'spill';
+  const w = args.slice(1);
+  if (sub === 'go' || sub === 'goto') {
+    const dx = cup.x - s.ax;
+    const dz = cup.z - s.az;
+    const l = Math.max(1, len2(dx, dz));
+    if (w.includes('air') || w.some((x) => PLANE_WORDS[x])) {
+      const x = cup.x + (dx / l) * 1800;
+      const z = cup.z + (dz / l) * 1800;
+      const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} agl ${ROOM.top + 120} heading ${Math.round(deg(cup.x - x, cup.z - z))} speed 110 as plane.${planeOf(w, 'viper')}`);
+      return rep.startsWith('error') ? rep : `☕ the coffee cup dead ahead on the ${s.name} · fly into it, or 'cup spill' · ${rep}`;
+    }
+    S.furniture.prepare(r);
+    // on the table top, 500 m from the cup toward the table's middle, facing it
+    const x = cup.x - (dx / l) * 500;
+    const z = cup.z - (dz / l) * 500;
+    const rep = ctx.commands.exec(`teleport at ${Math.round(x)} ${Math.round(z)} exact y ${(s.topY + 0.5).toFixed(1)} heading ${Math.round(deg(cup.x - x, cup.z - z))} as car`);
+    return rep.startsWith('error') ? rep : `☕ on the table top, 500 m from a 100 m coffee cup · ram it, or 'cup spill' · ${rep}`;
+  }
+  if (S.spill.spilled(r) || S.spill.isSpilling(r)) return 'error: that cup is already spilled (table restore)';
+  const cam = ctx.engine.camera.position;
+  const o = ctx.origin.offset;
+  let ux = cup.x - (cam.x + o.x);
+  let uz = cup.z - (cam.z + o.z);
+  if (len2(ux, uz) > 20000) {
+    ux = 0;
+    uz = 0;
+  }
+  if (w.includes('toward') || args.includes('toward') || args.includes('me')) {
+    ux = -ux;
+    uz = -uz;
+  }
+  S.furniture.prepare(r);
+  if (!S.spillCup(r, ux, uz)) return "error: the cup can't spill now (its table is down?)";
+  return `☕ the cup tips on the ${s.name}: a brown wave crosses the table, a 1 km coffee waterfall in ~${Math.round(8 + 0)} s`;
+}
+
+registerAgentCommand('cup', (a, _r, ctx) => cupCommand(a, ctx), DOC_CUP, { feature: NAME, aliases: ['coffee'] });
+
 registerAgentCommand('dominoes', (a, _r, ctx) => dominoesCommand(a, ctx), DOC_DOMINOES, { feature: NAME, aliases: ['dominos'] });
 registerAgentCommand('cards', (a, _r, ctx) => cardsCommand(a, ctx), DOC_CARDS, { feature: NAME, aliases: ['houseofcards', 'cardhouse'] });
 // T1 hook (HEALTH-712): 'topple' is D03 collapse's alias since part 4 began (a boot error on every load); it forwards the table words here
@@ -402,6 +479,9 @@ const GOD: { id: string; label: string; icon: string; command: string }[] = [
   { id: 'table.chair', label: 'Knock over the nearest chair', icon: '🪑', command: 'tabletopple chair' },
   { id: 'table.lamp', label: 'Topple the floor lamp', icon: '💡', command: 'tabletopple lamp' },
   { id: 'table.ball', label: 'Kick the ball', icon: '⚽', command: 'tabletopple ball' },
+  { id: 'table.spill', label: 'Spill the coffee', icon: '☕', command: 'cup spill' },
+  { id: 'table.collapse', label: 'Bring the table down', icon: '🪵', command: 'table collapse' },
+  { id: 'table.clock', label: 'Fly to the grandfather clock', icon: '🕰️', command: 'table clock' },
   { id: 'table.restore', label: 'Put the room back in order', icon: '♻️', command: 'table restore' },
 ];
 for (const g of GOD) {
@@ -425,11 +505,11 @@ registerCodex({
   id: 'B21',
   title: "Giant's table",
   pitch:
-    "You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoes. North-north-east in the absurd ring the world becomes a room without walls scaled 1,300 times: endless polished oak floorboards 200 m wide, rugs the size of districts, and dining tables whose tops float 1,000 m above the rug on 80 m legs. Chairs with seats at 600 m, stacks of books like skyscrapers, a coffee cup holding a 100 m lake of coffee, a pencil 230 m long, red toy cars bigger than any building, dominoes 120 m tall in a line across the floor, houses of cards 690 m high, floor lamps 2 km tall whose shades glow like moons at night, grandfather clocks swinging a pendulum longer than a bridge. Take off from a placemat runway, fly between the chair legs, dive off the table edge into the kilometre drop.",
+    "You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoes. North-north-east in the absurd ring the world becomes a room without walls scaled 1,300 times: endless polished oak floorboards 200 m wide, rugs the size of districts, and dining tables whose tops float 1,000 m above the rug on 80 m legs. Chairs with seats at 600 m, stacks of books like skyscrapers, a coffee cup holding a 100 m lake of coffee, a pencil 230 m long, red toy cars bigger than any building, dominoes 120 m tall in a line across the floor, houses of cards 690 m high, floor lamps 2 km tall whose shades glow like moons at night, grandfather clocks swinging a pendulum longer than a bridge. Take off from a placemat runway, fly between the chair legs, dive off the table edge into the kilometre drop. Then break it: ram the first domino and a 50 s wave of clacks walks down the line until the last tile crushes a toy car; hit the coffee cup and it tips, a brown wave races across the table sweeping the toy cars off the edge and pours down as a kilometre-high coffee waterfall; fly a jumbo into the house of cards and forty cards flutter down like paper; knock over a chair or a 2 km lamp and its tip breaks the sound barrier before it slams into the floor and topples whatever it lands on; snap two table legs and the whole top tilts, slams its edge into the rug and slides off. On the hour the grandfather clocks strike.",
   category: 'World',
   feature: NAME,
   controls: {
-    pc: "No new keys. Tab → Teleport → Biomes → Giant's table, or Places → Table Top (runway) / Coffee Cup / Domino Line / House of Cards. Tab → Chaos → Giant's table → Take off from the table top.",
+    pc: "No new keys. Tab → Teleport → Biomes → Giant's table, or Places → Table Top (runway) / Coffee Cup / Domino Line / House of Cards. Tab → Chaos → Giant's table → Take off from the table top / Push the first domino / Spill the coffee / Bring the table down. Driving or flying into a domino, the cup, the card house or the ball sets it off; weapons work on everything.",
     pad: "GOD → Teleport → Places → Table Top · GOD → Chaos → Giant's table.",
     phone: "☰ GOD → Teleport → Places → Table Top · ☰ → Chaos → Giant's table.",
   },

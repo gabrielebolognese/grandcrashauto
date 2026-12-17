@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 739 · 2026-12-17
+Endpoint version: 740 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1448,11 +1448,32 @@ You're tiny: land a jet on a 1 km table, tip a coffee lake, topple 120 m dominoe
 - **The house of cards:** fly / drive into it, blast it, or `cards collapse`: a **~20 s collapse**, the bottom story
   slides out first, every card leans, slides and **flutters down like paper** (sway, spin, ~40–60 m/s), turning flat,
   settling in a fan away from the blow. `cards go [air|car|jumbo]`. Event `table.cards`.
-- **Commands:** `table [status | go … | restore]` (aliases `gianttable`, `room`), `tabletop go [type]`, `dominoes` (alias
-  `dominos`), `cards` (aliases `houseofcards`, `cardhouse`), `tabletopple`. `table restore` (or a world restore) stands everything again. Target words for
+- **The cup spill:** ram the cup (drive / fly into it), shoot it, drop something on it, or `cup spill [toward]`: the
+  100 m cup tips onto its saucer rim, its lake drains in 4 s and a **brown wave 140° wide races across the table top**
+  (80 m/s, slowing; a foaming crest, a wet film that dries after ~30 s) **pushing everything on the table at ≥ 15 m/s**
+  (cars, planes, debris); the **toy cars and crumbs ride the front and go over the edge**, falling 1 km to the rug
+  (crushed there). Where the front reaches the edge it pours off as a **1 km brown waterfall for ~20 s** (parabolic
+  curtain, streaks, spray at the foot) and **a puddle spreads on the rug** (to ~650 m). `cup go [car|air]` = on the
+  table top 500 m from the cup / 1.8 km out level with it. Event `table.spill`.
+- **The table comes down:** each leg is a 300,000 HP part (nukes, rows of bunker busters, a falling chair) or
+  `table collapse [toward]`: a leg snaps (splinters, crack); **two legs gone → the 2,500 m top tilts on the other two**
+  (~6–8 s, rod physics), **slams its free edge into the rug** (dust along the edge, shockwave, slow-mo), then **slides
+  off the standing legs and lands flat** (the big slam). Everything on it rides along, the cup bursts in a brown
+  splash, the placemat airstrip goes (S02 unloads it), whatever stood under the table is knocked over. Event
+  `table.collapse {phase: leg|start|edge|slam}`.
+- **Room life:** grandfather clocks swing a 900 m pendulum (60 s period: a deep tick at each end) and their hands show
+  the game time; **on the hour they strike the hours** (bells heard 20 km away). Teapots steam from the spout. At night
+  the 2 km floor lamps glow (shade + a glow sprite) and pour **a warm pool of light on the floor** around their feet.
+  `table clock|teapot|tower [car]` flies (drives) to the nearest one.
+- **Commands:** `table [status | go … | collapse | clock|teapot|tower | restore]` (aliases `gianttable`, `room`),
+  `tabletop go [type]`, `dominoes` (alias `dominos`), `cards` (aliases `houseofcards`, `cardhouse`), `cup` (alias
+  `coffee`), `tabletopple`. `table restore` (or a world restore) stands everything again. Target words for
   `target` / `fly … target`: table, cup / coffee, dominoes, cards, lamp. Feature state `table` in `gca.json().features`.
 
 **Filmable scene — "Domino line":** `day; dominoes go air; wait 3; dominoes; cam director; wait 55`.
+
+**Filmable scene — "Coffee falls":** `day; cup go air; wait 2; cup spill; cam director; wait 30` (the cup tips, the
+wave crosses the table, toy cars sail off the edge, the brown curtain pours 1 km down).
 
 **Filmable scene — "Off the table":** `time 17:00; tabletop go jet; wait 2; throttle 100; wait 12; dive; wait 10` (the
 Viper climbs off the placemat, the cup and plate slide past, then the nose drops over the edge and the rug rushes up
@@ -9832,6 +9853,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v740 · 2026-12-17:** Hit the coffee cup on a giant's table: a brown wave sweeps the table top, toy cars sail off the edge and a 1 km coffee waterfall pours onto the rug ('cup spill'). Snap two table legs and the 2.5 km top tilts, slams and slides off ('table collapse'). Grandfather clocks now swing and strike the hours; lamps glow at night.
 
 - **v739 · 2026-12-17:** Calling the Hand of God (F3 / hand on) while a teleport is still landing now brings it down right after the warp instead of failing, and shared bookmark links wait longer for slow warps.
 
