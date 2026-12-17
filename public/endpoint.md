@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 670 · 2026-12-17
+Endpoint version: 671 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8925,6 +8925,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v671 · 2026-12-17:** The Codex now lists 'Plane vs ship' (ram, land on and spill ships) with its TRY IT: the trainer on final behind a carrier.
 
 - **v670 · 2026-12-17:** New 'shipwave 20 40' sends a wave front past the camera: every near ship surfs it, small boats get thrown ashore. Hero beams now cut ships in half, and R clears loose containers and rubber ducks.
 

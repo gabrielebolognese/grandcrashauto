@@ -26,7 +26,7 @@ let gctx: GameContext | null = null;
 
 registerFeature({
   name: NAME,
-  ids: ['SH01', 'SH02', 'SH03', 'SH04'],
+  ids: ['SH01', 'SH02', 'SH03', 'SH04', 'SH05'],
   slot: 'postVehicle',
   create: (ctx) => {
     gctx = ctx;
