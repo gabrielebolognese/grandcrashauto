@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 941 · 2026-12-17
+Endpoint version: 942 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12435,6 +12435,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v942 · 2026-12-17:** Planned: a desert neon casino strip with a rolling 9 m roulette ball, a three-floor megamall you drive through, and unfinished sky highways with a walking girder machine and a deck that collapses behind you.
 
 - **v941 · 2026-12-17:** Shoot an ice cliff and a column the size of a building leans out and falls into the sea (splash, wave, a new floating iceberg); blast an ice shelf and it cracks into drifting, tilting floes, sometimes with something frozen inside. Tab → Chaos → Ice (Raise a glacier, Calve, Collapse ice shelf) or `glacier goto shelf ground as truck`.
 
