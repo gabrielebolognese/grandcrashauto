@@ -1011,7 +1011,13 @@ export class GarageUI {
       (b, v) => (b.wheels.tyre = v),
     );
     // Rim icons follow the rim colour.
-    const rimRow = this.row(this.label('Rims'), rims, this.sep(), this.label('Size'), size, this.sep(), this.label('Profile'), tyre);
+    // T6-N11: Clingtread tyres (glowing green tread; Clingtread on at spawn / reset for this build)
+    const cling = this.toggle('Clingtread', '<i class="gar-tyre gar-tyre-mid" style="box-shadow:0 0 0 2px #39e07a,0 0 8px #39e07a"></i>', (b) => !!b.tyres?.cling, (b, v) => {
+      if (v) b.tyres = { ...(b.tyres ?? {}), cling: true };
+      else delete b.tyres;
+    });
+    cling.title = 'Clingtread: tyres that stick to walls and ceilings (M toggles in game)';
+    const rimRow = this.row(this.label('Rims'), rims, this.sep(), this.label('Size'), size, this.sep(), this.label('Profile'), tyre, this.sep(), cling);
     this.refreshers.push((b) => rims.style.setProperty('--rim', b.wheels.rimColor));
     p.append(rimRow, this.paletteRow(() => 'rimColor'));
     return p;

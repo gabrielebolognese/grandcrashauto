@@ -67,6 +67,8 @@ export interface CarBuild {
     suspension: number;
     turbo: number; // part 3: 0..2 turbo upgrade (more boost force + top speed)
   };
+  /** T6-N11: tyre options. `cling` = Clingtread tyres (stick to walls and ceilings; on at spawn / reset). */
+  tyres?: { cling?: boolean };
   /** T6-N01: 'cube' = crushed by the scrapyard crusher (CubeBuild.ts). normalizeBuild drops it (never saved). */
   body?: 'cube';
   /** T6-N01: the build before it was cubed (R resets back to it). */
@@ -164,6 +166,7 @@ export function normalizeBuild(input: unknown): CarBuild {
       suspension: clampInt(f.suspension, 0, PERF_LEVELS - 1, 0),
       turbo: clampInt(f.turbo, 0, PERF_LEVELS - 1, 0),
     },
+    ...(i.tyres && typeof i.tyres === 'object' && (i.tyres as { cling?: unknown }).cling === true ? { tyres: { cling: true } } : {}),
   };
 }
 
