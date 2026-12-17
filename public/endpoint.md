@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1127 · 2026-12-17
+Endpoint version: 1128 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14646,6 +14646,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1128 · 2026-12-17:** On a pocket planet (or wall-riding with Clingtread), Flip car (the prompt / F when upside down) now rights the car onto the planet's surface instead of world up.
 
 - **v1127 · 2026-12-17:** Man a flak gun in any raid (Become ▸ Other ▸ Flak gun: mouse aim, LMB fire, wheel 40/88 mm, T your own searchlight, G fuse, lead-computing sight), or fly the lead bomber with a box of eleven that drops when you drop (Become ▸ Planes ▸ Lead the raid). Director views: raid view roof|cone|curtain|street.
 

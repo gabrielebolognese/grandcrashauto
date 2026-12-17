@@ -1616,3 +1616,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 ## INVENT 2026-12-17 (session 3)
 - Specs T6-N10 Flattener, T6-N11 Clingtread, T6-N12 Fuse queued. Keys checked: car-mode M is free (Clingtread);
   Fuse uses X01 FIRE/ALT only; Flattener is its own mode `roller` (generic block). D01 already has `damage.chain` (Fuse).
+
+## ASK-T2-mxrcnana (T2-N14 pocket planets: radial up on the car) — KEEP the hook
+- `PlayerVehicle.setUp(v|null)` (T2 hook, `upOv`) feeds airControl's landing ray / auto-level and the upside-down /
+  Flip-car check (`upY`). Called every frame by Planetoid (car mode) and by Clingtread (wall riding). Keep it through
+  refactors. `flip()` now branches to `flipRadial()` while `upOv` is set: ray toward the planet centre, lands wheels
+  along U keeping the tangent heading; `FlipAnim.up` drives the hop lift (stepFlip no longer allocates a quaternion).

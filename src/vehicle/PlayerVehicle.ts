@@ -84,6 +84,8 @@ interface FlipAnim {
   fromQ: THREE.Quaternion;
   toP: THREE.Vector3;
   toQ: THREE.Quaternion;
+  /** lift direction of the hop (world up, or the planet's radial up: T2-N14). */
+  up: THREE.Vector3;
 }
 
 interface PristinePart {
@@ -3051,6 +3053,10 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const R = CONFIG.vehicle.recovery;
     const t = body.translation();
     const r = body.rotation();
+    if (this.upOv) {
+      this.flipRadial(body, R);
+      return;
+    }
     const yaw = this.currentYaw();
     // ground under the car (ignoring the car itself)
     let groundY = t.y - 1;
@@ -3073,7 +3079,42 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       fromQ: new THREE.Quaternion(r.x, r.y, r.z, r.w),
       toP: new THREE.Vector3(t.x, Math.max(groundY + R.flipLift + this.params.rideOffset, t.y + 0.3), t.z),
       toQ: new THREE.Quaternion().setFromAxisAngle(UP, yaw),
+      up: UP,
     };
+    body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
+    this.stuckT = 0;
+    this.setPrompt(false);
+  }
+
+  /** T6 (ASK-T2-mxrcnana): Flip car on a pocket planet: land wheels-down on the radial up, keep the heading. */
+  private flipRadial(body: RAPIER.RigidBody, R: typeof CONFIG.vehicle.recovery): void {
+    const U = this.upOv!;
+    const t = body.translation();
+    const r = body.rotation();
+    const fromQ = new THREE.Quaternion(r.x, r.y, r.z, r.w);
+    // ground along -U (ray from 1.5 m "above" the car toward the planet's centre)
+    this.ray.origin.x = t.x + U.x * 1.5;
+    this.ray.origin.y = t.y + U.y * 1.5;
+    this.ray.origin.z = t.z + U.z * 1.5;
+    this.ray.dir.x = -U.x;
+    this.ray.dir.y = -U.y;
+    this.ray.dir.z = -U.z;
+    const hit = this.ctx.physics.world.castRay(this.ray, 12, true, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, groups(G.ALL, G.WORLD), undefined, body);
+    // height of the car above the ground along U (unknown ground: lift it 0.3 m)
+    const lift = hit ? Math.max(R.flipLift + this.params.rideOffset - (1.5 - hit.timeOfImpact), 0.3) : 0.3;
+    const toP = new THREE.Vector3(t.x + U.x * lift, t.y + U.y * lift, t.z + U.z * lift);
+    // heading: the car's forward (or its up when it stands on its nose) projected on the tangent plane
+    const f = this.v1.set(0, 0, 1).applyQuaternion(fromQ);
+    f.addScaledVector(U, -f.dot(U));
+    if (f.lengthSq() < 0.04) {
+      f.set(0, 1, 0).applyQuaternion(fromQ);
+      f.addScaledVector(U, -f.dot(U));
+      if (f.lengthSq() < 0.04) f.set(1, 0, 0).addScaledVector(U, -U.x);
+    }
+    f.normalize();
+    const side = this.v2.crossVectors(U, f).normalize(); // = car +X (left)
+    const toQ = new THREE.Quaternion().setFromRotationMatrix(this.m4.makeBasis(side, U, f));
+    this.flipAnim = { t: 0, fromP: new THREE.Vector3(t.x, t.y, t.z), fromQ, toP, toQ, up: U.clone() };
     body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
     this.stuckT = 0;
     this.setPrompt(false);
@@ -3086,8 +3127,8 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     const e = a.t * a.t * (3 - 2 * a.t);
     const lift = Math.sin(Math.PI * a.t) * 0.4;
     const p = this.v1.lerpVectors(a.fromP, a.toP, e);
-    p.y += lift;
-    const q = new THREE.Quaternion().slerpQuaternions(a.fromQ, a.toQ, e);
+    p.addScaledVector(a.up, lift);
+    const q = this.q.slerpQuaternions(a.fromQ, a.toQ, e);
     body.setNextKinematicTranslation(p);
     body.setNextKinematicRotation(q);
     if (a.t >= 1) this.endFlip();
