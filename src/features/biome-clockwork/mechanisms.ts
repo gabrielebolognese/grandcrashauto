@@ -1,5 +1,6 @@
 import type RAPIER_T from '@dimforge/rapier3d-compat';
-import { drain } from '../structures/lazyPlaces';
+import { arrivalHold, drain } from '../structures/lazyPlaces';
+import { warmRegionJob } from '../structures/warmRegion';
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
@@ -13,6 +14,10 @@ import type { DestructibleHandle } from '../damage/types';
 import { CC } from './config';
 import { CLOCK_FACE, ORRERY_ARMS, ORRERY_SPEED, buildKit, disposeKit, pendDims, pistonDims, vertexCount, type Kit } from './kit';
 import { CLOCKWORK_UNIFORMS, createClockworkMaterial } from './material';
+
+/** Cells beyond this (m, cell centre) wait for the arrival hold; warm margin around a cell (pads + groundOf offsets). */
+const ARRIVAL_NEAR = 4000;
+const WARM_PAD = 700;
 
 /**
  * B20 · the mechanisms of src/terrain/gen/mechanisms.ts drawn, driven and made dangerous:
@@ -205,6 +210,12 @@ export class MechSystem {
     this.material = createClockworkMaterial(this.ctx);
     this.staticMesh = this.makeMesh('clockwork.frames', this.kit.statics, 4096, this.geoS);
     this.movingMesh = this.makeMesh('clockwork.moving', this.kit.moving, 1536, this.geoM);
+    const P = this.ctx.perf;
+    this.spans.scan = P.id('clockwork.scan');
+    this.spans.refresh = P.id('clockwork.refresh');
+    this.spans.phys = P.id('clockwork.phys');
+    this.spans.towers = P.id('clockwork.towers');
+    this.spans.moving = P.id('clockwork.moving');
     this.ready = true;
   }
 
@@ -336,22 +347,38 @@ export class MechSystem {
     const cz = cam.z + o.z;
     if (!this.hasAnchor || len2(cx - this.anchorX, cz - this.anchorZ) > 20000) this.rebase(cx, cz);
     this.scanT -= realDt;
+    // a jump (teleport) while a scan runs / waits for the arrival hold: that scan is for the old place, drop it
+    if (this.scanBusy && Math.max(Math.abs(cx - this.scanX), Math.abs(cz - this.scanZ)) > 4000) {
+      this.scanGen = null;
+      this.scanBusy = false;
+      this.parked = false;
+    }
     if (!this.scanBusy && (this.scanT <= 0 || !(len2(cx - this.scanX, cz - this.scanZ) < CC.rescanMove))) this.startScan(cx, cz);
+    const P = ctx.perf;
+    const S = this.spans;
     this.refT -= realDt;
     if (this.refT <= 0 || !(len2(cx - this.refX, cz - this.refZ) < CC.refreshMove)) {
       this.refT = CC.refresh;
       this.refX = cx;
       this.refZ = cz;
+      P.begin(S.refresh);
       this.refresh(cx, cz);
+      P.end(S.refresh);
     }
     this.physT -= realDt;
     if (this.physT <= 0) {
       this.physT = 0.5;
+      P.begin(S.phys);
       this.selectPhys();
       this.towerDamage();
+      P.end(S.phys);
     }
+    P.begin(S.towers);
     this.towers(dt);
+    P.end(S.towers);
+    P.begin(S.moving);
     this.writeMoving();
+    P.end(S.moving);
   }
 
   private rebase(cx: number, cz: number): void {
@@ -398,23 +425,79 @@ export class MechSystem {
     this.scanPos = 0;
     this.stats.scans++;
     this.scanBusy = true;
-    this.ctx.tasks.enqueue(NAME, () => this.scanStep(), 1);
+    const job = (this.scanGen = this.scanJob());
+    this.ctx.tasks.enqueue(NAME, () => this.scanStep(job), 1);
   }
 
-  private scanStep(): boolean {
+  /** Spans (ASK-T1-mxr5wql0): the scan task + the per-frame parts, so `perf hitches` names the step. */
+  readonly spans = { scan: -1, refresh: -1, phys: -1, towers: -1, moving: -1 };
+  private scanGen: Generator<void, void, void> | null = null;
+  private parked = false;
+
+  private scanStep(job: Generator<void, void, void>): boolean {
+    if (job !== this.scanGen) return true; // dropped (a jump): a newer scan owns scanBusy
     if (!this.active) {
+      this.scanGen = null;
       this.scanBusy = false;
       return true;
     }
-    const t0 = performance.now();
+    const P = this.ctx.perf;
+    P.begin(this.spans.scan);
+    try {
+      const t0 = performance.now();
+      for (;;) {
+        if (job.next().done) {
+          this.scanGen = null;
+          this.scanBusy = false;
+          return true;
+        }
+        if (this.parked) {
+          this.parked = false; // far cells wait for the arrival hold: end this slice
+          return false;
+        }
+        if (performance.now() - t0 > 1.5) return false;
+      }
+    } catch (err) {
+      console.warn('[clockwork] scan failed', err);
+      this.scanGen = null;
+      this.scanBusy = false;
+      return true;
+    } finally {
+      P.end(this.spans.scan);
+    }
+  }
+
+  /**
+   * The scan as steps (ASK-T1-mxr5wql0): a cell with a mechanism to accept first warms its highway region in slices
+   * (`groundOf` → `terrain.heightAt` would otherwise route every corridor around a far point in ONE call: the 0.6 s
+   * arrival frames), and cells beyond `ARRIVAL_NEAR` wait for the arrival hold (nearest first: the ones you see come
+   * first).
+   */
+  private *scanJob(): Generator<void, void, void> {
     const seed = CONFIG.game.seed;
     const list = this.scanList;
     while (this.scanPos < list.length) {
       const k = this.scanPos;
+      const lm = list[k] === 1;
+      while (list[k + 3] > ARRIVAL_NEAR && arrivalHold(this.ctx)) {
+        this.parked = true;
+        yield;
+        if (!this.active) return;
+      }
       this.scanPos += 4;
-      const mechs = list[k] === 0 ? cellMechs(list[k + 1], list[k + 2], seed) : landmarkAt(list[k + 1], list[k + 2], seed).mechs;
-      for (const m of mechs) this.consider(m);
-      if (performance.now() - t0 > 1.5) return false;
+      const ci = list[k + 1];
+      const cj = list[k + 2];
+      const mechs = lm ? landmarkAt(ci, cj, seed).mechs : cellMechs(ci, cj, seed);
+      let warmed = false;
+      for (const m of mechs) {
+        if ((lm || !warmed) && this.wouldAccept(m)) {
+          warmed = true;
+          yield* this.warmFor(lm, ci, cj, m);
+          if (!this.active) return;
+        }
+        this.consider(m);
+      }
+      yield;
     }
     // forget records far beyond the view (keep the touched ones: broken, rolling, seized)
     const VF = this.view() + 6000;
@@ -423,12 +506,29 @@ export class MechSystem {
       if (r.shown || r.phys || r.broken || r.roll || r.jam || r.fall) continue;
       this.recs.delete(k);
     }
-    this.scanBusy = false;
     let a = 0;
     for (const r of this.recs.values()) if (r.ok === 1) a++;
     this.stats.mechs = this.recs.size;
     this.stats.accepted = a;
-    return true;
+  }
+
+  /** Warm the highway region a mechanism's ground probe reads: its whole 2 km cell, or around a landmark itself. */
+  private *warmFor(lm: boolean, ci: number, cj: number, m: Mech): Generator<void, void, void> {
+    if (lm) {
+      const R0 = Math.min(m.reach, 400) + WARM_PAD;
+      yield* warmRegionJob(m.ax - R0, m.az - R0, m.ax + R0, m.az + R0);
+      return;
+    }
+    const C = CW.cell;
+    yield* warmRegionJob(ci * C - WARM_PAD, cj * C - WARM_PAD, (ci + 1) * C + WARM_PAD, (cj + 1) * C + WARM_PAD);
+  }
+
+  /** consider() would accept this mechanism now (and probe its ground). */
+  private wouldAccept(m: Mech): boolean {
+    const r = this.recs.get(m.key);
+    if (r && r.ok !== 0) return false;
+    const root = m.master ? rootOf(m) : m;
+    return this.accept(root) && (root === m || this.accept(m));
   }
 
   private consider(m: Mech): void {
@@ -1483,10 +1583,16 @@ export class MechSystem {
           if (Math.max(Math.abs(i - ci), Math.abs(j - cj)) !== ring) continue;
           if (++used > budget) break;
           const mechs = landmarks ? landmarkAt(i, j, seed).mechs : cellMechs(i, j, seed);
+          let warmed = false;
           for (const m of mechs) {
             if (!pred(m)) continue;
             const d = len2(m.ax - x, m.az - z);
             if (d >= bd) continue;
+            // ASK-T1-mxr5wql0: a cold far ground probe (groundOf) warms its highway region in slices first
+            if ((landmarks || !warmed) && this.wouldAccept(m)) {
+              warmed = true;
+              yield* this.warmFor(landmarks, i, j, m);
+            }
             this.consider(m);
             const r = this.recs.get(m.key);
             if (r && r.ok === 1) {

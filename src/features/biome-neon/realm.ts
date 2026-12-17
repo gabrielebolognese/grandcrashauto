@@ -97,7 +97,12 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
     return NEON_DISTRICT_KEYS[this.sky.district] ?? 'pink';
   }
 
+  /** Perf spans (ASK-T1-mxr5wql0). */
+  private sp = { sky: -1, beat: -1, burn: -1, near: -1, kit: -1, whales: -1, trails: -1, fences: -1 };
+
   init(): void {
+    const P = this.ctx.perf;
+    for (const k of Object.keys(this.sp) as (keyof NeonRealm['sp'])[]) this.sp[k] = P.id(`neon.${k}`);
     this.glitch.init();
     this.kit.init();
     this.whales.init();
@@ -219,9 +224,17 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
         /* optional */
       }
     }
+    const P = this.ctx.perf;
+    const S = this.sp;
+    P.begin(S.sky);
     this.sky.update();
+    P.end(S.sky);
+    P.begin(S.beat);
     this.beat.update(realDt, this.sky.weight);
+    P.end(S.beat);
+    P.begin(S.burn);
     this.burn.update();
+    P.end(S.burn);
     this.nearT -= realDt;
     {
       // a teleport: decide "near the realm" right away (the kit then rescans for a few frames)
@@ -233,6 +246,7 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       this.lastAz = az;
     }
     if (this.nearT <= 0) {
+      P.begin(S.near);
       this.nearT = 1;
       let w = 0;
       try {
@@ -242,12 +256,21 @@ export class NeonRealm implements FeatureSystem, NeonRealmApi {
       }
       const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
       this.near = w > 0 || this.sky.weight > 0.01 || NEON_CFG.sky === 'on' || this.realmAt(f.x, f.z);
+      P.end(S.near);
     }
     const active = this.near || this.sky.weight > 0.01;
+    P.begin(S.kit);
     this.kit.update(dt, active, this.beat.surge);
+    P.end(S.kit);
+    P.begin(S.whales);
     this.whales.update(dt, active, this.kit.viewDistance());
+    P.end(S.whales);
+    P.begin(S.trails);
     this.trails.update(dt, this.sky.weight > 0.3);
+    P.end(S.trails);
+    P.begin(S.fences);
     this.fences.update(dt, this.sky.weight > 0.3);
+    P.end(S.fences);
     this.tintMotes();
     // grid pattern phase: origin offset mod 3200 m in doubles (exact across shifts, no float32 loss far out)
     const o = this.ctx.origin.offset;

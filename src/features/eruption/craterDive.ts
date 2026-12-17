@@ -166,6 +166,10 @@ export class CraterDive {
   private carPush: { id: string; until: number; at: number } | null = null;
   private offs: (() => void)[] = [];
   private perfId = -1;
+  /** Sub-spans (ASK-T1-mxr5wql0). */
+  private spNear = -1;
+  private spLakes = -1;
+  private spBlobs = -1;
 
   constructor(private readonly ctx: GameContext, private readonly sys: EruptionSystem) {
     this.lakes = new LavaLakes(ctx, sys.puffs);
@@ -179,6 +183,9 @@ export class CraterDive {
     this.screen.init();
     this.applyQuality();
     this.perfId = ctx.perf?.id?.('eruption.dive') ?? -1;
+    this.spNear = ctx.perf.id('eruption.diveNear');
+    this.spLakes = ctx.perf.id('eruption.diveLakes');
+    this.spBlobs = ctx.perf.id('eruption.diveBlobs');
     const ev = ctx.events;
     this.offs.push(
       ev.on('craterEnter', (e) => this.onEnter(e.volcanoId, e.kind, e.speed, e.position)),
@@ -250,8 +257,12 @@ export class CraterDive {
     } catch (err) {
       reportError('[eruption] crater dive update failed', err);
     }
+    if (this.spLakes >= 0) ctx.perf.begin(this.spLakes);
     this.lakes.update(dt);
+    if (this.spLakes >= 0) ctx.perf.end(this.spLakes);
+    if (this.spBlobs >= 0) ctx.perf.begin(this.spBlobs);
     this.blobs.update(dt);
+    if (this.spBlobs >= 0) ctx.perf.end(this.spBlobs);
     if (this.perfId >= 0) ctx.perf?.end?.(this.perfId);
   }
 
@@ -269,8 +280,13 @@ export class CraterDive {
       this.nearT = 0.5;
       this.lastFx = fx;
       this.lastFz = fz;
-      this.near = this.sys.volcanoes(fx, fz, D.lakeView);
-      this.lakes.sync(this.near);
+      if (this.spNear >= 0) ctx.perf.begin(this.spNear);
+      try {
+        this.near = this.sys.volcanoes(fx, fz, D.lakeView);
+        this.lakes.sync(this.near);
+      } finally {
+        if (this.spNear >= 0) ctx.perf.end(this.spNear);
+      }
     }
     this.cur = this.near[0] ?? null;
     if (this.ap && (this.ap.refreshT -= dt) <= 0) {

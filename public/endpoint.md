@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 950 · 2026-12-17
+Endpoint version: 951 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12568,6 +12568,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v951 · 2026-12-17:** Arriving far away no longer stalls on clockwork mechanisms, neon titans, the neon realm or crater lava lakes: their first-frame work is now sliced and warmed in the background (perf spans clockwork.* / neonforest.* / neon.* / eruption.dive* in 'perf hitches').
 
 - **v950 · 2026-12-17:** 'eclipse solar 60' now plays the F16 noon totality (bare 'eclipse' keeps the ground shadow sweep); floating-isle chain bridges now start on the plateau so cars drive straight onto them ('isles go car').
 

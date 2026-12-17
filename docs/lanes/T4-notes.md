@@ -1297,3 +1297,23 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `src/terrain/giants/gen.ts`** `giantRuleSitesJob(want, cx, cz, r, seed, out)` (peek mode, yields per computed cell),
     bones rules only → `skel.sitesFromRecords(recs, giantRules(), …)` (shares `pushSkel` / `pushBridges` with
     `sitesAround`). Commands' `findSites` still use the sync ensureAround (commands may block).
+
+- **ASK-T1-mxr5wql0 (Z09-i GPU teleport timing: clockwork 613 ms, neonforest 946 / 734 ms, neon 382 ms, eruption.dive 387 ms)**:
+  - Spans everywhere (names = what `perf hitches` now shows): `clockwork.near|overclock|mech|show|breaks|vents` (system)
+    + `clockwork.scan|refresh|phys|towers|moving` (MechSystem); `neonforest.scan|drop|lod|colliders|falls|pods|timers|
+    petals|hooks|flush|warm`; `neon.sky|beat|burn|near|kit|whales|trails|fences` (realm) + `neon.scan|rebuild|colliders|
+    rings|arches|sticks` (kit); `eruption.diveNear|diveLakes|diveBlobs` inside `eruption.dive`.
+  - Clockwork: the scan is a generator (`scanJob`); before the first mechanism of a 2 km cell that would be accepted
+    (`wouldAccept`) it `yield* warmRegionJob(cell ± 700)` (landmarks: around the mechanism) so `groundOf` →
+    `terrain.heightAt` finds the corridors cached; cells > 4 km wait for `arrivalHold`; a 4 km jump drops the running
+    scan (task closure checks `job !== scanGen`). `findJob` (lazy places / commands) warms the same way. Vents don't
+    build during the arrival hold.
+  - NeonForest: `farReach` uses pure `sampleTerrain` (no carve) instead of `world.groundHeightAt` under the camera.
+    `Tree.warm` 0/1/2: `warmTree(t)` = one ctx.tasks job (warmRegionJob site ± 450 → layout → rootFeet → shroomFeet);
+    lodPass gives a full-model slot only to warm trees, ONE new slot per pass (the low tree stands in meanwhile);
+    colliderPass builds physics only for warm trees.
+  - Neon kit: while an arrival still fills cells (`pending`), a changed signature rebuilds only every 3rd scan (grands /
+    Ring Road decks are complete from the first scan).
+  - Eruption: LavaLakes measure (≈ 60 crater probes) waits for a sliced `warmRegionJob` around the crater ('eruption'
+    task, priority -1). Not sliced: `sys.volcanoes()` (B09 / O02 `near` with new-rec groundAbs probes): the
+    `eruption.diveNear` span will say if it is the culprit.

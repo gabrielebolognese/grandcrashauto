@@ -121,6 +121,9 @@ export class NeonKit {
   private scanT = 0;
   private sig = -1;
   private pending = false;
+  /** ASK-T1-mxr5wql0: scans while cells are still missing (an arrival) rebuild only every 3rd time. */
+  private pendSkip = 0;
+  private sp = { scan: -1, rebuild: -1, colliders: -1, rings: -1, arches: -1, sticks: -1 };
   ringPasses = 0;
   shattered = 0;
   private offs: (() => void)[] = [];
@@ -188,6 +191,8 @@ export class NeonKit {
   }
 
   init(): void {
+    const P = this.ctx.perf;
+    for (const k of Object.keys(this.sp) as (keyof NeonKit['sp'])[]) this.sp[k] = P.id(`neon.${k}`);
     const scene = this.ctx.engine.scene;
     scene.add(this.bodies, this.tubes, this.halos, this.rings, this.ringHalos, this.sticks.mesh, this.decks);
     // Z02: every neon program compiles behind the loading bar (the realm is 700 km away: no hitch on arrival)
@@ -236,7 +241,11 @@ export class NeonKit {
     KIT_UNIFORMS.uSurge.value = surge;
     KIT_UNIFORMS.uHaloDist.value = this.qIndex() === 0 ? NEON_CFG.lowHaloDist : 0;
     this.sticks.setCap(NEON_CFG.sticks[this.qIndex()] ?? 1000);
+    const P = this.ctx.perf;
+    const S = this.sp;
+    P.begin(S.sticks);
     this.sticks.update(dt);
+    P.end(S.sticks);
     this.scanT -= this.ctx.engine.realDt ?? dt;
     // a teleport / big jump: rescan now (the Ring Road's deck must be solid before a dropped car lands on it)
     const f = this.ctx.control?.active?.focus ?? cam.position;
@@ -249,10 +258,18 @@ export class NeonKit {
     if (this.scanT <= 0 || this.pending || this.rescan > 0) {
       this.scanT = 0.5;
       if (this.rescan > 0) this.rescan--;
-      if (active || this.nTubes + this.nBodies + this.nRings > 0) this.scan(active);
+      if (active || this.nTubes + this.nBodies + this.nRings > 0) {
+        P.begin(S.scan);
+        this.scan(active);
+        P.end(S.scan);
+      }
     }
+    P.begin(S.rings);
     if (this.nRings) this.ringPass(dt);
+    P.end(S.rings);
+    P.begin(S.arches);
     if (this.arches.length || this.wells.length) this.archPass(dt);
+    P.end(S.arches);
   }
 
   // ─────────────────────────────── scan + rebuild ───────────────────────────────
@@ -276,11 +293,19 @@ export class NeonKit {
     let sig = this.broken.size * 7919 + this.qIndex() * 31;
     for (const it of this.dense) if (len2(it.ax - fx, it.az - fz) < V + it.size) sig = (sig * 31 + it.seed) | 0;
     for (const g of this.grandTmp) sig = (sig * 31 + g.grand.seed) | 0;
-    if (sig !== this.sig) {
+    // an arrival fills 60 cells a scan: a full rebuild every 3rd of those scans (the grands, Ring Road decks included,
+    // are complete from the first scan), then one when complete
+    if (!this.pending) this.pendSkip = 0;
+    if (sig !== this.sig && (!this.pending || this.pendSkip++ % 3 === 0)) {
       this.sig = sig;
+      const P = this.ctx.perf;
+      P.begin(this.sp.rebuild);
       this.rebuild(fx, fz, V);
+      P.end(this.sp.rebuild);
     }
+    this.ctx.perf.begin(this.sp.colliders);
     this.syncColliders(fx, fz);
+    this.ctx.perf.end(this.sp.colliders);
   }
 
   private rebuild(fx: number, fz: number, V: number): void {

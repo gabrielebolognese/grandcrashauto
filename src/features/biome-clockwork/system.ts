@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { drain } from '../structures/lazyPlaces';
+import { arrivalHold, drain } from '../structures/lazyPlaces';
 import { CONFIG } from '../../config';
 import { len2 } from '../../core/math';
 import { G } from '../../core/Physics';
@@ -108,8 +108,18 @@ export class ClockworkSystem implements FeatureSystem {
     };
   }
 
+  /** Perf spans (ASK-T1-mxr5wql0): the mechanisms' own are in MechSystem.spans. */
+  private sp = { near: -1, oc: -1, mech: -1, show: -1, breaks: -1, vents: -1 };
+
   init(): void {
     const ctx = this.ctx;
+    const P = ctx.perf;
+    this.sp.near = P.id('clockwork.near');
+    this.sp.oc = P.id('clockwork.overclock');
+    this.sp.mech = P.id('clockwork.mech');
+    this.sp.show = P.id('clockwork.show');
+    this.sp.breaks = P.id('clockwork.breaks');
+    this.sp.vents = P.id('clockwork.vents');
     this.mech.init();
     ctx.engine.scene.add(this.mech.staticMesh);
     ctx.engine.scene.add(this.mech.movingMesh);
@@ -143,7 +153,10 @@ export class ClockworkSystem implements FeatureSystem {
       this.testT = -1;
       console.log('[clockwork] clocktest:', ctx.commands.exec('day'), '·', ctx.commands.exec('pendulum go car'));
     }
+    const P = ctx.perf;
+    const S = this.sp;
     if ((this.nearT -= realDt) <= 0) {
+      P.begin(S.near);
       this.nearT = 1;
       let w = 0;
       try {
@@ -163,9 +176,14 @@ export class ClockworkSystem implements FeatureSystem {
         this.sound.setScream(0, 0);
         this.dropVents();
       }
+      P.end(S.near);
     }
+    P.begin(S.oc);
     this.oc.update(dt);
+    P.end(S.oc);
+    P.begin(S.mech);
     this.mech.update(dt, realDt);
+    P.end(S.mech);
     if (this.pendingOC) {
       const p = this.pendingOC;
       this.pendingOC = null;
@@ -176,11 +194,17 @@ export class ClockworkSystem implements FeatureSystem {
       this.sound.setRumble(0);
       return;
     }
+    P.begin(S.show);
     this.signals(realDt);
     this.ambience(dt);
     this.springHandles(realDt);
+    P.end(S.show);
+    P.begin(S.breaks);
     this.breaks.update(realDt);
+    P.end(S.breaks);
+    P.begin(S.vents);
     this.updateVents(dt, realDt);
+    P.end(S.vents);
     this.director();
   }
 
@@ -440,9 +464,10 @@ export class ClockworkSystem implements FeatureSystem {
         this.vents.delete(k);
       }
     }
-    // build ≤ 6 queued vents a frame (a height query each)
+    // build ≤ 6 queued vents a frame (a height query each; none while an arrival streams: cold far ground)
     const o = this.ctx.origin.offset;
-    for (let n = 0; n < 6 && this.ventQueue.length; n++) {
+    const nMax = arrivalHold(this.ctx) ? 0 : 6;
+    for (let n = 0; n < nMax && this.ventQueue.length; n++) {
       const key = this.ventQueue.shift()!;
       const [i, j] = key.split('_').map(Number);
       const C = 160;

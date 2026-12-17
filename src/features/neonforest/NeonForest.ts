@@ -15,6 +15,7 @@ import { heartCellJob, NT, ntCandidate, ntCellJob, ntCellKnown, ntLayout, ntMemo
 import { arrivalHold } from '../structures/lazyPlaces';
 import { warmRegionJob } from '../structures/warmRegion';
 import { NEON_DISTRICT_COLORS } from '../../terrain/neon/kit';
+import { newInfo, sampleTerrain } from '../../terrain/gen/height';
 import { NF } from './config';
 import { createMaterials, NF_UNIFORMS, type NFMaterials } from './material';
 import * as M from './models';
@@ -133,6 +134,8 @@ export interface Tree {
   rootY: Float64Array | null;
   /** Keep its physics until this game time (a fell / topple is queued in D03). */
   pin: number;
+  /** ASK-T1-mxr5wql0: its highway region warmed + layout / feet computed in ctx.tasks (0 no, 1 queued, 2 ready). */
+  warm: number;
 }
 
 /** One part mesh (or pool mesh) with its instanced attributes and a per-frame dirty range. */
@@ -292,6 +295,8 @@ export class NeonForest implements FeatureSystem {
     this.pL1 = new Pool('neonforest.lod1', M.lod1Geometry(), mats.lod1, 512, treeAttrs);
     this.pImp = new Pool('neonforest.impostors', M.impostorGeometry(), mats.imp, 4096, treeAttrs);
     this.petals = new Petals(this.ctx, mats.glider);
+    const P = this.ctx.perf;
+    for (const k of Object.keys(this.sp) as (keyof NeonForest['sp'])[]) this.sp[k] = P.id(`neonforest.${k}`);
     this.pools = [this.pTrunk, this.pRoot, this.pTier, this.pPod, this.pVine, this.pShroom, this.pL1, this.pImp];
     for (const p of this.pools) this.group.add(p.mesh);
     const halo = (this.halo = new THREE.InstancedMesh(this.pPod.mesh.geometry, mats.halo, slots * PB));
@@ -406,7 +411,7 @@ export class NeonForest implements FeatureSystem {
       segPose: new Float64Array(NSEG * 7), segMode: new Uint8Array(NSEG), segDirty: false,
       dmgC: null, dmgT: null, podGone: null, podAt: null, podChain: null,
       masks, tierGone: new Uint8Array(tiers.length), fold: 0, crush: 0, crushT: -10, damaged: false, fallT: 0, landed: false,
-      fallFrom: NSEG, shroomY: null, rootY: null, pin: 0,
+      fallFrom: NSEG, shroomY: null, rootY: null, pin: 0, warm: 0,
     };
   }
 
@@ -424,15 +429,63 @@ export class NeonForest implements FeatureSystem {
   // ─────────────────────────────── scan ───────────────────────────────
   private farReach(): number {
     const cam = this.ctx.engine.camera.position;
+    const o = this.ctx.origin.offset;
     let g = 0;
     try {
-      g = this.ctx.world.groundHeightAt(cam.x, cam.z);
+      // ASK-T1-mxr5wql0: the pure (uncarved) height: groundHeightAt under a far air arrival routed its corridors in ONE call
+      g = sampleTerrain(cam.x + o.x, cam.z + o.z, this.hInfo);
     } catch {
       /* streaming */
     }
     if (!Number.isFinite(g)) g = 0;
     const agl = Math.max(0, cam.y - g);
     return Math.min(NF.farCap, this.q(NF.far) * (1 + agl / NF.aglK));
+  }
+
+  private hInfo = newInfo();
+  /** Perf spans (ASK-T1-mxr5wql0). */
+  private sp = { scan: -1, drop: -1, lod: -1, colliders: -1, falls: -1, pods: -1, timers: -1, petals: -1, hooks: -1, flush: -1, warm: -1 };
+
+  /**
+   * ASK-T1-mxr5wql0: a titan about to get its full model / colliders first warms its highway region in slices and
+   * computes its layout, root feet and mushroom feet in ctx.tasks (cold `groundHeightAt` around a far arrival routed
+   * every corridor in one call: the 0.7–0.9 s neonforest frames). Until then the low tree stands in.
+   */
+  private warmTree(t: Tree): void {
+    if (t.warm !== 0) return;
+    t.warm = 1;
+    const s = t.s;
+    const R0 = 450;
+    const job = (function* (self: NeonForest): Generator<void, void, void> {
+      yield* warmRegionJob(s.ax - R0, s.az - R0, s.ax + R0, s.az + R0);
+      self.layout(t);
+      yield;
+      self.rootFeet(t);
+      yield;
+      self.shroomFeet(t);
+    })(this);
+    const gen = this.memoGen;
+    this.ctx.tasks.enqueue('neonforest', () => {
+      if (gen !== this.memoGen) return true; // memo rebuilt: a new record will warm itself
+      const P = this.ctx.perf;
+      P.begin(this.sp.warm);
+      try {
+        const t0 = performance.now();
+        for (;;) {
+          if (job.next().done) {
+            t.warm = 2;
+            return true;
+          }
+          if (performance.now() - t0 > 1.5) return false;
+        }
+      } catch (err) {
+        reportError('[neonforest] warm failed', err);
+        t.warm = 2; // fall back to the sync probes
+        return true;
+      } finally {
+        P.end(this.sp.warm);
+      }
+    }, 1);
   }
 
   private startScan(): void {
@@ -452,28 +505,37 @@ export class NeonForest implements FeatureSystem {
     const job = this.scanJob(p.x, p.z, reach, gen);
     this.ctx.tasks.enqueue('neonforest', () => {
       if (gen !== this.scanGen) return true; // a stale scan: whoever bumped scanGen reset `scanning` (a new scan may run)
-      const t0 = performance.now();
-      for (;;) {
-        let r: IteratorResult<void, void>;
-        try {
-          r = job.next();
-        } catch (err) {
-          reportError('[neonforest] scan failed', err);
-          this.scanning = false;
-          return true;
-        }
-        if (r.done) {
-          this.scanning = false;
-          this.stats.scanMs = Math.round(performance.now() - t0);
-          return true;
-        }
-        if (this.parked) {
-          this.parked = false; // waiting for the arrival hold: end this slice
-          return false;
-        }
-        if (performance.now() - t0 > 1.6) return false;
+      this.ctx.perf.begin(this.sp.scan);
+      try {
+        return this.scanSlice(job);
+      } finally {
+        this.ctx.perf.end(this.sp.scan);
       }
     }, 1);
+  }
+
+  private scanSlice(job: Generator<void, void, void>): boolean {
+    const t0 = performance.now();
+    for (;;) {
+      let r: IteratorResult<void, void>;
+      try {
+        r = job.next();
+      } catch (err) {
+        reportError('[neonforest] scan failed', err);
+        this.scanning = false;
+        return true;
+      }
+      if (r.done) {
+        this.scanning = false;
+        this.stats.scanMs = Math.round(performance.now() - t0);
+        return true;
+      }
+      if (this.parked) {
+        this.parked = false; // waiting for the arrival hold: end this slice
+        return false;
+      }
+      if (performance.now() - t0 > 1.6) return false;
+    }
   }
 
   private *scanJob(x: number, z: number, reach: number, gen: number): Generator<void, void, void> {
@@ -604,6 +666,8 @@ export class NeonForest implements FeatureSystem {
   update(dt: number): void {
     if (!this.ready) return;
     const ctx = this.ctx;
+    const P = ctx.perf;
+    const S = this.sp;
     this.frame++;
     // glow without bloom (phones / medium)
     const bloom = !!ctx.quality.current.bloom;
@@ -636,9 +700,15 @@ export class NeonForest implements FeatureSystem {
       this.parked = false;
       // the old place's titans go now (the new scan may wait for the hold before its own dropFar)
       this.seen.clear();
+      P.begin(S.drop);
       this.dropFar(p.x, p.z, this.reach * 1.15, false);
+      P.end(S.drop);
     }
-    if (!this.scanning && (!(len2(p.x - this.scanX, p.z - this.scanZ) < NF.rescanMove) || this.scanT <= 0)) this.startScan();
+    if (!this.scanning && (!(len2(p.x - this.scanX, p.z - this.scanZ) < NF.rescanMove) || this.scanT <= 0)) {
+      P.begin(S.drop);
+      this.startScan();
+      P.end(S.drop);
+    }
     if (this.frame % 60 === 0) {
       try {
         this.inForestW = ctx.terrain?.biomeWeightNear?.(NT.key, 3000) ?? 0;
@@ -647,17 +717,35 @@ export class NeonForest implements FeatureSystem {
       }
     }
     if (this.trees.size) {
-      if (this.frame % Math.max(1, NF.lodEvery | 0) === 0) this.lodPass();
+      if (this.frame % Math.max(1, NF.lodEvery | 0) === 0) {
+        P.begin(S.lod);
+        this.lodPass();
+        P.end(S.lod);
+      }
+      P.begin(S.colliders);
       this.colliderPass(dt);
+      P.end(S.colliders);
+      P.begin(S.falls);
       this.updateFalls(dt);
+      P.end(S.falls);
+      P.begin(S.pods);
       this.updatePods();
+      P.end(S.pods);
     }
+    P.begin(S.timers);
     this.runTimers();
+    P.end(S.timers);
+    P.begin(S.petals);
     this.petals?.update(dt, this.gx(), this.gz());
     this.stats.petals = this.petals?.n ?? 0;
+    P.end(S.petals);
+    P.begin(S.hooks);
     this.onUpdate?.(dt);
+    P.end(S.hooks);
+    P.begin(S.flush);
     this.rebaseIfFar();
     this.flushAll();
+    P.end(S.flush);
   }
 
   /** Vines bend away from the player when it tears past them fast (shader uniform, velocity from the focus). */
@@ -753,8 +841,17 @@ export class NeonForest implements FeatureSystem {
     let n0 = 0;
     let n1 = 0;
     let ni = 0;
+    let fresh = 0;
     for (const t of this.trees.values()) {
-      const w0 = want0.has(t);
+      let w0 = want0.has(t);
+      // ASK-T1-mxr5wql0: a new full model needs its warmed region + layout (queued in ctx.tasks), one new one per pass
+      if (w0 && t.slot < 0) {
+        if (t.warm !== 2) {
+          this.warmTree(t);
+          w0 = false;
+        } else if (fresh > 0) w0 = false;
+        else fresh++;
+      }
       const down = t.state !== ST_STAND;
       // full model (no free slot: the low tree stands in)
       if (w0) {
@@ -1067,22 +1164,7 @@ export class NeonForest implements FeatureSystem {
     // vines + pod stalks
     this.writeVines(t, t0, dir);
     // mushrooms at the foot
-    if (!t.shroomY) {
-      t.shroomY = new Float64Array(L.shrooms.length);
-      for (let k = 0; k < L.shrooms.length; k++) {
-        const m = L.shrooms[k];
-        _v.set(Math.cos(m.a) * m.d, 0, Math.sin(m.a) * m.d).applyAxisAngle(UP, s.yaw);
-        let g = s.ay;
-        try {
-          const o = this.ctx.origin.offset;
-          const gg = this.ctx.world.groundHeightAt(s.ax + _v.x - o.x, s.az + _v.z - o.z);
-          if (Number.isFinite(gg) && Math.abs(gg - s.ay) < 150) g = gg;
-        } catch {
-          /* streaming */
-        }
-        t.shroomY[k] = g - 0.04 * m.s;
-      }
-    }
+    const shroomY = this.shroomFeet(t);
     for (let k = 0; k < SB; k++) {
       const i = sl * SB + k;
       const m = L.shrooms[k];
@@ -1090,7 +1172,7 @@ export class NeonForest implements FeatureSystem {
         _v.set(Math.cos(m.a) * m.d, 0, Math.sin(m.a) * m.d).applyAxisAngle(UP, s.yaw);
         _v.x += s.ax - this.gx();
         _v.z += s.az - this.gz();
-        _v.y = t.shroomY[k];
+        _v.y = shroomY[k];
         _q.setFromEuler(_e.set(m.tilt, m.ta, 0, 'YXZ'));
         _m.compose(_v, _q, _s.set(m.s, m.s, m.s));
         this.pShroom.setMatrix(i, _m);
@@ -1099,6 +1181,28 @@ export class NeonForest implements FeatureSystem {
       this.pShroom.set4('aTr', i, t0, dir, t.ph + k * 0.31, 0);
     }
     this.pShroom.dirty(sl * SB, SB);
+  }
+
+  /** Ground under every mushroom at the foot (sampled once per titan). */
+  private shroomFeet(t: Tree): Float64Array {
+    if (t.shroomY) return t.shroomY;
+    const L = this.layout(t);
+    const s = t.s;
+    const out = (t.shroomY = new Float64Array(L.shrooms.length));
+    const o = this.ctx.origin.offset;
+    for (let k = 0; k < L.shrooms.length; k++) {
+      const m = L.shrooms[k];
+      _v.set(Math.cos(m.a) * m.d, 0, Math.sin(m.a) * m.d).applyAxisAngle(UP, s.yaw);
+      let g = s.ay;
+      try {
+        const gg = this.ctx.world.groundHeightAt(s.ax + _v.x - o.x, s.az + _v.z - o.z);
+        if (Number.isFinite(gg) && Math.abs(gg - s.ay) < 150) g = gg;
+      } catch {
+        /* streaming */
+      }
+      out[k] = g - 0.04 * m.s;
+    }
+    return out;
   }
 
   /** Ground under every root foot, relative to the base (sampled once per titan, ±150 m). */
@@ -1231,6 +1335,10 @@ export class NeonForest implements FeatureSystem {
       const t = near[k];
       if (k >= max) {
         if (t.body && !t.st?.broken && now > t.pin) this.dropPhysics(t, false);
+        continue;
+      }
+      if (!t.body && t.warm !== 2) {
+        this.warmTree(t); // ASK-T1-mxr5wql0: its region + layout first (ctx.tasks)
         continue;
       }
       if (!t.body && built === 0 && this.ctx.physics.world) {

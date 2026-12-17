@@ -6,6 +6,7 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terra
 import type { AshPuffs } from './AshPuffs';
 import type { VolcanoRec } from './types';
 import { groundAbs } from './volcanoes';
+import { warmRegionJob } from '../structures/warmRegion';
 
 /**
  * E02 · lava lakes in the craters of E01's raised cones and O02 islands (TODO(B09): B09 draws its own lakes and owns
@@ -228,6 +229,33 @@ export class LavaLakes {
   }
 
   /** Lake radius from the live terrain: where the crater wall rises out of the lava (6 azimuths, bisection). */
+  /** Lake id → 1 warming its region, 2 warmed (the bisection's probes are cached). */
+  private warmed = new Map<string, number>();
+
+  private warmLake(l: Lake): void {
+    if (this.warmed.has(l.id)) return;
+    if (this.warmed.size > 256) this.warmed.clear();
+    this.warmed.set(l.id, 1);
+    const R = l.rec.craterR * 1.3 + 50;
+    const job = warmRegionJob(l.ax - R, l.az - R, l.ax + R, l.az + R);
+    const id = l.id;
+    this.ctx.tasks.enqueue('eruption', () => {
+      const t0 = performance.now();
+      try {
+        for (;;) {
+          if (job.next().done) {
+            this.warmed.set(id, 2);
+            return true;
+          }
+          if (performance.now() - t0 > 1.5) return false;
+        }
+      } catch {
+        this.warmed.set(id, 2); // measure with the sync probes
+        return true;
+      }
+    }, -1);
+  }
+
   private measure(l: Lake): void {
     const ctx = this.ctx;
     const rMax = l.rec.craterR * 1.3;
@@ -287,6 +315,11 @@ export class LavaLakes {
     for (const l of this.lakes) {
       if (!l.measured) {
         if (measuredOne) continue; // one bisection pass per frame (≈ 60 height probes)
+        // ASK-T1-mxr5wql0: a far crater's probes read cold highway corridors: warm its region in ctx.tasks slices first
+        if (this.warmed.get(l.id) !== 2) {
+          this.warmLake(l);
+          continue;
+        }
         this.measure(l);
         measuredOne = true;
       }
