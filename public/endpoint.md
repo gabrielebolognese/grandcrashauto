@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 914 · 2026-12-17
+Endpoint version: 915 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -956,6 +956,45 @@ Commands:
 Filmable scene ("Halfway across"): `time 16:00; weather clear; ropebridge go; wait 2; gas 7 0.45; wait 5; ropebridge cut; cam director; wait 8`
 — the car rolls onto the sagging planks, the ropes snap under it and both halves swing down into the ravine with the
 car, planks raining after it. Night version: `time 22:30` (the lanterns glow gold along the hand ropes as they fall).
+
+### B06 · Jungle & waterfalls
+
+What it is: **south of the Halcyon Sea (ring 1) a green ocean begins**: a closed canopy of 20–30 m trees with **kapok
+giants 45–70 m** rising out of it on blade-thin buttress roots, palms along the water, tree ferns, red and orange
+flowering shrubs, a fern carpet, mossy boulders, **mangroves on stilt roots** in the deltas and **stilt huts** on the
+river banks. The ground is broken by **limestone karst towers 150–300 m tall** (rounded tops, 60–75° fluted sides
+streaked with moss) in about a third of the biome, by **table hills with waterfalls** and by deep ravines with rope
+bridges (see B06-rope). Jade rivers (×2 more of them), a humid green haze, low cumulus, fireflies at night, rain
+about half the time (storms 10 %). Same seed, same jungle: everything is generated with the world.
+
+- **Waterfalls everywhere**: about one table hill per 3 km of jungle (260–520 m across, 45–140 m tall) with a creek
+  grooved into its top that runs to a lip on its rim and **drops as a white curtain** (14–46 m wide) into a **jade
+  plunge pool** at the foot, then leaves through an outflow stream. Foam streaks rush down the curtains, mist rises
+  from every foot, spray bursts at the base, and each fall **roars** (louder the bigger and closer).
+- **Thunder Falls** (one per 14 km of jungle, the showcase is the one nearest the jungle's centre): a **360–420 m
+  table mountain** whose river spreads over a rock shelf and pours off it as a **150–190 m wide curtain** (two layers
+  of water) into a 150 m pool boiling with foam, under a column of mist. **Behind the curtain is a cave**: a 130 m
+  high, 140 m deep recess running ~520 m along the cliff, open at both ends. Fly a jet THROUGH the curtain into the
+  cave, bank, and out the side (slow-mo + spray burst when you pass through a curtain; smaller falls splash too).
+  Drive off the top: `falls go top` puts your car on the shelf with the river running ahead of you to the lip.
+
+Commands:
+- `falls` / `falls list [km]` · every waterfall within 10 km of the jungle centre (or of you when you are in the
+  jungle): name, key, real drop, width, distance and bearing. Thunder Falls ≥ 350 m drop.
+- `falls go` · a **Viper 1 km from Thunder Falls, level with its lip**, flying at the curtain at 70 m/s (from
+  anywhere: it finds the jungle first). `falls go car` · a car on the ground facing the curtain across the pool.
+  `falls go top` · a car on the river above the lip (gas + turbo: off the edge). `falls near` · the nearest small fall
+  (Viper). `falls info` · Thunder Falls: drop, lip and pool heights, absolute x z. `falls stats`. Aliases `waterfall`,
+  `thunderfalls`.
+- Target words (fly … target / director): `falls`, `thunder`, `curtain` = the middle of Thunder Falls' curtain at
+  cave height; `waterfall` = the nearest drawn fall.
+- Teleport → Places → **Thunder Falls** (place id `jungle.thunderfalls`, arrives 1 km out level with the lip).
+- `gca.json().features.jungle` adds { falls (drawn now), nearestFalls { key, name, drop, dist }, thunder { key, drop },
+  crossings }. `gca.json().features.world.biome === 'jungle'` inside it.
+
+Filmable scene: **"Through the falls"**: `time 16:00; weather clear; falls go; fly viper agl 120 speed 160 target
+falls in 6; wait 12` (the autopilot dives at the curtain at cave height: through the water into the cave). Variant:
+`falls go top; gas 8; turbo 4` (a car flies off the 400 m lip with the river).
 
 ### B14-b · Violet forest structures
 
@@ -11985,6 +12024,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v915 · 2026-12-17:** Waterfalls pour off table hills all over the jungle into jade pools (foam, mist, spray, roar), and Thunder Falls drops 400 m as a 180 m wide curtain with a cave behind it you can fly into. Try: falls go (Viper in front of it), falls go top (drive off the lip), Teleport → Places → Thunder Falls.
 
 - **v914 · 2026-12-17:** Teleporting far into the Storm realm, past megastructures or toward the bone wastes no longer freezes for 1–2 s: storm towers, anvils and lightning trees now pop in nearest-first over a few frames. Try: teleport to 'Storm sky border' from the Teleport menu.
 

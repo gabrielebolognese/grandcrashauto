@@ -45,6 +45,10 @@ export function setJungleSampler(s: JungleSampler): void {
 export function hasJungleSampler(): boolean {
   return SAMPLER !== null;
 }
+/** B06: the installed sampler (null before `installJungleSites`): the live falls / temples sample through it. */
+export function jungleSampler(): JungleSampler | null {
+  return SAMPLER;
+}
 
 /** Tunables (pure data: the workers use the same numbers). */
 export const JSITES = {

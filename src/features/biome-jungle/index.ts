@@ -8,17 +8,21 @@
  */
 import * as THREE from 'three';
 import { CONFIG } from '../../config';
+import { reportError } from '../../core/debugOverlay';
 import { len2 } from '../../core/math';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlace, type PlaceDef } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerAimProvider, registerCodex, registerGodItem, registerPlace, registerTargetProvider, type PlaceDef } from '../../game/registry';
 import { biomeIndexOf } from '../../terrain/biomes/registry';
 import { sampleBiome } from '../../terrain/gen/field';
+import { greatFallsOf, JFALLS, type FallsSite } from '../../terrain/gen/jungleFalls';
 import { JSITES, JUNGLE_STATS, ravineOf, ravineOffset, ropeBridgeAt, ropeBridgeCached, ropeBridgeCell, type Ravine, type RopeBridgeSite } from '../../terrain/gen/jungleSites';
 import { installJungleSites } from '../../terrain/gen/jungleSitesSampler';
+import { jungleSampler } from '../../terrain/gen/jungleSites';
 import { warmVioletMaterials } from '../biome-violet/structures/kit';
 import { weaponDef } from '../weapons/registry';
 import { CFG } from './config';
+import { JungleFalls, type FallsRt } from './falls';
 import { JungleBridge, ropeBridgeDriveIn } from './ropebridge';
 import { SiteStreamer, type SiteRef, type SiteSource, type SiteStructure } from './streamer';
 
@@ -37,7 +41,14 @@ function refOf(s: RopeBridgeSite): JRef {
 class Jungle implements FeatureSystem {
   readonly name = NAME;
   readonly structures: SiteStreamer<JRef>;
+  /** B06 waterfalls (falls.ts). */
+  readonly falls: JungleFalls;
   private offs: (() => void)[] = [];
+  private nearT = 0;
+  /** The jungle is within reach of the focus (checked every second). */
+  isNear = false;
+  /** The showcase Thunder Falls (places / falls go from anywhere), found once. */
+  thunder: FallsRt | null = null;
   private built = false;
   /** Player touch state (LOCAL last focus, speed m/s, mass kg). */
   private touchLast = new THREE.Vector3();
@@ -66,6 +77,7 @@ class Jungle implements FeatureSystem {
       near: () => CFG.structures.on && (ctx.terrain?.biomeWeightNear?.(NAME, CFG.structures.reach) ?? 0) > 0,
     };
     this.structures = new SiteStreamer(ctx, source);
+    this.falls = new JungleFalls(ctx);
   }
 
   init(): void {
@@ -79,6 +91,7 @@ class Jungle implements FeatureSystem {
         this.touchLast.z -= delta.z;
         this.structures.shift(delta.x, delta.z);
       }),
+      ev.on('qualityChanged', () => this.falls.invalidate()),
       ev.on('damage.restored', (e) => {
         if (e.near) return; // a partial restore (one chain site) is not ours
         this.structures.restore();
@@ -97,6 +110,7 @@ class Jungle implements FeatureSystem {
 
   warmup(): void {
     warmVioletMaterials(this.ctx);
+    this.falls.warmup();
   }
 
   here(): THREE.Vector3 {
@@ -106,7 +120,17 @@ class Jungle implements FeatureSystem {
 
   update(dt: number): void {
     if (!this.built) return;
+    this.nearT -= dt;
+    if (this.nearT <= 0) {
+      this.nearT = 1;
+      this.isNear = (this.ctx.terrain?.biomeWeightNear?.(NAME, CFG.structures.reach) ?? 0) > 0;
+    }
     this.structures.update(dt);
+    try {
+      this.falls.update(dt, this.isNear);
+    } catch (err) {
+      reportError('[jungle] falls', err);
+    }
     if (this.structures.live.size && dt > 0) this.touchStructures(dt);
     else this.touchHas = false;
   }
@@ -147,6 +171,35 @@ class Jungle implements FeatureSystem {
     this.touchMass = mode === 'plane' || mode === 'ship' || mode === 'heli' || mode === 'editor' ? 0 : (M[mode] ?? M.other);
     this.touchLast.copy(f);
     this.structures.forEachBuilt(this.touchEach);
+  }
+
+  /** Start the background search for the showcase Thunder Falls around the jungle's nearest site (once). */
+  findThunder(): void {
+    if (this.thunder || this.finding) return;
+    this.finding = this.thunderJob();
+  }
+
+  private *thunderJob(): Generator<void, void, void> {
+    const o = jungleOrigin(this.ctx);
+    if (!o) return;
+    yield;
+    const C = JFALLS.great.cell;
+    const ci = Math.floor(o.x / C);
+    const cj = Math.floor(o.z / C);
+    const cands: FallsSite[] = [];
+    for (let i = ci - 3; i <= ci + 3; i++) for (let j = cj - 3; j <= cj + 3; j++) {
+      const g = greatFallsOf(i, j, CONFIG.game.seed);
+      if (g) cands.push(g);
+    }
+    cands.sort((a, b) => (a.x - o.x) ** 2 + (a.z - o.z) ** 2 - ((b.x - o.x) ** 2 + (b.z - o.z) ** 2));
+    for (const g of cands) {
+      yield;
+      const rt = this.falls.ensure(g);
+      if (rt) {
+        this.thunder = rt;
+        return;
+      }
+    }
   }
 
   /** Start the background search for a showcase bridge around the jungle's nearest site (once). */
@@ -192,6 +245,7 @@ class Jungle implements FeatureSystem {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.structures.dispose();
+    this.falls.dispose();
     this.finding = null;
     this.built = false;
   }
@@ -376,6 +430,128 @@ registerAgentCommand(
   { feature: NAME },
 );
 
+// ─────────────────────────────── B06 · waterfalls ───────────────────────────────
+
+/** Where the jungle is for the player: their own position inside / near it, else the jungle's nearest site centre. */
+function jungleOrigin(ctx: GameContext): { x: number; z: number; far: boolean } | null {
+  const p = playerAbs(ctx);
+  if (jungleDominant(p.x, p.z) || (ctx.terrain?.biomeWeightNear?.(NAME, 3000) ?? 0) > 0.5) return { x: p.x, z: p.z, far: false };
+  const s = ctx.terrain?.findBiome?.(NAME, p.x, p.z);
+  return s ? { x: s.ax, z: s.az, far: true } : null;
+}
+
+/** The Thunder Falls for commands: the cached showcase if far, else the nearest around the player (sampled now). */
+function thunderFalls(ctx: GameContext): FallsRt | null {
+  const S = sys;
+  if (!S) return null;
+  const o = jungleOrigin(ctx);
+  if (!o) return null;
+  if (o.far && S.thunder) return S.thunder;
+  const rt = S.falls.nearestGreat(o.x, o.z, 3);
+  if (rt && o.far) S.thunder = rt;
+  return rt;
+}
+
+function groundAbs(ctx: GameContext, ax: number, az: number): number {
+  try {
+    return ctx.world.groundHeightAt(ax - ctx.origin.offset.x, az - ctx.origin.offset.z);
+  } catch {
+    return 0;
+  }
+}
+
+function fallsLine(rt: FallsRt, p: { x: number; z: number }): string {
+  const f = rt.site;
+  return `${f.great ? '🌊' : '💧'} ${f.name} (${f.key}) · ${Math.round(rt.drop)} m drop, ${Math.round(f.W)} m wide${f.great ? ', a cave behind the curtain' : ''} · ${km(len2(f.x - p.x, f.z - p.z))} ${compass(f.x - p.x, f.z - p.z)}`;
+}
+
+registerAgentCommand(
+  'falls',
+  (args, _raw, ctx) => {
+    const S = sys;
+    if (!S) return 'error: the jungle module is not running';
+    const sub = (args[0] ?? 'list').toLowerCase();
+    if (sub === 'stats') return `🌊 falls: ${JSON.stringify(S.falls.stats)} · roar ${S.falls.nearest ? Math.round(S.falls.nearest.d) + ' m' : 'off'}`;
+    if (sub === 'list' || sub === 'ls') {
+      const o = jungleOrigin(ctx);
+      if (!o) return 'error: no jungle found (biome go jungle)';
+      const R = Number(args[1]) > 0 ? Math.min(30, Number(args[1])) * 1000 : 10000;
+      const list = S.falls.listAround(o.x, o.z, R, 40);
+      const p = playerAbs(ctx);
+      if (!list.length) return `no waterfall within ${km(R)} of ${o.far ? 'the jungle centre' : 'you'}`;
+      const great = list.filter((r) => r.site.great).length;
+      return [`🌊 ${list.length} waterfalls within ${km(R)} of ${o.far ? `the jungle centre (${Math.round(o.x)} ${Math.round(o.z)})` : 'you'} (${great} Thunder Falls) · falls go = fly through Thunder Falls`, ...list.map((r) => fallsLine(r, p))].join('\n');
+    }
+    const p = playerAbs(ctx);
+    let rt: FallsRt | null = null;
+    const mode = (args[1] ?? '').toLowerCase();
+    if (sub === 'near' || sub === 'nearest' || mode === 'small') {
+      const o = jungleOrigin(ctx);
+      if (!o) return 'error: no jungle found (biome go jungle)';
+      rt = S.falls.listAround(o.x, o.z, 9000, 1).find((r) => !r.site.great) ?? S.falls.listAround(o.x, o.z, 9000, 6).find((r) => !r.site.great) ?? null;
+    } else rt = thunderFalls(ctx);
+    if (!rt) return 'error: no waterfall found (the jungle is ring 1, south across the Halcyon Sea: biome go jungle first)';
+    const f = rt.site;
+    if (sub === 'info' || sub === 'thunder') return `${fallsLine(rt, p)} · lip at ${Math.round(rt.topY)} m, pool at ${Math.round(rt.poolY)} m · at ${Math.round(f.x)} ${Math.round(f.z)} · falls go`;
+    if (sub === 'go' || sub === 'fly' || sub === 'near' || sub === 'nearest') {
+      if (mode === 'car' || mode === 'drive') {
+        // a car on the ground 260 m out from the foot, facing the curtain
+        const v = S.falls.view(rt, f.great ? 330 : 140);
+        if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+        const res = ctx.commands.exec(`teleport at ${v.x.toFixed(1)} ${v.z.toFixed(1)} agl 0.6 heading ${Math.round(v.heading)}`);
+        return res.startsWith('error') ? res : `${f.great ? '🌊' : '💧'} ${f.name}: your car faces the ${Math.round(rt.drop)} m curtain across the pool`;
+      }
+      if (mode === 'top' || mode === 'lip' || mode === 'edge') {
+        // a car on the creek / shelf behind the lip, facing it: drive off the edge
+        const a = f.great ? -f.cave - 8 : rt.lipA - 70;
+        const x = f.x + f.ux * a;
+        const z = f.z + f.uz * a;
+        const h = ((Math.atan2(f.ux, -f.uz) * 180) / Math.PI + 360) % 360;
+        if (ctx.control?.active?.mode !== 'car') ctx.commands.exec('become car');
+        const res = ctx.commands.exec(`teleport at ${x.toFixed(1)} ${z.toFixed(1)} agl 1.2 heading ${Math.round(h)}`);
+        return res.startsWith('error') ? res : `${f.great ? '🌊' : '💧'} on top of ${f.name}: the river runs ahead of you to the lip, then ${Math.round(rt.drop)} m of air · gas + turbo`;
+      }
+      // a Viper 1 km out, level with the lip, flying at the curtain
+      const v = S.falls.view(rt, f.great ? 1000 : 600);
+      const agl = Math.max(30, Math.round(rt.topY - groundAbs(ctx, v.x, v.z) - (f.great ? 0 : 5)));
+      if (ctx.control?.active?.mode !== 'plane') ctx.commands.exec('become viper');
+      const res = ctx.commands.exec(`teleport at ${Math.round(v.x)} ${Math.round(v.z)} agl ${agl} heading ${Math.round(v.heading)} speed 70`);
+      if (res.startsWith('error')) return res;
+      return `${f.great ? '🌊' : '💧'} ${f.name}: Viper ${f.great ? '1 km' : '600 m'} out, level with its lip (${Math.round(rt.drop)} m drop, ${Math.round(f.W)} m wide)${f.great ? ` · dive to ~${Math.round(f.caveH * 0.6)} m above the pool and fly THROUGH the curtain: the cave behind it is ${f.caveH} m high, ${Math.round(2 * f.caveHalf)} m long, open at both ends` : ''}`;
+    }
+    return 'error: falls [list [km]|go [air|car|top] [small]|near|info|stats]';
+  },
+  'falls [list [km]|go [air|car|top]|near|info|stats] · B06 jungle waterfalls: list = every fall within 10 km of the jungle centre (or of you in the jungle) with its drop · go = a Viper 1 km from Thunder Falls (the 360–420 m curtain), level with its lip, flying at it (car = on the ground facing the curtain, top = a car on the river above the lip: drive off) · near = the nearest small fall · info · stats',
+  { feature: NAME, aliases: ['waterfall', 'waterfalls', 'thunderfalls'] },
+);
+
+registerTargetProvider((words, ctx) => {
+  const S = sys;
+  if (!S) return null;
+  const w0 = words[0] ?? '';
+  const w1 = words[1] ?? '';
+  const isThunder = w0 === 'thunder' || (w0 === 'falls' && !w1) || w0 === 'thunderfalls' || w0 === 'curtain';
+  const isAny = w0 === 'waterfall' || (w0 === 'falls' && w1 === 'near');
+  if (!isThunder && !isAny) return null;
+  const rt = isAny && S.falls.nearest && S.falls.nearest.d < 3000 ? S.falls.nearest.rt : thunderFalls(ctx);
+  if (!rt) return null;
+  const a = S.falls.aimPoint(rt);
+  return { x: a.x, z: a.z, name: rt.site.name };
+}, NAME);
+
+registerAimProvider((ax, az) => {
+  const S = sys;
+  if (!S) return null;
+  const n = S.falls.shown.length;
+  for (let i = -1; i < n; i++) {
+    const rt = i < 0 ? S.thunder : S.falls.shown[i];
+    if (!rt) continue;
+    const a = S.falls.aimPoint(rt);
+    if (Math.abs(a.x - ax) < 40 && Math.abs(a.z - az) < 40) return a.y;
+  }
+  return null;
+}, NAME);
+
 registerAgentState(NAME, () => {
   const S = sys;
   if (!S) return null;
@@ -385,7 +561,18 @@ registerAgentState(NAME, () => {
     keys.push(s.key);
     if ((s as JungleBridge).broken) broken++;
   }
-  return { bridges: keys.length, broken, keys, showcase: S.showcase?.key ?? null, sites: { ...JUNGLE_STATS } };
+  const nf = S.falls.nearest;
+  return {
+    bridges: keys.length,
+    broken,
+    keys,
+    showcase: S.showcase?.key ?? null,
+    sites: { ...JUNGLE_STATS },
+    falls: S.falls.stats.shown,
+    nearestFalls: nf ? { key: nf.rt.site.key, name: nf.rt.site.name, drop: Math.round(nf.rt.drop), dist: Math.round(nf.d) } : null,
+    thunder: S.thunder ? { key: S.thunder.site.key, drop: Math.round(S.thunder.drop) } : null,
+    crossings: S.falls.stats.crossings,
+  };
 });
 
 // ─────────────────────────────── Teleport → places ───────────────────────────────
@@ -403,12 +590,21 @@ registerPlace(
         ref = S.structures.nearestSite('ropebridge', p.x, p.z, 6000, 25);
       }
       ref ??= S.showcase;
+      const out: PlaceDef[] = [];
+      // B06: Thunder Falls (the showcase one, found in the background; near the jungle: the nearest one drawn)
+      const th = S.falls.shown.find((r) => r.site.great) ?? S.thunder;
+      if (th) {
+        const v = S.falls.view(th, 1000);
+        const g = jungleSampler()?.height(v.x, v.z) ?? th.poolY;
+        out.push({ id: 'jungle.thunderfalls', name: 'Thunder Falls', icon: '🌊', category: 'site', feature: NAME, ax: v.x, az: v.z, ring: 1, blurb: `a ${Math.round(th.drop)} m, ${Math.round(th.site.W)} m wide curtain off a table mountain, a cave behind it: fly through`, arrive: { agl: Math.max(30, Math.round(th.topY - g)), heading: Math.round(v.heading) } });
+      } else S.findThunder();
       if (!ref) {
         S.findShowcase();
-        return [];
+        return out;
       }
       const a = ropeBridgeDriveIn(ref.site, 26);
       return [
+        ...out,
         { id: 'jungle.ropebridge', name: 'Rope bridge', icon: '🌉', category: 'site', feature: NAME, ax: a.x, az: a.z, ring: 1, blurb: `${Math.round(ref.site.span)} m of hemp and planks over a jungle ravine: drive across, then shoot the ropes`, arrive: { agl: 0.6, heading: Math.round(a.heading) } },
       ];
     },
@@ -423,6 +619,8 @@ function ctxOf(): GameContext | null {
 }
 
 for (const it of [
+  { id: 'falls', label: 'Fly through Thunder Falls (Viper)', icon: '🌊', cmd: 'falls go' },
+  { id: 'fallstop', label: 'Drive off the top of Thunder Falls', icon: '🚗', cmd: 'falls go top' },
   { id: 'go', label: 'Drive onto a jungle rope bridge', icon: '🌉', cmd: 'ropebridge go' },
   { id: 'cut', label: 'Cut the nearest rope bridge', icon: '✂️', cmd: 'ropebridge cut' },
   { id: 'drop', label: 'Blow the far gate of the rope bridge', icon: '💥', cmd: 'ropebridge drop' },

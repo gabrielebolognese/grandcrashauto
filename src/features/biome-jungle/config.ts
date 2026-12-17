@@ -9,6 +9,11 @@ export const CFG = defineFeatureConfig('jungle', {
     view: { ropebridge: 1500 } as Record<string, number>,
   },
   /**
+   * B06 waterfalls (falls.ts): draw distance of the falls massifs / Thunder Falls (m, × 0.65 / 0.75 on low), how many
+   * small falls at most, mist puffs per small fall (scaled by its width) and per Thunder Falls (none on low).
+   */
+  falls: { view: 4500, viewGreat: 9500, max: 14, mistSmall: 18, mistGreat: 150 },
+  /**
    * Rope bridges (ropebridge.ts): segments ≈ span / segLen (clamped), solver iterations, node mass (kg: planks + rope),
    * rope hit points (two rifle hits cut one), plank blow-out reach (× blast radius), planks per segment (low quality
    * halves them), missing planks, the slack (rest length × span).

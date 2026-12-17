@@ -176,6 +176,29 @@ function rimR(f: FallsSite, ang: number, cu: number): number {
   return f.R * (1 + wob * sstep(0.97, 0.75, cu));
 }
 
+const CREEK = { b: 0, half: 0 };
+
+/** The creek on the plateau at `la` m along the lip axis (la < 0 upstream): lateral offset of its centre + half width. */
+export function creekAt(f: FallsSite, la: number, out: { b: number; half: number }): { b: number; half: number } {
+  const t = -la / f.R;
+  out.b = f.W * 0.7 * Math.sin(t * 7 + f.p1) * sstep(0.18, 0.4, t);
+  out.half = f.W * (0.5 - 0.22 * sstep(0, 0.6, t)) + 1;
+  return out;
+}
+
+/** The outflow groove below the pool at `la` m along the lip axis (la > poolA): lateral offset + half width. */
+export function outflowAt(f: FallsSite, la: number, out: { b: number; half: number }): { b: number; half: number } {
+  const t = (la - f.poolA) / JFALLS.outflow;
+  out.b = f.W * 0.5 * Math.sin(t * 5 + f.p2) * sstep(0.1, 0.4, t);
+  out.half = f.W * 0.4 + 3;
+  return out;
+}
+
+/** Where the plateau's top edge meets the lip riser, along the lip axis (m, < 0: behind the lip point). */
+export function lipEdgeA(f: FallsSite): number {
+  return -f.R * 0.0255;
+}
+
 /**
  * Height ADDED by one site at an ABSOLUTE point (m; may be negative: pool / outflow below the land). Writes FALLS_LAST.
  * `fade` (0..1) scales it (coast / flats).
@@ -216,9 +239,9 @@ function siteShape(f: FallsSite, ax: number, az: number, fade: number): number {
     FALLS_LAST.top = Math.max(FALLS_LAST.top, sstep(0.5, 0.95, wall));
     // the creek: along the lip axis upstream, a gentle meander that straightens over the last 0.2 R
     if (la < 2 && la > -f.R * 0.95) {
-      const t = -la / f.R;
-      const mean = f.W * 0.7 * Math.sin(t * 7 + f.p1) * sstep(0.18, 0.4, t);
-      const half = f.W * (0.5 - 0.22 * sstep(0, 0.6, t)) + 1;
+      creekAt(f, la, CREEK);
+      const mean = CREEK.b;
+      const half = CREEK.half;
       const off = lb - mean;
       const ao = off < 0 ? -off : off;
       if (ao < half + 4) {
@@ -243,8 +266,9 @@ function siteShape(f: FallsSite, ax: number, az: number, fade: number): number {
     }
     if (la > f.poolA && la < f.poolA + JFALLS.outflow) {
       const t = (la - f.poolA) / JFALLS.outflow;
-      const half = f.W * 0.4 + 3;
-      const mean = f.W * 0.5 * Math.sin(t * 5 + f.p2) * sstep(0.1, 0.4, t);
+      outflowAt(f, la, CREEK);
+      const half = CREEK.half;
+      const mean = CREEK.b;
       const off = lb - mean;
       const ao = off < 0 ? -off : off;
       if (ao < half + 5) {
