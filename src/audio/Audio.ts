@@ -20,6 +20,7 @@ import { FireworkSounds } from './cine/FireworkSounds';
 import { CircusSounds } from './cine/CircusSounds';
 import { ParadeSounds } from './cine/ParadeSounds';
 import { FestivalSounds } from './cine/FestivalSounds';
+import { BassquakeSounds } from './cine/BassquakeSounds';
 import { ExodusSounds } from './cine/ExodusSounds';
 import { TideSounds } from './cine/TideSounds';
 import { ClashSounds } from './cine/ClashSounds';
@@ -128,6 +129,7 @@ export class Audio implements IAudio {
   /** T8-N02: the balloon parade (marching band, hole hisses, pops, the gasp). */
   cineParade: ParadeSounds | null = null;
   cineFestival: FestivalSounds | null = null;
+  cineBassquake: BassquakeSounds | null = null;
   /** T8-N06: Exodus (jam horn chorus, alarm wave, panic bed, air-raid poles). */
   cineExodus: ExodusSounds | null = null;
   cineTide: TideSounds | null = null;
@@ -951,6 +953,7 @@ export class Audio implements IAudio {
       this.cineCircus = new CircusSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineParade = new ParadeSounds(this.ctx, ac, this.sfx, this.listener);
       this.cineFestival = new FestivalSounds(this.ctx, ac, this.sfx, this.listener);
+      this.cineBassquake = new BassquakeSounds(ac, this.mixer, this.listener, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
       this.cineExodus = new ExodusSounds(this.ctx, this.sfx, this.listener, (d, n) => this.crowdBed?.panic(d, n));
       this.cineTide = new TideSounds(ac, this.mixer, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
       this.cineClash = new ClashSounds(ac, this.mixer, this.sfx, this.listener, this.bank, (d, n) => this.crowdBed?.panic(d, n), (d, n, s) => this.crowdBed?.cheer(d, n, s));
@@ -1171,6 +1174,7 @@ export class Audio implements IAudio {
       this.cineExodus?.clear();
       this.cineTide?.clear();
       this.cineClash?.clear();
+      this.cineBassquake?.clear();
       this.cineCreaks?.clear();
       this.cineShips?.clear();
       this.cineFire?.clear();
@@ -1473,6 +1477,7 @@ export class Audio implements IAudio {
     this.cineCircus?.update(rdt);
     this.cineParade?.update(rdt);
     this.cineFestival?.update(rdt);
+    this.cineBassquake?.update(rdt, this.state === 'driving' || this.state === 'title' || this.state === 'menu');
     this.cineExodus?.update(rdt);
     this.cineTide?.update(rdt, this.state === 'driving');
     this.cineClash?.update(rdt, this.state === 'driving');
@@ -1632,6 +1637,7 @@ export class Audio implements IAudio {
     this.cineSkyRecord?.dispose();
     this.cineTide?.dispose();
     this.cineClash?.dispose();
+    this.cineBassquake?.dispose();
     this.skyWind?.dispose();
     this.galeWind?.dispose();
     this.crowdBed?.dispose();

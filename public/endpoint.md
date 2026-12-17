@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1154 · 2026-12-17
+Endpoint version: 1155 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12162,6 +12162,52 @@ Filmable scenes:
   the heart: slow-mo hole, ragdolls, twisted smoke.
 - (25 s) `skyrecord 400 mandala; wait 60; skyrecord breakoff; wait 20` — the starburst and the bloom.
 
+### T8-N11 · Bassquake
+
+An open-air megafestival appears on the flattest 400 m near the crosshair: **15 000 people** (4 000 on phones) in
+front of a 70 m truss arch with **six hanging line arrays**, two delay towers mid-field, a **40 × 18 m LED wall**,
+pyro tanks along the deck lip, a barrier, drivable ramps at both wings, food trucks, flags and a festival gate.
+Everyone bounces on the beat of an original **128 BPM set**: 16-bar groove → 16-bar build (riser, snare roll, hands
+up, the moving heads converge) → **one silent beat** (everyone frozen) → **THE DROP** (8 bars: sub-bass sweep, every
+light fires, flame bars, CO2 jets, 4 000 pieces of confetti, a ring of dust rolling out across the field, 15 000
+people jumping as one).
+
+- **The volume knob is a weapon** (1..11, `bassquake volume N`): 1–5 cosmetic · 6–9 the drop is a shock front
+  (cars rock, loose props tip, nearby windows crack, streetlights stutter out to ~1 km) · **10–11**: D01 impact from
+  every speaker tower, windows blown out to 400 m, **car alarms ring out in a ring at 343 m/s to 1 km**, fences fall
+  flat, food trucks tip and burn, the front rows go up (ragdolls + flying people), a sky-wide flash, the camera shakes
+  when the wave reaches it.
+- **The LED wall is live** (desktop): a stage drone films YOU (lower third `NOW ON STAGE · <your character's name>`),
+  the kiss cam when you are away, or the crowd's biggest moment. Drive at it and the camera behind the wall shows your
+  windshield coming… then the tiles burst off, tumble and keep glowing on the deck. Phones: a beat visualiser.
+- **Everything breaks**: speaker towers swing on their chains, then fall into the pit (the mix loses that side, the
+  record scratches, the crowd scatters); a truss leg drops half the arch; pyro tanks cook off and chain; the DJ booth
+  bursts (the DJ goes flying); trucks tip; barrier panels fall. The band plays on through the delay towers until
+  every speaker is gone.
+- **The crowd parts** in a wave around anything you drive through it; the ones you hit fly. **Crowd surfers** ride
+  the hands to the barrier. **Wall of death** every 4th drop (or `bassquake pit`): two walls 60 m apart, the silent
+  beat, then they charge each other. At night: 1 500 phone lights; every 6th drop = the **encore** (fireworks finale).
+- **Take the decks**: on foot / as the hero at the DJ booth press **F** (pad INTERACT, phone TAKE THE DECKS):
+  1 build · 2 drop · 3 pyro · 4 wall of death · wheel / [ ] volume · F leave (pad D-pad ← drop, → pyro, ↑ pit,
+  RT / LT volume; phone DROP / PYRO / PIT / VOL+ / VOL−).
+
+Commands:
+- `bassquake [n] [here|at <place>] [night|dusk] [nocam] [vol N]`: start (default 15 000, the crane camera on).
+  `bassquake 15000 night vol 11`, `bassquake 4000 at city`.
+- `bassquake drop` (next bar: the build's last 2 bars, then the drop) · `bassquake build` · `bassquake volume 11` ·
+  `bassquake pyro` · `bassquake pit` · `bassquake encore` · `bassquake decks [off]` · `bassquake cam [off]` ·
+  `bassquake wreck tower|truss|tanks|booth` · `bassquake end` · `bassquake stats` (people, dancing, flying, phase,
+  bar, drops, towers, tiles, feed framing…). Aliases: `rave`, `megafestival` (plain `festival` is the colour festival, T8-N05).
+- Places (only while it lives): `teleport bassquake gate` (behind the gate, facing the stage), `bassquake pit`
+  (front row), `bassquake stage`, `bassquake decks`, `bassquake sky` (a low pass). `target bassquake` / `fly … target
+  bassquake` aim at the stage.
+- State: `gca.json().features.bassquake`.
+
+Filmable scenes:
+- (30 s) `dusk; bassquake 15000; wait 6; bassquake volume 11; bassquake drop; wait 3; slowmo on; wait 8`
+- (20 s) `bassquake nocam; become truck; teleport bassquake gate; wait 1; keys w 12` — the truck through the parting
+  crowd, the barrier, up the ramp, through the LED wall that shows it coming.
+
 ### T8-N12 · Clash
 
 Two armies face each other across an open field: **4 000 soldiers a side** (1 000 on phones, up to 8 000) in blocks
@@ -15057,6 +15103,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1155 · 2026-12-17:** Tab ▸ Spawn ▸ People ▸ Bassquake festival (or 'bassquake'): a megafestival whose crowd bounces on a 128 BPM set; at volume 11 (god menu World ▸ Bassquake) the drop is a shockwave weapon, the LED wall films you live, and F at the DJ booth takes the decks (1 build · 2 drop · 3 pyro · 4 wall of death).
 
 - **v1154 · 2026-12-17:** Teleporting to far rings (ring.3 / ring.4 / biome borders) no longer freezes 0.2-0.4 s at the arrival while the destination's roads are worked out. Try: teleport ring.4 alt ground.
 

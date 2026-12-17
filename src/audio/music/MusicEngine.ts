@@ -372,6 +372,20 @@ export class MusicEngine {
     this.sceneLvl = level === undefined ? null : clamp(Math.round(level), 0, 3);
   }
 
+  /**
+   * T8-N11 · a diegetic score ducks the soundtrack (Bassquake's PA near the stage): k = 0 silent … 1 untouched, by
+   * owner (the lowest wins); null releases.
+   */
+  duck(owner: string, k: number | null): void {
+    if (k === null) this.ducks.delete(owner);
+    else this.ducks.set(owner, clamp(k, 0, 1));
+    let m = 1;
+    for (const v of this.ducks.values()) m = Math.min(m, v);
+    this.duckK = m;
+  }
+  private readonly ducks = new Map<string, number>();
+  private duckK = 1;
+
   /** Arm the victory lap by hand (`music victory`). */
   victory(): void {
     this.victoryArmed = true;
@@ -397,6 +411,7 @@ export class MusicEngine {
     else if (state === 'boot') lv = 0;
     const v = this.ctx.vehicle;
     if (state === 'driving' && this.ctx.game.mode === 'car' && v.active && (v.state.rpmNorm ?? 0) > MUSIC.rpmDuck) lv *= 0.63;
+    lv *= this.duckK; // T8-N11
     this.mixer.music.level = lv;
     if (!on || ac.state !== 'running') {
       if (this.running) {

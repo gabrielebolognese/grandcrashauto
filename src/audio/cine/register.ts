@@ -1,4 +1,5 @@
 import type { FestivalSounds } from './FestivalSounds';
+import type { BassquakeSounds } from './BassquakeSounds';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import type { CreakMat } from '../Sfx';
 import type { CineMix } from './CineMix';
@@ -53,6 +54,8 @@ declare module '../../game/contracts' {
     readonly cineParade?: ParadeSounds | null;
     /** T8-N05 (T8): the colour festival's groove (124 BPM, drops). Null until audio starts. */
     readonly cineFestival?: FestivalSounds | null;
+    /** T8-N11 (T8): Bassquake: the festival PA (128 BPM set, 8 positioned channels), crowd roar, scratch stop, wreck one-shots. Null until audio starts. */
+    readonly cineBassquake?: BassquakeSounds | null;
     /** T8-N06 (T8): Exodus: the jam's horn chorus, the alarm wave, the panic bed, the air-raid poles. Null until audio starts. */
     readonly cineExodus?: ExodusSounds | null;
     /** T8-N07 (T8): Human Tide: the roar of the sea of people, the footfall rumble, the climb chant. Null until audio starts. */
