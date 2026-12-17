@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import { reportError } from '../../core/debugOverlay';
 import { len2 } from '../../core/math';
-import { G, groups } from '../../core/Physics';
+import { G, RAPIER, groups } from '../../core/Physics';
 import { warmMaterials } from '../../core/warm';
 import type { DamageInput, DestructibleHandle } from '../damage/types';
 import type { GameContext, HudButtonHandle } from '../../game/contracts';
@@ -10,7 +10,7 @@ import type { FeatureSystem } from '../../game/features';
 import { CityDamage } from '../citydamage/CityDamage';
 import { HIP } from '../hero/Controller';
 import { HeroSystem } from '../hero/HeroSystem';
-import type { HeroActionId, HeroCameraFn, HeroPower } from '../hero/types';
+import type { HeroActionId, HeroCamMode, HeroCameraFn, HeroPower } from '../hero/types';
 import { Cracks } from '../hero-forms/Cracks';
 import { addRadialPetal } from '../hero-forms/Radial';
 import { AimRing } from './AimRing';
@@ -31,6 +31,7 @@ const _q = new THREE.Quaternion();
 const _m = new THREE.Matrix4();
 const _e = new THREE.Euler();
 const RAY_G = groups(G.PLAYER, G.WORLD | G.PLANE);
+const _ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 });
 const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const smooth = (x: number) => {
   const t = clamp(x, 0, 1);
@@ -103,6 +104,7 @@ export class GroundSystem implements FeatureSystem {
   private readonly camPos = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
   private camSnap = true;
+  private camBefore: HeroCamMode | null = null;
   // the rest
   readonly thrown: Slab[] = [];
   readonly plateaus: Slab[] = [];
@@ -378,8 +380,6 @@ export class GroundSystem implements FeatureSystem {
     if (up && !this.upPrev) this.upDownAt = now;
     if (!up && this.upPrev && this.holding && now - this.upDownAt < 0.25) this.say(this.surf(-1));
     this.upPrev = up;
-    // the phone's r3 says SLAM while a slab is held
-    if (this.holding) h.grabLabel('SLAM', '⤓');
   }
 
   private say(msg: string): void {
@@ -673,8 +673,13 @@ export class GroundSystem implements FeatureSystem {
     this.stats.cars += s.riders.carN;
     this.stats.people += s.riders.pN;
     s.pour = GB.pourS;
-    // the pit
+    // the pit; cars parked along the edge lurch and slide toward it
     this.pits.open(c.x, c.y, c.z, R, s.sm.rim, flat);
+    try {
+      ctx.physics.applyRadialImpulse(c, R + 16, -7, G.PARKED | G.PROP, 0.15, R + 1);
+    } catch {
+      /* physics */
+    }
     // fx: cracks racing out, dust round the rim, the tear, slow-mo, shake, people scream
     _a.set(c.x, c.y, c.z);
     this.cracks.start(_a, R + 4 + R * 0.25, 0xffa040, 1.1, 2.5, 25);
@@ -702,6 +707,7 @@ export class GroundSystem implements FeatureSystem {
     h?.fovPunch?.(6);
     ctx.events.emit('vibrate', { pattern: [80, 40, 200] });
     ctx.events.emit('heroGround.event', { kind: 'tear', position: _a, r: R });
+    this.stinger(R >= 80 ? 'swell' : 'auto');
   }
 
   /** Lift timeline (fixed step, game time). */
@@ -762,6 +768,9 @@ export class GroundSystem implements FeatureSystem {
       if (tp >= tRise) this.beginHold();
     }
     s.stepRiders(dt, false);
+    // people at the rim lose their grip one by one while it rises
+    if (this.punched && tp > GB.heaveS && s.riders.rimDrop(dt, s.P, s.Q, s.v, s.w, 0.35, s.rimFn) > 0)
+      this.ctx.events.emit('npcStartled', { position: _p.copy(s.P), count: 1, scream: true, level: 1.2 });
     this.pourStep(s, dt);
   }
 
@@ -792,7 +801,14 @@ export class GroundSystem implements FeatureSystem {
       this.heroPrevV.copy(h.state.velocity);
       h.limit?.(NAME, GB.carrySpeed);
       h.pose?.('raiseOrb', false);
+      // pull the camera back to the far chase (40 m): the slab fills the sky otherwise
+      if (!this.liftAtlas) {
+        this.camBefore = h.cam.mode;
+        if (h.cam.mode !== 'far') h.cam.set('far');
+      }
       h.ctl.state.grabbing = true;
+      // the phone's r3 says SLAM while a slab is held
+      h.grabLabel('SLAM', '⤓');
     }
     this.endCam();
     this.ctx.events.emit('heroGround.event', { kind: 'lift', position: s.P, r: s.r });
@@ -1067,10 +1083,20 @@ export class GroundSystem implements FeatureSystem {
       }
       ctx.events.emit('vibrate', { pattern: [60, 30, 260] });
       ctx.events.emit('heroGround.event', { kind: 'impact', position: pos, r: R });
+      if (dist < 2500) this.stinger(R >= 100 ? 'choir' : 'hit');
     }
     const n = s.shatter(null, 0, null);
     this.stats.boulders += n;
     this.stats.impacts++;
+  }
+
+  /** F14: a music stinger on the big beats (no-op when the music is off). */
+  private stinger(kind: string): void {
+    try {
+      this.ctx.features.music?.stinger(kind, 3);
+    } catch {
+      /* f14 */
+    }
   }
 
   private slowDip(scale: number, realS: number): void {
@@ -1218,6 +1244,7 @@ export class GroundSystem implements FeatureSystem {
       this.slowDip(0.45, 0.45);
       ctx.events.emit('vibrate', { pattern: [200, 60, 300] });
       ctx.events.emit('heroGround.event', { kind: 'slam', position: _p, r: R });
+      this.stinger('hit');
       this.stats.slams++;
     } else {
       for (let k = 0; k < 8; k++) {
@@ -1370,8 +1397,17 @@ export class GroundSystem implements FeatureSystem {
     const len = this.surfSpeed * dt * 2 + 2;
     for (let k = -1; k <= 1; k++) {
       const ox = P.x + fx * R * 0.95 - fz * k * R * 0.6, oz = P.z + fz * R * 0.95 + fx * k * R * 0.6;
-      const hit = this.ctx.physics.raycast(_a.set(ox, P.y + 1.5, oz), _d.set(fx, 0, fz), len, RAY_G);
-      if (hit) return true;
+      _ray.origin.x = ox;
+      _ray.origin.y = P.y + 1.5;
+      _ray.origin.z = oz;
+      _ray.dir.x = fx;
+      _ray.dir.y = 0;
+      _ray.dir.z = fz;
+      try {
+        if (world.castRay(_ray, len, true, undefined, RAY_G)) return true;
+      } catch {
+        return false;
+      }
     }
     return false;
   }
@@ -1460,6 +1496,10 @@ export class GroundSystem implements FeatureSystem {
   private endHold(): void {
     const h = this.hero();
     this.charging = false;
+    if (h && this.camBefore) {
+      if (h.cam.mode === 'far' && this.camBefore !== 'far') h.cam.set(this.camBefore);
+      this.camBefore = null;
+    }
     if (h) {
       h.limit?.(NAME, null);
       h.pose?.(null);

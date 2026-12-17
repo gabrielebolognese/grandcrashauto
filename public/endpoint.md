@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 985 · 2026-12-17
+Endpoint version: 986 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12920,6 +12920,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v986 · 2026-12-17:** Groundbreaker: people at the rim lose their grip one by one as the slab rises, the camera pulls back while you hold it, music stingers on the tear and the impact, and cars at the pit edge lurch toward the hole. Try: become hero; hero slab 60.
 
 - **v985 · 2026-12-17:** B08 Arctic tundra & glaciers: snowfields, pingos, glaciers and 1.5 km ice caps north-west; every arctic sea is drivable ice with black leads. Bomb it (or 'icequake 40') for a racing crack quake with floes and pressure ridges; 'jumboice' parks a jumbo on thin ice until it breaks through. Teleport → Places → Frozen Sea.
 

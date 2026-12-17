@@ -1147,6 +1147,51 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     ignores `when`) → `heroAtlas.toggle` is registered on **H**, and Digit5 / Numpad5 are read raw in uiUpdate unless the
     hive weapon ('hive') is in hand. One smoke run (2026-12-17): boots, 0 page errors, no Atlas registry errors.
 
+- **T8-N04 Groundbreaker** (2026-12-17, landed v983 + polish). `src/features/hero-ground/` (feature `heroGround`, postCamera
+  order −1.45, `ctx.features.heroGround` = GroundSystem) = a HeroPower of priority **30** (above Atlas's 25; claims only while
+  aiming (pad chord) / lifting / holding / surfing / settling). ALL stepping in the FEATURE fixedUpdate (after the hero's step).
+  - Input: `heroGround.lift` = **KeyT** hold, hero mode (Digit7 is god-portals' in 'all' modes; T is free in hero mode). Pad =
+    raw chord in uiUpdate: `padDown('DOWN') && padDown('SPECIAL3')`, release D-pad ↑ = lift; `formNext` / `orb` swallowed while
+    pad-aiming + 0.6 s (`padUntil`). Phone: r5 SLAB (priority 4 < Atlas GALE 5 > core DOWN; visible ≤ 30 m AGL), r5 DROP
+    while held, context SURF / RAM, r3 grabLabel SLAM, H04 radial petal 'slab' (auto-aim 2 s). Space/RT TAP (< 0.25 s) while
+    holding = surf; held = fly up as usual. Hold: fire press/repeat → charge, release → throw; alt → shatter; slam/grab → slam;
+    interact → drop. Surf: slam/grab → ram, interact → hop off (slab becomes thrown).
+  - `SlabMesh.ts`: SlabSampler (polar grid 24×48 / phones 16×32, ring by ring through `ctx.tasks` during the 0.45 s dive,
+    flushed at the punch), `buildSlabGeometry` (top from groundHeightAt/surfaceAt + biome tint, soil wall, jagged underside
+    with strata, fbm3 on ABSOLUTE coords; buildings appended after `slabIdx` as contiguous vertex ranges → `hideBuilding`
+    collapses a range = break-off without rebuild), `treeGeometry` (shared, instanced per slab). Winding checked (FrontSide).
+  - `Slab.ts`: one kinematic body (cylinder top + 180°-X cone + a cuboid per building), member G.PROP (hero sweeps ignore
+    it), filter incl. PARKED while held, WITHOUT PARKED once dynamic (riding kinematic cars would shove it). Mass capped
+    4e6 via density. `moveTo` (kinematic, v/w derived), `readBody` (dynamic), `shatter(dir|null)` → D01 DebrisPool boulders
+    (wedge/box, dirt top / strata colours; deviation: no InstancedPool+bury, the debris pool does that job) + facade-debris
+    floors for buildings, `toPlateau` → `colliders.addStatic` trimesh (slab surface only) + building boxes, ABS pose in the
+    build closure. Event `heroGround.event {kind, position, r}`.
+  - `Riders.ts`: cars = parkedCar colliders in 0.9 r (traffic.wake first) set KinematicPositionBased, slab-local pose SoA;
+    people = `npcs.peopleNear` → personRemove → C01 handles (cower / flail at rim / phoneFilm 10 %) + a few bystanders.
+    Slip ∝ tilt above 0.32 rad + centrifugal ω²d; `rimDrop` during the rise; `flee` while surfing; `settle` keeps people on
+    the plateau (handles live until the plateau goes).
+  - `Pit.ts`: open terrain = D04 `craters.add({kind 'dirt', cut: true, depth 0.45 r})`; flat zones (lots found / city /
+    airport bounds) = D04 rim + our dark jagged disc (shared MeshBasic vc, polygonOffset) + 2–4 pipe sprays (fx.spraySheet
+    8 Hz, 20 s) + gas fuelFire 15 s; F10 dust plume. ≤ 6 discs.
+  - Lots: T8 hook in T6's `CityDamage.takeLot(set, id)` (hide + collider off + silent kill + `ruined` without rubble → D01
+    restore brings it back through restoreLot). Rim-cut lots → `cityDamage.collapse` (≤ 4).
+  - Lift timeline (game s): dive 0.45 (hero external, setPose lerp to the rim, 'hammer' strike) → punch (gather, build,
+    pit, Cracks from H04, D01 props ring skipping buildings/vehicles, F02 small, tear sound, holdTimeScale 0.35 for 0.8 s real,
+    music stinger) → heave 0.8 → hang 0.4 → rise 1.2 (slab to over his hands; hero flies in under it after u 0.45) → hold
+    (hero camera set to 'far', restored after). Lift camera = HeroCameraFn (low wide, from the current camera side).
+  - Hold: 3 Hz spring damped on (hero v − slab v), tilt from the hero's acceleration, `hero.limit(160)`. Throw: lob to the
+    crosshair (hero.aimNow; too close = camera dir), speed 70 / Atlas 140 × charge ± 30 % × damageScale^¼, discus (Y spin)
+    or tumble (charge ≥ 0.5). Thrown impact = speed drop > 40 % / analytic floor (tilted reach) / water → D01 impact r×1.4,
+    fx.blast (damage false), crater 0.6 r, plume, waterImpact on lakes, slow-mo dip, boulders. Cap 3 / phone 1.
+  - Surf: kinematic flying-carpet (22–55, boost 70, bank 35°, altitude hold ≥ apex + 4 m), 3 own `castRay` rays at the
+    rim + terrain under the leading rim → crash (hero.knock up). Not while Atlas is giant (both would write setPose).
+  - Audio: `src/audio/cine/GroundSounds.ts` = `IAudio.cineGround` (tear / whoosh / crunch + held groan bed), Sfx recipes
+    `groundTear / slabWhoosh / slabCrunch`. Fx: NEW `fx.dirtFall(pos, vel, n, size, hex)` (IFx augmentation in fxApi.ts).
+  - Commands `hero slab …` / `slab …` (QUEUED in hero/agent.ts: waits for a teleport); words during a lift are queued.
+  - Follow-ups (not built, build rule: nothing seen on screen): props aren't copied onto the slab (D01 breaks them instead);
+    no pit widening by boulders; no parachutes for jumpers (C07); tune live in ?debug `heroGround.*` (if the slab sits
+    inside the hero's hands, raise the hold offset in `holdTarget`; if trees float, topAt is a nearest-sample).
+
 - **T8-N06 Exodus** (2026-12-17, landed v878 / v883 / +). `src/features/exodus/` (feature 'exodus', slot preVehicle,
   `ctx.features.exodus` = {phase, evacuate, jam, threat, allClear}; config `CONFIG.features.exodus` = EX).
   - EVERYTHING in ROOT space: `ExodusSystem.root` is a top-level group moved by the origin shift; rootSpace = LOCAL −

@@ -251,6 +251,23 @@ export class Riders {
     }
   }
 
+  /** The lift: people clinging at the rim lose their grip one by one (screaming). rate = per person per second. */
+  rimDrop(dt: number, P: THREE.Vector3, Q: THREE.Quaternion, v: THREE.Vector3, w: THREE.Vector3, rate: number, rimAt: (lx: number, lz: number) => number): number {
+    let n = 0;
+    for (let i = 0; i < this.pN; i++) {
+      if (this.pS[i] !== P_FLAIL) continue;
+      const o = i * 4;
+      const lx = this.pL[o], lz = this.pL[o + 2];
+      if (len2(lx, lz) < rimAt(lx, lz) * 0.78) continue;
+      if (Math.random() < 1 - Math.exp(-rate * dt)) {
+        this.launchPerson(i, P, Q, v, w, 1.2, 0.5);
+        this.stats.slipped++;
+        n++;
+      }
+    }
+    return n;
+  }
+
   /** Surfing: people run for the rim (radially), then jump off waving. rimAt(lx, lz) = the rim radius there. */
   flee(dt: number, P: THREE.Vector3, Q: THREE.Quaternion, v: THREE.Vector3, w: THREE.Vector3, rimAt: (lx: number, lz: number) => number, topAt: (lx: number, lz: number) => number): void {
     for (let i = 0; i < this.pN; i++) {
