@@ -16,6 +16,7 @@ import { CargoBay } from './Cargo';
 import { WaterFx } from './WaterFx';
 import { Thermals } from './Thermals';
 import { AirshipSystem } from './Airship';
+import { ParagliderSystem } from './Paraglider';
 import type { AutopilotCmd, AutopilotFn, PlaneTypeId } from '../../plane/types';
 import { ACFG, CARGO_KINDS, type CargoKind } from './config';
 import { len2 } from '../../core/math';
@@ -48,6 +49,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
   readonly water: WaterFx;
   readonly thermals: Thermals;
   readonly airship: AirshipSystem;
+  readonly para: ParagliderSystem;
   /** The glider's thermal autopilot (`thermal circle`): on, the column it circles (ABSOLUTE x/z), climb log. */
   circling = false;
   private circleC = new THREE.Vector3();
@@ -61,6 +63,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.water = new WaterFx(ctx);
     this.thermals = new Thermals(ctx);
     this.airship = new AirshipSystem(ctx, ACFG.airship);
+    this.para = new ParagliderSystem(ctx, ACFG.paraglider, this.thermals);
     this.circleFn = (dt, pos, vel, out) => this.circleStep(dt, pos, vel, out);
     ctx.features.aircraft = this;
   }
@@ -69,6 +72,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.cargo.init();
     this.thermals.init();
     this.airship.init();
+    this.para.init();
     // the glider rides thermals + ridge lift (PlaneSystem moves the air mass up; assists unaffected)
     const P = this.ctx.planes as unknown as { liftAt: ((x: number, y: number, z: number, t: PlaneTypeId) => number) | null };
     P.liftAt = (x, y, z, t) => (t === 'glider' ? this.thermals.liftAt(x, y, z) : 0);
@@ -171,6 +175,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
 
   fixedUpdate(dt: number): void {
     this.airship.fixedUpdate(dt);
+    this.para.fixedUpdate(dt);
   }
 
   postStep(): void {
@@ -183,8 +188,10 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.water.update(dt);
     const P = this.ctx.planes;
     const glider = this.ctx.game.mode === 'plane' && P.active && !P.crashed && P.currentType === 'glider';
-    this.thermals.active = glider;
+    const para = this.ctx.game.mode === 'paraglider' && this.para.active;
+    this.thermals.active = glider || para;
     this.thermals.vario = glider ? P.state.verticalSpeed : 0;
+    this.para.update(dt); // (sets the vario while it flies)
     if (this.circling && !glider) this.circle(false);
     if (this.circling && this.circleT < 0.5) this.circleFrom = P.state.position.y;
     if (this.circling) this.thermals.stats.climbed = Math.round(P.state.position.y - this.circleFrom);
@@ -217,6 +224,7 @@ class AircraftFeature implements FeatureSystem, AircraftApi {
     this.water.dispose();
     this.thermals.dispose();
     this.airship.dispose();
+    this.para.dispose();
     const P = this.ctx.planes as unknown as { liftAt: unknown };
     P.liftAt = null;
     if (this.ctx.features.aircraft === this) delete this.ctx.features.aircraft;
@@ -240,6 +248,7 @@ registerFeature({
     init() {},
     update() {
       sys?.airship.camera(ctx.engine.realDt);
+      sys?.para.camera(ctx.engine.realDt);
     },
   }),
 });
@@ -271,6 +280,15 @@ registerSpawnable({
       },
       despawn: () => A.remove(s),
     };
+  },
+});
+
+// ───────────────────────────── the paraglider ─────────────────────────────
+registerPlayable({
+  id: 'aircraft.paraglider', name: 'Paraglider', icon: '🪂', group: 'Other', mode: 'paraglider', feature: NAME, air: true, minAgl: 60, cruise: 10,
+  get: () => {
+    if (!sys) throw new Error('the aircraft feature is off');
+    return sys.para.playable();
   },
 });
 
@@ -392,6 +410,34 @@ registerAgentCommand(
 );
 
 registerAgentCommand(
+  'paraglide',
+  (a, _raw, ctx) => {
+    if (!sys) return 'error: the aircraft feature is off';
+    const o = ctx.origin.offset;
+    const at = a[0] === 'at' && Number.isFinite(parseFloat(a[1])) && Number.isFinite(parseFloat(a[2])) ? [parseFloat(a[1]) - o.x, parseFloat(a[2]) - o.z] : null;
+    const aglI = a.indexOf('agl');
+    const agl = aglI >= 0 ? parseFloat(a[aglI + 1]) || 150 : 150;
+    if (ctx.game.state !== 'driving') ctx.game.play();
+    void ctx.control.become('aircraft.paraglider', { agl }).then(() => {
+      const S = sys?.para;
+      if (!S || !S.active) return;
+      if (at) {
+        S.pos.set(at[0], 0, at[1]);
+      }
+      try {
+        S.pos.y = Math.max(S.pos.y, ctx.world.groundHeightAt(S.pos.x, S.pos.z) + agl);
+      } catch {
+        /* ground */
+      }
+      S.cam.snap();
+    });
+    return `🪂 paraglider ${Math.round(agl)} m up${at ? ` at ${a[1]} ${a[2]}` : ''} · A/D brake a side, S both brakes, W speed bar, Space flare · steer into the dust columns (thermals) to climb`;
+  },
+  'paraglide [at x z] [agl N] · become the paraglider (11 m canopy, sink 1.1 m/s, 35 km/h) there, it rides thermals and ridge lift; on foot at a cliff edge the 🪂 PARAGLIDE button launches you off it',
+  { feature: NAME, aliases: ['paraglider'] },
+);
+
+registerAgentCommand(
   'thermal',
   (a) => {
     if (!sys) return 'error: the aircraft feature is off';
@@ -420,6 +466,7 @@ registerAgentState(NAME, (ctx) => {
       const s = A.player ?? A.ships[A.ships.length - 1];
       return { flying: !!A.player, agl: Math.round(s.agl), kmh: Math.round(s.speed * 3.6), gas: Math.round(s.gasFrac * 100) / 100, burning: [...s.burnT].filter((b) => b >= 0).length, skinLeft: [...s.skin].filter((k) => k > 0).length, crashed: s.crashed, ...A.stats };
     })() : null,
+    paraglider: sys && sys.para.active ? { agl: Math.round(sys.para.agl), kmh: Math.round(sys.para.V * 3.6), vs: Math.round(sys.para.vs * 10) / 10, lift: Math.round(sys.para.lift * 10) / 10, ...sys.para.stats } : sys ? { active: false, ...sys.para.stats } : null,
     thermal: sys ? { circling: sys.circling, lift: Math.round(((ctx.planes as unknown as { airLift?: number }).airLift ?? 0) * 10) / 10, vs: Math.round(ctx.planes.state.verticalSpeed * 10) / 10, alt: Math.round(ctx.planes.state.altitude), ...sys.thermals.stats } : null,
     water: { onWater: !!P.onWater, onGround: ctx.planes.state.onGround, kmh: Math.round(ctx.planes.state.groundSpeedKmh), agl: Math.round(ctx.planes.state.altitudeAgl * 10) / 10, ...(sys?.water.stats ?? {}) },
     cargo: {
@@ -437,9 +484,9 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'P07', title: 'More aircraft', pitch: 'Cargo planes that drop cars, a burning airship, seaplanes, a flying boat, gliders.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, X = set it alight.',
-    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed',
-    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED',
+    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, X = set it alight. Become → Other → Paraglider (or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake one side to turn, S both brakes, W speed bar, Space flare.',
+    pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed · Paraglider: left stick = brakes / speed bar, UP = flare',
+    phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED · Paraglider: move stick, r1 🪂 FLARE; on foot at a drop the 🪂 PARAGLIDE button',
   },
   tryIt: 'fly cargo agl 500 over city speed 70; cargo cars; ramp open; wait 3; unload all; wait 4; cam orbit',
 });

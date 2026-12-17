@@ -46,6 +46,9 @@ export const ACFG = defineFeatureConfig('aircraft', {
     /** D01 damage points of the falling frame per cell landing at 10 m/s (≤ × 2). */
     crushDp: 450,
   },
+  /** P07 paraglider (mode 'paraglider'): trim / speed-bar / full-brake speeds, sink at trim (m/s), full one-side brake
+   * turn rate (deg/s), line length (m). */
+  paraglider: { trimKmh: 35, barKmh: 50, minKmh: 25, sink: 1.1, turnRateDeg: 26, lineLen: 7 },
   thermals: {
     /** × every thermal's strength (2.5–4.5 m/s by day), ridge lift per m/s of wind blowing up the slope. */
     strength: 1,

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 716 · 2026-12-17
+Endpoint version: 717 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5538,8 +5538,18 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
   near you gets a slow-motion beat. In a **storm** (weather storm > 0.4) airships are lightning magnets: a bolt every
   5–14 s into a gas cell. The camera trails it 150 m back (drag to look around). R = a fresh Marigold here.
 
+- **Paraglider** (Become → Other → *Paraglider*, mode `paraglider`; on foot at a cliff edge — 20 m drop ahead — a
+  🪂 PARAGLIDE button launches you off it): an 11 m arc canopy in coral / butter / aqua / cream cells on 7 m of lines,
+  the pilot sitting in the harness, hands on the brake toggles. Trim 35 km/h, sink 1.1 m/s; **W = speed bar** (50 km/h,
+  sinks faster), **S = both brakes** (slower; deep brakes stall: 4 m/s down), **A/D = one brake** (that tip's trailing
+  edge pulls down, it banks ≈ 26°/s and the pilot swings out), **Space / phone 🪂 FLARE** = both brakes hard (the speed
+  becomes lift for a soft landing). It rides the same thermals (dust columns, vario beeps) and ridge lift as the glider
+  and drifts with the wind. Touch down under 3.5 m/s = on your feet there (you are on foot), harder or into a wall = a
+  tumble.
+
 | command | what it does |
 |---|---|
+| `paraglide` · `paraglide at 1200 -800 agl 300` (alias `paraglider`) | the paraglider here / there, N m up |
 | `airship agl 300 over city` (or `over sea`, `over here`, `at x z`, `heading deg`) | become the Marigold there |
 | `damage cell3 200 fire` (= `airship damage cell3 200 fire`) | a hot hit on gas cell 3: it ignites and the burn races along the envelope |
 | `airship burn cell0` · `airship damage cell5 120` | ignite a cell · hole one (no fire: it deflates over 8 s, the ship lists) |
@@ -5557,7 +5567,8 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
 | `spawn aircraft.cargo` (`.seaplane` `.flyingboat` `.glider`) | one in the sky with nobody at the controls (board it from the map, shoot it down) |
 | `trigger 4` / `trigger alt 0.2` | (Packhorse, its cargo bay selected) FIRE for 4 s = 8 items · ALT = ramp |
 
-`gca.json().features.aircraft` = `{ flying, airship: { flying, agl, kmh, gas, burning, skinLeft, crashed, spawned, burns,
+`gca.json().features.aircraft` = `{ flying, paraglider: { agl, kmh, vs, lift, flights, maxAlt, climbed, landings, crashes },
+airship: { flying, agl, kmh, gas, burning, skinLeft, crashed, spawned, burns,
 crashes, burnAllS, groundS, bolts }, thermal: { circling, lift, vs, alt, maxLift, climbed }, water: { onWater, onGround, kmh, agl, splashdowns, lastKmh, lastVs, chains,
 engineBlasts }, cargo: { kind, hold, ramp, queued, live, inWorld, dropped, landed, recycled, maxLive, hardest } }`.
 Water landing recipe: `fly seaplane over lake agl 40 speed 34` then `throttle 0.15` and hold a gentle descent (or let
@@ -9489,6 +9500,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v717 · 2026-12-17:** New: a paraglider (Become → Other → Paraglider, or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake a side to turn, S both brakes, W speed bar, Space flare; it climbs in the same thermals as the glider and lands you on your feet. Try: paraglide agl 200
 
 - **v716 · 2026-12-17:** The boot error about "power" is gone: `power` runs the wind-farm / pylon command again (power break pylon nearest, power watch), and in a plane `power 80` / `power max` still sets the throttle.
 
