@@ -26,6 +26,9 @@ const cold = process.argv.includes('--cold');
 const far = process.argv.includes('--far');
 // Z09-m: the terrain worker imports sites/lattice (W05 landmark pads blended into every height sample); --no-lattice = without
 const noLattice = process.argv.includes('--no-lattice');
+// Z09-n: --chunk = a COLD collider chunk first at each spot (what a ground arrival's colliders pay), split into lattice
+// (landmark pad cells, LATTICE_STATS.ms) / corridors (corridorsInRect again = cached → the chunk's own first touch) / rest
+const chunkCold = process.argv.includes('--chunk');
 const spots = (arg > 0 ? process.argv[arg + 1] : '-21000,9000;60000,-40000;180000,-200000;9000,-15000;30000,30000')
   .split(';')
   .map((s) => s.split(',').map(Number));
@@ -38,7 +41,7 @@ import { corridorsInRect } from '${root}/src/highway/net/corridors';
 import { buildRing } from '${root}/src/terrain/gen/ring';
 import { giantsAround } from '${root}/src/terrain/giants/gen';
 import { CONFIG } from '${root}/src/config';
-${noLattice ? '' : `import '${root}/src/terrain/sites/lattice'; // Z09-m: the worker imports it (landmark pads in every height sample)`}
+${noLattice ? 'const LATTICE_STATS = { ms: 0, cells: 0 };' : `import { LATTICE_STATS } from '${root}/src/terrain/sites/lattice'; // Z09-m: the worker imports it (landmark pads in every height sample)`}
 const seed = CONFIG.game.seed;
 const t = (f: () => unknown) => { const a = performance.now(); f(); return Math.round(performance.now() - a); };
 buildTile(6, 0, 0, seed); buildChunk(0, 0, seed); buildTile(3, 0, 0, seed); // JIT + home region
@@ -49,6 +52,17 @@ for (const [x, z] of ${JSON.stringify(spots)}) {
     const ring = (h: number) => t(() => buildRing(Math.round(x / 256) * 256, Math.round(z / 256) * 256, 2000, Math.max(R.outer, 2200 * 3.2), Math.max(R.outer, h), R.segments, R.rings, R.outerRings, seed));
     const gi = (h: number) => t(() => giantsAround(Math.round(x / 1000) * 1000, Math.round(z / 1000) * 1000, h + 2000, seed));
     console.log(\`[gen] \${x},\${z}: FAR giants \${gi(60000)} ms · ring \${ring(60000)} ms · again giants \${gi(60000)} ring \${ring(60000)} · air 70 km giants \${gi(70000)} ring \${ring(70000)}\`);
+    continue;
+  }
+  if (${chunkCold}) {
+    const l0 = LATTICE_STATS.ms, n0 = LATTICE_STATS.cells;
+    const c = t(() => buildChunk(Math.floor(x / 128), Math.floor(z / 128), seed));
+    const lat = Math.round(LATTICE_STATS.ms - l0), cells = LATTICE_STATS.cells - n0;
+    const l1 = LATTICE_STATS.ms;
+    const c2 = t(() => buildChunk(Math.floor(x / 128) + 1, Math.floor(z / 128) + 1, seed));
+    const lat2 = Math.round(LATTICE_STATS.ms - l1);
+    const c3 = t(() => buildChunk(Math.floor(x / 128) + 3, Math.floor(z / 128) - 2, seed));
+    console.log(\`[gen] \${x},\${z}: COLD CHUNK \${c} ms (lattice \${lat} ms, \${cells} cells) · next \${c2} (lattice \${lat2}) · +3,-2 \${c3}\`);
     continue;
   }
   if (${cold}) { const l6 = T(6, x, z); const l6b = T(6, x + 4096, z); const l5 = T(5, x, z); console.log(\`[gen] \${x},\${z}: COLD L6 \${l6} · L6 neighbour \${l6b} · L5 \${l5}\`); }

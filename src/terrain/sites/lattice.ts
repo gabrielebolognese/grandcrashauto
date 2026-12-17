@@ -411,28 +411,12 @@ function computeCell(i: number, j: number, seed: number): LandmarkSite | null {
   if (prox) return prox;
   const S = CONFIG.terrain.sites;
   const L = S.cell;
-  jitterOf(i, j, seed, JP);
-  const px = JP.x;
-  const pz = JP.z;
-  const m = sampleBiome(px, pz, seed, MIX);
-  const b = m.a;
-  const ring = m.ring;
-  const c = candidates(b, ring);
-  // the pick + the neighbour rule (raw picks of (i−1, j) and (i, j−1) in the same biome)
-  const own = pickPos(c, i, j, seed);
-  const nA = rawPick(i - 1, j, seed);
-  const avoidA = nA.b === b ? nA.c.t[nA.pos] : -1;
-  const nB = rawPick(i, j - 1, seed);
-  const avoidB = nB.b === b ? nB.c.t[nB.pos] : -1;
-  let pos = own;
-  for (let k = 0; k < c.t.length; k++) {
-    const p = (own + k) % c.t.length;
-    if (c.t[p] !== avoidA && c.t[p] !== avoidB) {
-      pos = p;
-      break;
-    }
-  }
-  const ti = c.t[pos];
+  // T1 hook (Z09-n): the pick lives in pickType (padPossible reads the same pick without placing anything)
+  const ti = pickType(i, j, seed, PK);
+  const px = PK.px;
+  const pz = PK.pz;
+  const b = PK.b;
+  const ring = PK.ring;
   const yaw0 = hash2(seed, i, j, S.salt + 4) * Math.PI * 2;
   const x0 = i * L + S.inset;
   const x1 = (i + 1) * L - S.inset;
@@ -474,6 +458,59 @@ function computeCell(i: number, j: number, seed: number): LandmarkSite | null {
     }
   }
   return null;
+}
+
+/** T1 hook (Z09-n): a cell's type pick (moved out of computeCell unchanged): jittered point, biome / ring, weighted
+ * hash pick + the neighbour rule (raw picks of (i−1, j) and (i, j−1) in the same biome). */
+const PK = { px: 0, pz: 0, b: 0, ring: 0 };
+const PK2 = { px: 0, pz: 0, b: 0, ring: 0 };
+function pickType(i: number, j: number, seed: number, out: typeof PK): number {
+  jitterOf(i, j, seed, JP);
+  out.px = JP.x;
+  out.pz = JP.z;
+  const m = sampleBiome(out.px, out.pz, seed, MIX);
+  const b = (out.b = m.a);
+  const c = candidates(b, (out.ring = m.ring));
+  const own = pickPos(c, i, j, seed);
+  const nA = rawPick(i - 1, j, seed);
+  const avoidA = nA.b === b ? nA.c.t[nA.pos] : -1;
+  const nB = rawPick(i, j - 1, seed);
+  const avoidB = nB.b === b ? nB.c.t[nB.pos] : -1;
+  let pos = own;
+  for (let k = 0; k < c.t.length; k++) {
+    const p = (own + k) % c.t.length;
+    if (c.t[p] !== avoidA && c.t[p] !== avoidB) {
+      pos = p;
+      break;
+    }
+  }
+  return c.t[pos];
+}
+
+/** 1 = a proxy type (violet arch / garden, rope bridge) has a pad → padPossible can't rule a cell out by its pick. */
+let PROXY_PADS = -1;
+/**
+ * T1 hook (Z09-n): can cell (i, j) hold a PADDED, non-fallback site (what the pad buckets keep)? Exact pre-filter (a
+ * few hashes + 3 biome samples, no placement): a placed site is the cell's pick (pickType) or a fallback (not kept)
+ * or a proxy (no pad). 27 of 36 types have no pad, so most cells skip their 100–700 ms cold placement in the pad
+ * buckets (genbench --chunk: a cold collider chunk 1.1–2.1 s, 65–95 % of it lattice cells computed only for pads).
+ */
+function padPossible(i: number, j: number, seed: number, x0: number, z0: number, x1: number, z1: number): boolean {
+  if (!CONFIG.terrain.sites.on || landmarkCellSkipped(i, j)) return false;
+  checkSeed(seed);
+  const hit = MEMO.get(cellKey(i, j));
+  if (hit !== undefined) return !!(hit && hit.type.pad && !hit.fallback);
+  if (PROXY_PADS < 0) PROXY_PADS = LANDMARK_TYPES.some((t) => t.proxy && t.pad) ? 1 : 0;
+  if (PROXY_PADS) return true;
+  if (!LANDMARK_TYPES[pickType(i, j, seed, PK2)]?.pad) return false;
+  // the placement tries spiral ≤ spiral × cell from the jittered point, clamped inside the inset cell
+  const S = CONFIG.terrain.sites;
+  const r = S.spiral * S.cell + 1;
+  const sx0 = Math.max(PK2.px - r, i * S.cell + S.inset - 1);
+  const sx1 = Math.min(PK2.px + r, (i + 1) * S.cell - S.inset + 1);
+  const sz0 = Math.max(PK2.pz - r, j * S.cell + S.inset - 1);
+  const sz1 = Math.min(PK2.pz + r, (j + 1) * S.cell - S.inset + 1);
+  return sx1 > x0 && sx0 < x1 && sz1 > z0 && sz0 < z1;
 }
 
 function make(i: number, j: number, ti: number, ax: number, ay: number, az: number, yaw: number, sc: number, ring: number, b: number, fallback: boolean, wet: boolean, seed: number): LandmarkSite {
@@ -761,6 +798,7 @@ function landmarkPadBlend(ax: number, az: number, h: number): number {
     const z1 = (bj + 1) * PAD_BUCKET + reach;
     for (let i = Math.floor(x0 / L); i <= Math.floor(x1 / L); i++)
       for (let j = Math.floor(z0 / L); j <= Math.floor(z1 / L); j++) {
+        if (!padPossible(i, j, seed, x0, z0, x1, z1)) continue; // T1 hook (Z09-n): no placement for a cell that can't hold a pad
         const s = landmarkAtCell(i, j, seed);
         if (s && s.type.pad && !s.fallback && s.ax > x0 && s.ax < x1 && s.az > z0 && s.az < z1) pushPad(s, 'bucket');
       }
