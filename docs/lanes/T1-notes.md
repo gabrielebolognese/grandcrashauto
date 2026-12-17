@@ -842,3 +842,6 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   assigned vec3 into r187's vec4 `vColor` (never compiled) → `.rgb`. Lesson: grep new features for
   `frustumCulled = false` + `castShadow` first; any custom `color_vertex` must write `vColor` as a vec4.
 
+- From HEALTH-942 (v957): GREEN desktop + phone, 0 page / overlay errors, no starved screenshot (machine 84 % CPU).
+  Calls 150 / 141, tris 692k / 546k: phone back under 150 calls after the 923-b culling fixes. Fixed 3 undocumented
+  aliases (F18 bioluminescence, B12-b capvillages / mushroomvillage). Phone tris (546k) remain the known Z07 overage.

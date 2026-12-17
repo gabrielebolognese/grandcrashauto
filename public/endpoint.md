@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 962 · 2026-12-17
+Endpoint version: 963 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1138,7 +1138,7 @@ ballistic arc over the rim onto the village deck (a spore cushion catches it jus
 - **Burst the station**: a tank bursts in a green blast; the lab goes in a big green explosion that takes the tanks.
 
 Commands:
-- `capvillage` / `capvillage go`: drop onto the village deck (whatever you are).
+- `capvillage` / `capvillage go` (aliases `capvillages`, `mushroomvillage`): drop onto the village deck (whatever you are).
 - `capvillage lift`: your car 60 m from the Spore Lift vent, rolling at it → just `gas`.
 - `capvillage fly`: a jet 1.3 km out, level with the cap, facing it (land on the deck).
 - `capvillage station` · `capvillage fell [n|e|s|w]` · `capvillage smash` (knock the nearest hut over) ·
@@ -4340,7 +4340,7 @@ Other features can stir it with the event `waterDisturb { position, radius, stre
 
 | Command | Example / what it prints |
 |---|---|
-| `biolum` · `biolum status` | `{mode, active, intensity, stamps, rings, schools, leviathan, color}` |
+| `biolum` · `biolum status` (alias `bioluminescence`) | `{mode, active, intensity, stamps, rings, schools, leviathan, color}` |
 | `biolum on` · `off` · `auto` | every sea glows / none / automatic |
 | `biolum color pink` · `#ff8800` · `neon` | the glow colour (neon = default) |
 | `biolum leviathan` | a leviathan glides under the surface near you now (deep water) |
@@ -12646,6 +12646,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v963 · 2026-12-17:** Integration health check v957: desktop + phone green; the bioluminescence, capvillages and mushroomvillage command aliases are now documented.
 
 - **v962 · 2026-12-17:** The size ray (5) now works on road traffic, parked cars and street props, and on your own car (ME modes); grown things lift onto walls instead of exploding out of them, god strings keep their anchors, and wormhole rings of different sizes resize what goes through (portal a size 8, portal b size 80: drive through A, come out x10).
 
