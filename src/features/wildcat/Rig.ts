@@ -345,6 +345,11 @@ export class Rig {
     if (this.lights) this.lights.visible = lightsOn;
   }
 
+  /** N08-b draw audit: small detail only near (the crane's jib is a pixel beyond 2.5 km) */
+  detail(camD: number): void {
+    if (this.crane) this.crane.visible = camD < 2500;
+  }
+
   /** the tip of the flare in LOCAL world (follows a topple) */
   flareLocal(out: THREE.Vector3): THREE.Vector3 {
     return this.bodyToLocal(this.flareTip.x, this.flareTip.y, this.flareTip.z, out);

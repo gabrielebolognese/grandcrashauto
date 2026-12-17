@@ -281,7 +281,9 @@ export class Evac {
       mesh.setMatrixAt(i, _m);
     }
     mesh.count = this.boats.length;
-    mesh.instanceMatrix.needsUpdate = true;
+    // draw audit: the capsules are a few pixels beyond 2 km (launched ones stay while you can still follow them)
+    mesh.visible = camD < (this.launched ? 3500 : 2000);
+    if (mesh.visible) mesh.instanceMatrix.needsUpdate = true;
   }
 
   /** off the davits: root-frame pose from the swung-out stowage, outward drift, free fall */

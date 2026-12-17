@@ -138,6 +138,8 @@ export class Life {
       this.steerBoats(d);
     }
     this.sprays(dt);
+    this.s.rig.detail(d);
+    if (this.hose) this.hose.visible = !this.snapped && d < 3000;
     this.evac.update(dt, d);
     if (this.evac.alarmed || this.s.f.state !== 'calm') this.shuttle.scramble();
     this.shuttle.update(dt, d);

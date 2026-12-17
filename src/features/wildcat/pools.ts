@@ -140,9 +140,14 @@ export class Puffs {
       this.mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
       A[i] = this.a0[i] * Math.min(1, a * 3) * (1 - t * t);
     }
+    // N08-b draw audit: no live puff = no draw, no upload
+    const was = this.live > 0 || this.mesh.visible;
     this.live = live;
-    this.mesh.instanceMatrix.needsUpdate = true;
-    this.alpha.needsUpdate = true;
+    this.mesh.visible = live > 0;
+    if (live > 0 || was) {
+      this.mesh.instanceMatrix.needsUpdate = true;
+      this.alpha.needsUpdate = true;
+    }
   }
 
   dispose(): void {
@@ -246,7 +251,8 @@ export class Drops {
       _s.set(0.7, 0.7 + sp * 0.06, 0.7);
       this.mesh.setMatrixAt(i, _m.compose(_p, _q, _s));
     }
-    if (any) this.mesh.instanceMatrix.needsUpdate = true;
+    if (any || this.mesh.visible) this.mesh.instanceMatrix.needsUpdate = true;
+    this.mesh.visible = any; // N08-b draw audit: no drop in the air = no draw
   }
 
   dispose(): void {
@@ -286,6 +292,7 @@ export class Tufts {
   layout(cx: number, cz: number, R: number, camX: number, camZ: number, burn: number, ox: number, oz: number, spacing: number): number {
     if (R < 5 || burn < 0.02) {
       this.mesh.count = 0;
+      this.mesh.visible = false;
       return 0;
     }
     // window centre: the point of the disc nearest the camera
@@ -324,6 +331,7 @@ export class Tufts {
       }
     }
     this.mesh.count = n;
+    this.mesh.visible = n > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     return n;
   }

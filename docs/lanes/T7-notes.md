@@ -1426,9 +1426,36 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     button WELL ⚠. God Chaos ▸ Oil field (9), places wildcat.field / wildcat.night (`teleport.arrived` id → setTime 23),
     map markers `wildcat.fields` (kind 'vehicle', ref = FieldRec) + actions wildcat.fly / wildcat.blow, command
     `wildcat` (aliases oilfield, rig), views.ts WildcatCam (`wildcat view`), agent state `wildcat`.
-  - Not built (follow-ups): circling supply boats, the coast ↔ pad heli shuttle every 4 min, SH03 slicks joining the
-    disc, X04 fuel charges growing it, swimmers / real lifeboat launches, `perf.prewarm` key 'wildcat' (emitted, no
-    owner), per-field draw budget not audited (≈ 12 draws + ships).
+  - **N08-b** (2026-12-17):
+    - Sea feeding: `WildcatSystem.feedSea(ax, az, size, burning, why)` (nearest field whose sea edge + 120 m, or
+      platform 1.5 km, reaches the point; area-additive radius, centre leans toward the spill). Sources: SH03 event
+      `shipSlick` (NEW, emitted in `OilSpill.leak`, declared in ships/sink/events.ts), X04 `explosives.barrel` over open
+      sea (y < 12), the hose snap. Unlit = SHEEN: `FieldRec.seaSheenT` (WC.sheenS 240 s, seaBurn ≤ 0.05 holds the disc);
+      any spark inside (onSpark, not our own `quietT` blasts) → `lightSheen` (medium blast + toast). Commands
+      `wildcat sheen|slick [m]`; agent fields[].sheen / joins.
+    - Supply boats (Life.steerBoats, 4 Hz): `ShipsSystem.takeHelm(r, 'fleet')` (SH02's AI leaves 'fleet' alone; a
+      driven hull is pinned = never demoted, so the helm is only held within WC.boatHelmDist 3 km of the camera, then
+      `releaseHelm`), pure pursuit on a circle (R 330 / 440, ±dir, carrot θ ± 0.32), `wheel.courseYaw/speedHold`. Gas →
+      run to 700 m; fire / burning sea → bow-on fire station at max(230, seaR + 60 ≤ 600) + water-cannon arcs = wildcat
+      Puffs with the NEW per-puff gravity arg (`spawn(..., grav)`). driver ≠ 'fleet' (you boarded) → left alone forever.
+    - `Shuttle.ts` (owned by Life): P05 Atlas via `HeliSystem.spawnOther` (cast of ctx.features.heli), phases pad →
+      lift → out → (coastLand → coast) → away → in → descend; tiny autopilot writes `h.input` (cyclic = speed
+      feed-forward/vTop + 0.06 × velocity error, up/down for altitude, yaw only < 14 m/s). Coast = 16 bearings × 300 m
+      march of `naturalHeightAbs` on ctx.tasks. Parked = pilot 'none' + `pad` + freeze when no collider (P05's
+      freezeCheck wakes it); arriving without deck colliders = removed ("landed as data"). Scrambles at the alarm.
+      `wildcat shuttle`; agent `wildcat.shuttle`.
+    - `Evac.ts` (owned by Life; replaced Life's crew code): module A's 6 lifeboats moved OUT of the merged module
+      geometry (`lifeboatStations(D)` in rigGeometry; davits stay) into one InstancedMesh (vc.flat) child of rig.root:
+      stowed = (pivot.matrix · body.matrix) · stow, launched = root-frame pose (swing 1.8 s → free fall nose-down →
+      splash → buoyant bob → steer for swimmers (pickup 7 m) → 450 m out). Crew: 2 per boat, i % 4 = 3 jumpers (+ anyone
+      whose boat left / 16 s late / at a topple) → root-frame ballistic ('flail') → swim (y −1.25, 'wave'). Blast
+      within r + 10 capsizes a boat; sprinkler steam in a burning sea. `wildcat abandon`; agent `wildcat.evac`.
+    - Draw audit (by reading): calm field near ≈ 13 own draws (3 leg meshes, 3 modules, derrick, crane, wellheads,
+      flare, hose, lifeboats, crew; + lights at night, column / sea / boil when active) + the ships' own. Puffs / Drops /
+      Tufts now hide (and skip uploads) when empty (were 3 always-on draws), crane hidden > 2.5 km, hose > 3 km,
+      stowed lifeboats > 2 km.
+  - Follow-ups: `perf.prewarm` key 'wildcat' still has no owner; tune by eye (boat circle radii vs the FPSO 700 m
+    off, the heli autopilot gains, swimmers' depth vs the avatar height, monitor arc range).
 
 ## Gotchas
 - **Rapier getters take a target** (`translation/rotation/linvel/angvel(target)`; Rapier writes x/y/z(/w) into it, a
