@@ -28,6 +28,7 @@ import { lazyPlaces, type PlaceSteps } from '../structures/lazyPlaces';
 import '../../terrain/api';
 import '../../terrain/events';
 import { RoadArches } from './arches';
+import { CrystalBridges } from './bridge';
 import { CFG } from './config';
 import { PrismShafts } from './prism';
 import { Pulses } from './pulses';
@@ -94,6 +95,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
   resonance!: Resonance;
   prism!: PrismShafts;
   arches!: RoadArches;
+  bridges!: CrystalBridges;
   private cracks: Crack[] = [];
   private charging: Charge[] = [];
   private novaIds = new Set<string>();
@@ -114,11 +116,17 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.prism = new PrismShafts(ctx);
     this.arches = new RoadArches(ctx, this.pulses, this.sound);
     this.arches.onBurst = (segs, x, y, z, h, key) => this.archBurst(segs, x, y, z, h, key);
+    this.bridges = new CrystalBridges(ctx, this.shards, this.pulses, this.sound);
     ctx.engine.scene.add(this.shards.mesh, this.prism.mesh, this.arches.mesh);
     this.offs.push(
       ctx.events.on('giantShatter', (e) => this.onGiantShatter(e)),
       ctx.events.on('damage.hit', (e) => this.onDamageHit(e.input)),
       ctx.events.on('strike', (e) => this.onStrike(e.position)),
+      ctx.events.on('impact', (e) => {
+        // B13-b: a car slamming into a body-backed chunk at speed bursts it into shards
+        const d = e.other?.data as { crystalChunk?: number } | undefined;
+        if (d && typeof d.crystalChunk === 'number' && e.speed >= CFG.shards.bodies.shatterSpeed) this.shards.shatterChunk(d.crystalChunk);
+      }),
       ctx.events.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
       ctx.events.on('damage.restored', (e) => {
         if (!e.near) this.restore(); // a partial restore near one site keeps the rest broken
@@ -136,6 +144,8 @@ class Crystals implements FeatureSystem, CrystalsApi {
       { material: this.shards.material, instanced: 'color' },
       { material: this.arches.material, instanced: 'color', shadow: true },
       { material: this.prism.material, instanced: true },
+      { material: this.bridges.material, shadow: true },
+      { material: this.bridges.slabMaterial, instanced: true, shadow: true },
     ]);
   }
 
@@ -154,6 +164,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.resonance.update(dt);
     this.prism.update(dt, this.near);
     this.arches.update(dt, this.near);
+    this.bridges.update(dt, this.near);
     if (this.cracks.length) this.stepCracks(dt);
     if (this.charging.length) this.stepCharges(dt);
     if (this.near) this.humPass(dt);
@@ -263,7 +274,11 @@ class Crystals implements FeatureSystem, CrystalsApi {
     const r = inp.radius ?? 0;
     if (!(r >= B.minRadius)) return;
     const p = inp.position;
-    if (k === 'explosion' || k === 'beam') this.arches.blastAt(p, r);
+    if (k === 'explosion' || k === 'beam') {
+      this.arches.blastAt(p, r);
+      this.shards.blastChunks(p, r);
+      this.bridges.blastAt(p, r);
+    }
     if (!B.on) return;
     const G = this.ctx.terrain?.giants;
     if (!G) return;
@@ -501,6 +516,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
       resonance: this.resonance.stats,
       prism: this.prism.stats,
       arches: this.arches.stats,
+      bridges: this.bridges.stats,
       pulses: this.pulses.active,
       ...this.stats,
       charging: this.charging.length,
@@ -524,6 +540,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
   private restore(): void {
     this.resonance.clear();
     this.arches.restore();
+    this.bridges.restore();
     this.cracks.length = 0;
     this.charging.length = 0;
     this.novaIds.clear();
@@ -543,6 +560,7 @@ class Crystals implements FeatureSystem, CrystalsApi {
     this.shards.dispose();
     this.prism.dispose();
     this.arches.dispose();
+    this.bridges.dispose();
     this.ready = false;
   }
 }
@@ -630,7 +648,50 @@ function crystalsCmd(args: string[], _raw: string, ctx: GameContext): string {
     S.shards.clear();
     return 'shards cleared';
   }
-  return 'error: crystals [status|go|rain|rod|arch [break]|clear]';
+  if (sub === 'bridge') return bridgeCmd(ctx, args.slice(1));
+  return 'error: crystals [status|go|rain|rod|arch [break]|bridge [go|break|collapse]|clear]';
+}
+
+/** The nearest crystal bridge site (ABSOLUTE) from the focus, searching around the crystal anchor when far. */
+function nearestBridge(ctx: GameContext): ReturnType<CrystalBridges['near']>[number] | null {
+  const S = sys;
+  if (!S?.bridges) return null;
+  let { x, z } = S.focusAbs();
+  let list = S.bridges.near(x, z, 14000);
+  if (!list.length) {
+    const b = ctx.terrain?.findBiome?.(BIOME_KEY, x, z);
+    if (!b) return null;
+    x = b.ax;
+    z = b.az;
+    list = S.bridges.near(x, z, 30000);
+  }
+  return list[0] ?? null;
+}
+
+function bridgeCmd(ctx: GameContext, args: string[]): string {
+  const S = sys;
+  if (!S) return 'error: crystals is off';
+  const sub = args[0] ?? 'go';
+  if (sub === 'go') {
+    const b = nearestBridge(ctx);
+    if (!b) return 'error: no crystal bridge found (crystal gorges are in the crystal fields, ring 2: biome go crystals first)';
+    const spd = Number(args[args.indexOf('speed') + 1]) || 30;
+    const a = S.bridges.approach(b, -1);
+    return go(ctx, a.x, a.z, 1, headingOf(a.dx, a.dz), ` speed ${spd} exact`, `The singing bridge: 200 m of crystal over a 150 m gorge, 150 m ahead (every slab rings a note; shoot a slab, blow the arch: bridge collapse)`);
+  }
+  const f = S.focusAbs();
+  const live = S.bridges?.nearest(f.x, f.z);
+  if (!live || len2(live.site.ax - f.x, live.site.az - f.z) > 3000) return 'error: no crystal bridge within 3 km (crystals bridge go)';
+  if (sub === 'break') {
+    S.bridges.breakMiddle(live);
+    return 'the middle slab of the crystal bridge bursts (a gap to jump)';
+  }
+  if (sub === 'collapse' || sub === 'arch') {
+    S.bridges.breakArch(live);
+    return 'the crystal arch shatters: the middle of the deck falls into the gorge';
+  }
+  if (sub === 'status') return JSON.stringify(S.bridges.stats);
+  return 'error: crystals bridge [go [speed N]|break|collapse|status]';
 }
 
 function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
@@ -666,7 +727,8 @@ function prismCmd(args: string[], _raw: string, ctx: GameContext): string {
   return 'error: prism [go [air]|top|force [off]|status]';
 }
 
-registerAgentCommand('crystals', crystalsCmd, 'crystals [status] · {near, shards, resonance, prism, arches…} · crystals go [agl N] (biome go crystals) · crystals rain (a shard rain bursting overhead) · crystals rod (a bolt into the tallest crystal: violet charge 3 s, shard nova) · crystals arch [break] (nearest arches / shatter one) · crystals clear', { feature: NAME, aliases: ['crystal'] });
+registerAgentCommand('crystals', crystalsCmd, 'crystals [status] · {near, shards, resonance, prism, arches, bridges…} · crystals go [agl N] (biome go crystals) · crystals rain (a shard rain bursting overhead) · crystals rod (a bolt into the tallest crystal: violet charge 3 s, shard nova) · crystals arch [break] (nearest arches / shatter one) · crystals bridge [go [speed N]|break|collapse] (the singing bridge over a crystal gorge: on the approach / burst the middle slab / blow the arch, the deck falls into the gorge) · crystals clear', { feature: NAME, aliases: ['crystal'] });
+registerAgentCommand('crystalbridge', (args, _raw, ctx) => bridgeCmd(ctx, args), 'crystalbridge [go [speed N]|break|collapse|status] · the singing crystal bridge over a 150 m gorge (same as crystals bridge …)', { feature: NAME });
 registerAgentCommand('prism', prismCmd, 'prism go [air] · Prism Valley: on the ground 650 m from the crystal colossus with the most crystals round it (air = 1.1 km out at 60 % of its height) · prism top (12 m above the flat top facet of The Prism, the 400 m landmark crystal) · prism force [off] (rainbow shafts at any hour) · prism status', { feature: NAME });
 registerAgentCommand('archroad', (args, _raw, ctx) => archroad(ctx, args), 'archroad [speed N = 40] · your car on a crystal road, ~300 m before the nearest singing arch (each arch rings a note as you pass under, the chord climbs with your speed); far from one: drive style crystal first', { feature: NAME });
 registerAgentCommand('resonate', () => sys?.resonate() ?? 'error: crystals is off', 'resonate · cracks the nearest crystal colossus within 3 km: it bursts into a shard rain and its hum sets off the crystals around it (a chain of ≤ 40 breaks rolling out at 160 m/s)', { feature: NAME });
@@ -724,6 +786,12 @@ function* crystalPlaceSteps(ctx: GameContext, fx: number, fz: number): PlaceStep
   if (best) out.push({ id: 'crystals.prism', name: 'Prism Valley', icon: '💎', category: 'biome', feature: NAME, ax: best.ax + 460, az: best.az + 460, ring: 2, blurb: `a ${Math.round(best.height)} m crystal colossus, ${bestN} crystals round it (resonate)`, arrive: { agl: 2, heading: headingOf(-460, -460) } });
   else out.push({ id: 'crystals.prism', name: 'Prism Valley', icon: '💎', category: 'biome', feature: NAME, ax: a.x, az: a.z, ring: 2, blurb: 'crystal colossi on a pale plateau (prism go: the densest valley)', arrive: { agl: 120 } });
   yield;
+  const br = S.bridges?.near(a.x, a.z, 14000)[0];
+  if (br) {
+    const ap = S.bridges.approach(br, -1);
+    out.push({ id: 'crystals.bridge', name: 'Singing Bridge', icon: '🌉', category: 'biome', feature: NAME, ax: ap.x, az: ap.z, ring: 2, blurb: 'a crystal bridge over a 150 m gorge: every slab rings a note (crystalbridge collapse)', arrive: { agl: 1, speed: 30, heading: headingOf(ap.dx, ap.dz) } });
+  }
+  yield;
   const arch = S.arches.nearest(1)[0];
   if (arch) out.push({ id: 'crystals.archroad', name: 'Arch Road', icon: '🌈', category: 'road', feature: NAME, ax: arch.rx, az: arch.rz, ring: 2, blurb: 'singing crystal arches over the road (archroad)', arrive: { agl: 1, speed: 40, heading: headingOf(Math.sin(arch.yaw), Math.cos(arch.yaw)) } });
   return out;
@@ -742,6 +810,8 @@ registerGodItem({ id: 'crystals.prism', tab: 'world', section: 'Crystal fields',
 registerGodItem({ id: 'crystals.resonate', tab: 'world', section: 'Crystal fields', label: 'Resonate (shatter the nearest colossus)', icon: '🔔', feature: NAME, kind: 'button', onPress: run('resonate'), command: 'resonate' });
 registerGodItem({ id: 'crystals.archroad', tab: 'world', section: 'Crystal fields', label: 'Drive the singing arches', icon: '🌈', feature: NAME, kind: 'button', onPress: run('archroad'), command: 'archroad' });
 registerGodItem({ id: 'crystals.rod', tab: 'world', section: 'Crystal fields', label: 'Lightning rod (shard nova)', icon: '⚡', feature: NAME, kind: 'button', onPress: run('crystals rod'), command: 'crystals rod' });
+registerGodItem({ id: 'crystals.bridge', tab: 'world', section: 'Crystal fields', label: 'Singing crystal bridge', icon: '🌉', feature: NAME, kind: 'button', onPress: run('crystalbridge go'), command: 'crystalbridge go' });
+registerGodItem({ id: 'crystals.bridgeCollapse', tab: 'world', section: 'Crystal fields', label: 'Collapse the crystal bridge', icon: '💥', feature: NAME, kind: 'button', onPress: run('crystalbridge collapse'), command: 'crystalbridge collapse' });
 registerGodItem({ id: 'crystals.rain', tab: 'world', section: 'Crystal fields', label: 'Shard rain on me', icon: '✨', feature: NAME, kind: 'button', onPress: run('crystals rain'), command: 'crystals rain' });
 
 registerCodex({
@@ -751,7 +821,7 @@ registerCodex({
   category: 'Biomes',
   feature: NAME,
   controls: {
-    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Arch Road. Tab → World → Crystal fields (resonate, singing arches, lightning rod, shard rain). Fire a rocket at the foot of a colossus.',
+    pc: 'No new keys. Tab → Teleport → Biomes → Crystal fields, or Places → Prism Valley / Singing Bridge / Arch Road. Tab → World → Crystal fields (resonate, singing arches, singing bridge + collapse, lightning rod, shard rain). Fire a rocket at the foot of a colossus, or at the arch under a crystal bridge.',
     pad: 'GOD → Teleport → Places → Prism Valley. GOD → World → Crystal fields.',
     phone: '☰ GOD → Teleport → Places → Prism Valley. ☰ GOD → World → Crystal fields.',
   },

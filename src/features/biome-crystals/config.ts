@@ -26,6 +26,12 @@ export const CFG = defineFeatureConfig('crystals', {
     hitImpulse: 3500,
     /** A big chunk landing: 'crush' over its size × this. */
     chunkCrush: 1.2,
+    /**
+     * B13-b: the biggest chunks of a burst within `range` m of the player become REAL bodies (≤ max, low quality
+     * lowMax): they tumble, roll down the slopes and block the road; after `life` s they set into the ground (fixed
+     * colliders, no dynamic body) until their glitter fades. A hit at ≥ `shatterSpeed` m/s or a blast bursts one.
+     */
+    bodies: { on: true, max: 4, lowMax: 2, range: 350, life: 9, mass: [2500, 45000] as [number, number], shatterSpeed: 14, impactDv: 9 },
   },
   resonance: {
     on: true,
@@ -49,4 +55,6 @@ export const CFG = defineFeatureConfig('crystals', {
   prism: { on: true, count: 6, range: 2500, length: 460, width: 14, intensity: 0.42, hours: [6, 9, 17, 20] as [number, number, number, number] },
   arches: { on: true, spacing: [1200, 1800] as [number, number], range: 3200, colliders: 450, minWeight: 0.6, max: 24, hp: 2400 },
   rods: { on: true, range: 2000, mul: 1.8, charge: 3 },
+  /** B13-b: singing crystal bridges over the gorges (built within `range` m; slab D01 hp; shards per slab burst; ≤ maxFalling slab bodies). */
+  bridge: { on: true, range: 3000, slabHp: 1600, slabShards: 90, maxFalling: 4 },
 });

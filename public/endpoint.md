@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1142 · 2026-12-17
+Endpoint version: 1143 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -1498,7 +1498,9 @@ glints in the air, a cold blue sky, a faint cyan haze.
   the big ones) with a ring of light running over it.
 - **Shard rain**: a shattered crystal falls as up to 600 glittering shards for ~6 s over ~200 m plus 3–5 big chunks
   per prism (each lands with a crush and a cloud of glitter dust); every 40 shards that land hit whatever is under
-  them (cars get dented, shredded), then the shards lie on the ground as a glitter carpet for 60 s.
+  them (cars get dented, shredded), then the shards lie on the ground as a glitter carpet for 60 s. Near you the
+  **4 biggest chunks are real bodies**: they tumble, crush what they hit, roll down the slopes and block the road,
+  then set into the ground as solid obstacles; ram one at ≥ 14 m/s (or blast it) and it bursts into shards.
 - **Resonance chain**: every shatter sends a **ring of light running across every crystal surface** (160 m/s) and a
   swelling hum; crystals within 400 m ring and crack as it passes (0.5–3 s later), the big ones shatter in turn and
   send out their own ring: one shot can set off a whole valley in a rolling, ringing cascade (≤ 4 waves deep, ≤ 40
@@ -1511,6 +1513,11 @@ glints in the air, a cold blue sky, a faint cyan haze.
 - **Landmarks** (W05, named "Glimmersong Ring", "Quartzlight Prism"…): **The Prism** (one ~400 m clear quartz
   crystal with a flat hexagonal top facet you can land on), the **Singing Ring** (twelve 60–115 m crystals in a 300 m
   circle) and **crystal cathedrals** (a nave of prism arches under a 230 m spire). They shatter and resonate too.
+- **Singing bridges**: straight **150 m deep gorges** cut the plateau (one per ~6 km where the crystal fields hold
+  the ground), each spanned by a **200 m crystal bridge**: a glass deck of 10 slabs on a great cyan/magenta arch
+  springing from the gorge walls. **Every slab rings a note as you drive over it** (a rising scale: the xylophone
+  bridge). Shoot a slab and it bursts (a gap to jump); **blow the arch** and it shatters, the middle of the deck
+  loses its support and **falls into the gorge as real slabs** (anything on them goes down too), bursting on the floor.
 - **Lightning rods**: in a storm, bolts favour the tallest crystal within 2 km: it **charges violet for 3 s** (a
   rising whine, sparks) and explodes in a **shard nova** (shards blasted outward, then the chain). 15 s cooldown.
 
@@ -1525,13 +1532,18 @@ Commands:
 - `crystals rod`: a bolt into the tallest crystal near you → violet charge → shard nova (works in any weather).
 - `crystals rain`: a 220 m column of crystal bursts overhead (shard rain on you) · `crystals arch [break]` (nearest
   arches / shatter one) · `crystals clear`.
-- Target words: `prism`, `colossus`, `crystal` (nearest crystal giant). Places: Prism Valley, Arch Road (once an arch
-  has streamed in). God menu → World → Crystal fields (5 buttons).
+- `crystalbridge go [speed N]` (= `crystals bridge go`): your car 150 m before the nearest singing bridge at N m/s
+  (default 30), facing it · `crystalbridge break` (the middle slab bursts) · `crystalbridge collapse` (the arch
+  shatters, the deck falls into the gorge, slow motion) · `crystalbridge status`.
+- Target words: `prism`, `colossus`, `crystal` (nearest crystal giant). Places: Prism Valley, Singing Bridge, Arch Road
+  (once an arch has streamed in). God menu → World → Crystal fields (7 buttons).
 
 Filmable scene: **Resonance cascade** — `time 18:00; weather clear; prism go; resonate; cam director; wait 15`
 (rainbow shafts at dusk, the colossus cracks and rains shards, rings of light roll out, the valley shatters in
 waves). **Singing arches** — `time 20:00; archroad; turbo on; gas; wait 12` (each arch rings louder and higher as you
-speed up, the crystals glowing in the dusk).
+speed up, the crystals glowing in the dusk). **Bridge collapse** — `time 18:30; crystalbridge go speed 25; wait 5;
+crystalbridge collapse; cam director; wait 8` (you ring across the first slabs, the arch shatters below you, the deck
+drops into the gorge slab by slab).
 
 ### B14-b · Violet forest structures
 
@@ -14867,6 +14879,8 @@ the first crash starts ~2.5 s after the title appears.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1143 · 2026-12-17:** Crystal fields: the biggest chunks of a shattered crystal near you are now real bodies that tumble, crush and block the road (ram one at speed to burst it). New 150 m gorges with a 200 m crystal bridge whose slabs ring a scale as you drive over; blow the arch and the deck falls into the gorge (crystalbridge go / crystalbridge collapse, God → World → Crystal fields).
 
 - **v1142 · 2026-12-17:** Toll gates now actually appear on the highways (two on the east trunk ~19 and ~22 km out, more on other long stretches); the jam head keeps refilling and the LED signals flicker while the tankers burn. Try: toll go plaza.
 

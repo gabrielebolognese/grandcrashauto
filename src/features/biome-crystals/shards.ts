@@ -1,5 +1,8 @@
+import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { reportError } from '../../core/debugOverlay';
+import { len3 } from '../../core/math';
+import { G as GR, groups, RAPIER as R } from '../../core/Physics';
 import type { GameContext } from '../../game/contracts';
 import { createCrystalMaterial } from '../../terrain/material';
 import { pushPrism, soupGeometry, type PrismSoup } from '../../terrain/models/crystalPrism';
@@ -12,7 +15,10 @@ import type { CrystalSound } from './sound';
  * outward + blow velocities (they fall for ~6 s over ~200 m, spinning, glinting in the sun: the crystal material),
  * 3–5 big chunks per prism (scripted ballistic fall, a D01 crush where they land), then every shard lies on the
  * ground as the glitter carpet for 60 s (shrinking away the last 4 s). Every 40 landings = a D01 'impact' (radius 6)
- * where the shard came down: cars under the rain get dented / shredded. No physics bodies at all. Ground under a
+ * where the shard came down: cars under the rain get dented / shredded. B13-b: the biggest chunks of a burst near the
+ * player (≤ 4) are REAL bodies (convex hulls of the same pentagonal prism, state BODY): they tumble, crush what they
+ * hit, roll down the slopes and block the road; after ~9 s they set into the ground (body → Fixed: still a collider,
+ * no dynamic body) until their glitter fades; a car at ≥ 14 m/s or a blast bursts one into shards. Ground under a
  * burst = a 5 × 5 sample grid (25 queries per burst), the landing height per shard predicted at spawn.
  * Positions LOCAL (mesh flagged noOriginShift, the data shifted on originShift).
  */
@@ -20,6 +26,7 @@ import type { CrystalSound } from './sound';
 const FREE = 0;
 const FALL = 1;
 const LAND = 2;
+const BODY = 3;
 const G = 9.81;
 const SR = 0.12; // shard geometry radius at scale 1 (length ≈ 1 m)
 const COLORS = [0x5ff0ff, 0xff4fd8, 0x8a5aff, 0xf0f6ff, 0x7ad8ff, 0xff8ae8, 0xb8f8ff];
@@ -46,6 +53,33 @@ const _c = new THREE.Color();
 const _h = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+const _t = { x: 0, y: 0, z: 0 };
+const _r = { x: 0, y: 0, z: 0, w: 1 };
+const _lv = { x: 0, y: 0, z: 0 };
+const _wq = new THREE.Quaternion();
+/** The shard geometry's hull at scale 1 (5 foot points, 5 shoulder points, the tip): see the constructor's pushPrism. */
+const HULL: number[] = [];
+for (let i = 0; i < 5; i++) {
+  const a = (i / 5) * Math.PI * 2;
+  HULL.push(Math.sin(a) * SR, -0.5, Math.cos(a) * SR);
+  HULL.push(Math.sin(a) * SR * 0.8, 0.22, Math.cos(a) * SR * 0.8);
+}
+HULL.push(0, 0.484, 0);
+
+/** A big chunk with a real Rapier body (B13-b). */
+interface ChunkBody {
+  slot: number;
+  body: RAPIER.RigidBody;
+  age: number;
+  /** speed last frame (m/s): a sudden drop = an impact */
+  v: number;
+  hits: number;
+  set: boolean;
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+}
 
 export class ShardRain {
   readonly mesh: THREE.InstancedMesh;
@@ -70,11 +104,17 @@ export class ShardRain {
   private gy: Float32Array;
   private age: Float32Array;
   private hi = 0;
+  private lastSlot = -1;
   private cursor = 0;
   private bursts: Burst[] = [];
   private burstN = 0;
   private dirty = false;
-  stats = { live: 0, falling: 0, bursts: 0, hits: 0, chunks: 0 };
+  /** B13-b: body-backed chunks, the slot → record index (-1) map, queued shatters (never inside a physics callback). */
+  private chunkBodies: ChunkBody[] = [];
+  private bodyOf: Int8Array;
+  private toShatter: number[] = [];
+  private cand: number[] = [];
+  stats = { live: 0, falling: 0, bursts: 0, hits: 0, chunks: 0, bodies: 0, bodyChunks: 0, chunkShatters: 0 };
 
   constructor(private ctx: GameContext, private sound: CrystalSound) {
     const lvl = ctx.quality.level;
@@ -110,6 +150,7 @@ export class ShardRain {
     this.sl = new Float32Array(n);
     this.gy = new Float32Array(n);
     this.age = new Float32Array(n);
+    this.bodyOf = new Int8Array(n).fill(-1);
     for (let i = 0; i < 16; i++) this.bursts.push({ cx: 0, cz: 0, R: 1, grid: new Float32Array(GRID * GRID), landed: 0, tx: NaN, tz: 0 });
   }
 
@@ -170,12 +211,14 @@ export class ShardRain {
         best = i;
       }
     }
+    if (best >= 0) this.releaseBody(best);
     return best;
   }
 
   private spawn(b: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, sr: number, sl: number, big: boolean, color: number): boolean {
     const i = this.slot();
     if (i < 0) return false;
+    this.lastSlot = i;
     const B = this.bursts[b];
     this.st[i] = FALL;
     this.big[i] = big ? 1 : 0;
@@ -282,6 +325,7 @@ export class ShardRain {
     }
     // big chunks: 3–5 per thick segment, from its body
     let chunks = 0;
+    this.cand.length = 0;
     const [c0, c1] = CFG.shards.chunks;
     for (let s = 0; s < ns && chunks < maxChunks; s++) {
       const o = s * 7;
@@ -297,17 +341,278 @@ export class ShardRain {
         const a = Math.random() * 6.283;
         const sp = nova ? 10 + Math.random() * 15 : 1 + Math.random() * 6;
         const len = Math.min(L / m, R * 3.2) * (0.8 + Math.random() * 0.4);
-        this.spawn(b, x, y, z, Math.cos(a) * sp + dirX * 3, nova ? 6 : Math.random() * 3, Math.sin(a) * sp + dirZ * 3, (R * (0.7 + Math.random() * 0.3)) / SR, len, true, COLORS[(Math.random() * 4) | 0]);
+        if (this.spawn(b, x, y, z, Math.cos(a) * sp + dirX * 3, nova ? 6 : Math.random() * 3, Math.sin(a) * sp + dirZ * 3, (R * (0.7 + Math.random() * 0.3)) / SR, len, true, COLORS[(Math.random() * 4) | 0])) this.cand.push(this.lastSlot);
         chunks++;
       }
     }
     this.stats.bursts++;
     this.stats.chunks += chunks;
+    if (this.cand.length) this.promoteChunks();
+  }
+
+  // ─────────────────────────────── B13-b: real chunk bodies ───────────────────────────────
+
+  private get bodyMax(): number {
+    const B = CFG.shards.bodies;
+    if (!B.on) return 0;
+    return Math.max(0, Math.min(8, this.ctx.quality.level === 'low' ? B.lowMax : B.max));
+  }
+
+  /** The nearest fresh chunks of this burst within `range` of the player become bodies (oldest set ones make room). */
+  private promoteChunks(): void {
+    const max = this.bodyMax;
+    if (!max) return;
+    const f = this.ctx.control?.active?.focus ?? this.ctx.engine.camera.position;
+    const range = CFG.shards.bodies.range;
+    const c = this.cand;
+    // nearest first (tiny list: insertion sort on the distance)
+    const d = (i: number) => (this.px[i] - f.x) ** 2 + (this.pz[i] - f.z) ** 2;
+    for (let i = 1; i < c.length; i++) {
+      const v = c[i];
+      const dv = d(v);
+      let j = i - 1;
+      while (j >= 0 && d(c[j]) > dv) {
+        c[j + 1] = c[j];
+        j--;
+      }
+      c[j + 1] = v;
+    }
+    for (const i of c) {
+      if (d(i) > range * range) break;
+      if (this.chunkBodies.length >= max) {
+        // make room: the oldest chunk that has already set into the ground loses its collider (stays as glitter)
+        let old = -1;
+        for (let k = 0; k < this.chunkBodies.length; k++) if (this.chunkBodies[k].set && (old < 0 || this.chunkBodies[k].age > this.chunkBodies[old].age)) old = k;
+        if (old < 0) break;
+        this.releaseBody(this.chunkBodies[old].slot);
+      }
+      this.makeBody(i);
+    }
+    this.cand.length = 0;
+  }
+
+  private makeBody(i: number): void {
+    const ctx = this.ctx;
+    const w = ctx.physics.world;
+    const B = CFG.shards.bodies;
+    const r = this.sr[i] * SR;
+    const L = this.sl[i];
+    _q.setFromAxisAngle(_ax.set(this.ax[i], this.ay[i], this.az[i]), this.ang[i]);
+    let body: RAPIER.RigidBody | null = null;
+    try {
+      body = w.createRigidBody(
+        R.RigidBodyDesc.dynamic()
+          .setTranslation(this.px[i], this.py[i], this.pz[i])
+          .setRotation({ x: _q.x, y: _q.y, z: _q.z, w: _q.w })
+          .setLinvel(this.vx[i], this.vy[i], this.vz[i])
+          .setAngvel({ x: this.ax[i] * this.w[i], y: this.ay[i] * this.w[i], z: this.az[i] * this.w[i] })
+          .setCcdEnabled(true)
+          .setLinearDamping(0.05)
+          .setAngularDamping(0.25),
+      );
+      const pts = new Float32Array(HULL.length);
+      const sx = this.sr[i];
+      for (let k = 0; k < HULL.length; k += 3) {
+        pts[k] = HULL[k] * sx;
+        pts[k + 1] = HULL[k + 1] * L;
+        pts[k + 2] = HULL[k + 2] * sx;
+      }
+      // pentagonal prism ≈ 0.69 · π r² L of quartz (2650 kg/m³), clamped (a 40 m chunk would be 10⁶ kg)
+      const mass = Math.max(B.mass[0], Math.min(B.mass[1], 0.69 * Math.PI * r * r * L * 2650));
+      const desc = (R.ColliderDesc.convexHull(pts) ?? R.ColliderDesc.cylinder(L / 2, r)).setMass(mass).setFriction(0.7).setRestitution(0.15).setCollisionGroups(groups(GR.DEBRIS, GR.ALL));
+      const col = w.createCollider(desc, body);
+      ctx.physics.tag(col, { kind: 'debris', material: 'glass', data: { crystalChunk: i } });
+      ctx.physicsBudget?.track(body, { owner: 'crystals', priority: 3, onRemove: () => this.onBudgetRemove(i) });
+    } catch (err) {
+      reportError('[crystals] chunk body failed', err);
+      if (body) {
+        try {
+          w.removeRigidBody(body);
+        } catch {
+          /* gone */
+        }
+      }
+      return;
+    }
+    this.bodyOf[i] = this.chunkBodies.length;
+    this.chunkBodies.push({ slot: i, body, age: 0, v: len3(this.vx[i], this.vy[i], this.vz[i]), hits: 0, set: false, qx: _q.x, qy: _q.y, qz: _q.z, qw: _q.w });
+    this.st[i] = BODY;
+    this.stats.bodyChunks++;
+    this.stats.bodies = this.chunkBodies.length;
+  }
+
+  /** The budget removes a body (cleanup / over its caps): the chunk stays as glitter. */
+  private onBudgetRemove(i: number): void {
+    const k = this.bodyOf[i];
+    if (k < 0) return;
+    this.dropRecord(k);
+    if (this.st[i] === BODY) {
+      this.st[i] = LAND;
+      this.age[i] = Math.min(this.age[i], CFG.shards.life * 0.5);
+    }
+  }
+
+  private dropRecord(k: number): void {
+    const list = this.chunkBodies;
+    const c = list[k];
+    this.bodyOf[c.slot] = -1;
+    const last = list.pop()!;
+    if (last !== c) {
+      list[k] = last;
+      this.bodyOf[last.slot] = k;
+    }
+    this.stats.bodies = list.length;
+  }
+
+  /** Remove the body of slot i (if any); the slot keeps its glitter state. */
+  private releaseBody(i: number): void {
+    const k = this.bodyOf[i];
+    if (k < 0) return;
+    const c = this.chunkBodies[k];
+    this.dropRecord(k);
+    try {
+      this.ctx.physicsBudget?.untrack(c.body);
+      if (this.ctx.physics.world.bodies.contains(c.body.handle)) this.ctx.physics.world.removeRigidBody(c.body);
+    } catch {
+      /* gone */
+    }
+    if (this.st[i] === BODY) {
+      this.st[i] = LAND;
+      this.age[i] = Math.min(this.age[i], CFG.shards.life * 0.5);
+    }
+  }
+
+  /** A slot's chunk is body-backed (the impact handler asks, with the tag's slot). */
+  isChunk(i: number): boolean {
+    return i >= 0 && i < this.cap && this.bodyOf[i] >= 0;
+  }
+
+  /** Queue a chunk to burst into shards (car hit / blast): runs in the next update. */
+  shatterChunk(i: number): void {
+    if (this.isChunk(i) && !this.toShatter.includes(i)) this.toShatter.push(i);
+  }
+
+  /** A blast at a LOCAL point bursts the body chunks it reaches. */
+  blastChunks(p: THREE.Vector3, radius: number): number {
+    let n = 0;
+    for (const c of this.chunkBodies) {
+      const i = c.slot;
+      const reach = radius + this.sl[i] * 0.5;
+      if ((this.px[i] - p.x) ** 2 + (this.py[i] - p.y) ** 2 + (this.pz[i] - p.z) ** 2 < reach * reach) {
+        this.shatterChunk(i);
+        n++;
+      }
+    }
+    return n;
+  }
+
+  private segOne: number[] = [0, 0, 0, 0, 0, 0, 0];
+  private doShatter(i: number): void {
+    const k = this.bodyOf[i];
+    if (k < 0) return;
+    const c = this.chunkBodies[k];
+    _wq.set(c.qx, c.qy, c.qz, c.qw);
+    _d.set(0, 1, 0).applyQuaternion(_wq);
+    const L = this.sl[i];
+    const r = this.sr[i] * SR;
+    const sg = this.segOne;
+    sg[0] = this.px[i] - _d.x * L * 0.5;
+    sg[1] = this.py[i] - _d.y * L * 0.5;
+    sg[2] = this.pz[i] - _d.z * L * 0.5;
+    sg[3] = this.px[i] + _d.x * L * 0.5;
+    sg[4] = this.py[i] + _d.y * L * 0.5;
+    sg[5] = this.pz[i] + _d.z * L * 0.5;
+    sg[6] = r;
+    this.releaseBody(i);
+    this.st[i] = FREE;
+    this.mesh.setMatrixAt(i, ZERO);
+    this.dirty = true;
+    _h.set(this.px[i], this.py[i], this.pz[i]);
+    const cam = this.ctx.engine.camera.position;
+    this.sound.shatter(len3(_h.x - cam.x, _h.y - cam.y, _h.z - cam.z), Math.min(1, L / 40));
+    this.ctx.fx.glassShards(_h, 14);
+    this.ctx.damage?.debris.burst(_h, { count: 10, size: Math.min(3, 0.5 + r * 0.25), look: 'crystal', speed: 14 });
+    this.burstImpl(sg, Math.min(160, 30 + L * 4), 0, 0, false, 0);
+    this.stats.chunkShatters++;
+  }
+
+  /** Per frame: the body chunks' transforms, impacts (crush + dust), setting into the ground. */
+  private stepBodies(dt: number): void {
+    while (this.toShatter.length) {
+      try {
+        this.doShatter(this.toShatter.pop()!);
+      } catch (err) {
+        reportError('[crystals] chunk shatter failed', err);
+      }
+    }
+    const B = CFG.shards.bodies;
+    const w = this.ctx.physics.world;
+    for (let k = this.chunkBodies.length - 1; k >= 0; k--) {
+      const c = this.chunkBodies[k];
+      const i = c.slot;
+      const body = c.body;
+      if (!w.bodies.contains(body.handle)) {
+        this.dropRecord(k);
+        if (this.st[i] === BODY) this.st[i] = LAND;
+        continue;
+      }
+      c.age += dt;
+      if (c.set) continue;
+      const t = body.translation(_t as RAPIER.Vector);
+      const q = body.rotation(_r as RAPIER.Rotation);
+      this.px[i] = t.x;
+      this.py[i] = t.y;
+      this.pz[i] = t.z;
+      c.qx = q.x;
+      c.qy = q.y;
+      c.qz = q.z;
+      c.qw = q.w;
+      this.writeBody(i, c, 1);
+      this.dirty = true;
+      const lv = body.linvel(_lv as RAPIER.Vector);
+      const v = len3(lv.x, lv.y, lv.z);
+      // a sudden stop = it hit something: crush + dust + a crack (the first few impacts)
+      if (c.v - v > B.impactDv && c.hits < 4) {
+        c.hits++;
+        const size = this.sr[i] * SR;
+        _h.set(t.x, t.y, t.z);
+        try {
+          this.ctx.damage?.apply({ position: _h, radius: Math.max(4, size * CFG.shards.chunkCrush * 2), impulse: 6000, kind: 'crush', damage: 260 * Math.min(2, (c.v - v) / 15), source: 'crystals.chunk' });
+        } catch (err) {
+          reportError('[crystals] chunk crush failed', err);
+        }
+        this.ctx.fx.dust(_h, Math.min(3, 0.8 + size * 0.15), 0xe8e4f4);
+        this.ctx.damage?.debris.burst(_h, { count: 5, size: Math.min(3, 0.5 + size * 0.2), look: 'crystal', speed: 9 });
+        const cam = this.ctx.engine.camera.position;
+        const dist = len3(t.x - cam.x, t.y - cam.y, t.z - cam.z);
+        if (dist < 900) this.sound.crack(dist);
+        this.stats.hits++;
+      }
+      c.v = v;
+      // set into the ground: no dynamic body after `life` s (or once it rests), the collider stays until it fades
+      if (c.age >= B.life || (c.age > 3 && body.isSleeping())) {
+        try {
+          this.ctx.physicsBudget?.untrack(body);
+          body.setBodyType(R.RigidBodyType.Fixed, false);
+        } catch {
+          /* gone */
+        }
+        c.set = true;
+        this.st[i] = LAND;
+        this.age[i] = 0;
+      }
+    }
+  }
+
+  private writeBody(i: number, c: ChunkBody, k: number): void {
+    _q.set(c.qx, c.qy, c.qz, c.qw);
+    this.mesh.setMatrixAt(i, _m.compose(_p.set(this.px[i], this.py[i], this.pz[i]), _q, _s.set(this.sr[i] * k, this.sl[i] * k, this.sr[i] * k)));
   }
 
   // ─────────────────────────────── per frame ───────────────────────────────
 
   update(dt: number): void {
+    if (this.chunkBodies.length || this.toShatter.length) this.stepBodies(dt);
     if (this.hi === 0) return;
     const S = CFG.shards;
     const life = S.life;
@@ -320,6 +625,7 @@ export class ShardRain {
       if (st === FREE) continue;
       live++;
       top = i + 1;
+      if (st === BODY) continue;
       if (st === FALL) {
         falling++;
         this.vy[i] -= G * dt;
@@ -346,6 +652,7 @@ export class ShardRain {
         const a0 = this.age[i];
         const a = (this.age[i] = a0 + dt);
         if (a >= life) {
+          this.releaseBody(i);
           this.st[i] = FREE;
           this.mesh.setMatrixAt(i, ZERO);
           this.dirty = true;
@@ -366,6 +673,11 @@ export class ShardRain {
   }
 
   private writeLanded(i: number, k: number): void {
+    const b = this.bodyOf[i];
+    if (b >= 0) {
+      this.writeBody(i, this.chunkBodies[b], k);
+      return;
+    }
     // lying on its side, yaw = its spin angle at the landing
     _e.set(1.45 + (this.big[i] ? 0 : 0.2 * Math.sin(this.ang[i] * 3.1)), this.ang[i], 0, 'YXZ');
     _q.setFromEuler(_e);
@@ -417,7 +729,7 @@ export class ShardRain {
       if (this.st[i] === FREE) continue;
       this.px[i] -= dx;
       this.pz[i] -= dz;
-      if (this.st[i] === LAND) this.writeLanded(i, 1);
+      if (this.st[i] === LAND) this.writeLanded(i, Math.min(1, (CFG.shards.life - this.age[i]) / Math.max(0.1, CFG.shards.fade)));
     }
     for (const b of this.bursts) {
       b.cx -= dx;
@@ -428,6 +740,8 @@ export class ShardRain {
 
   /** Everything gone (world restored / cleanup). */
   clear(): void {
+    while (this.chunkBodies.length) this.releaseBody(this.chunkBodies[this.chunkBodies.length - 1].slot);
+    this.toShatter.length = 0;
     for (let i = 0; i < this.hi; i++) {
       this.st[i] = FREE;
       this.mesh.setMatrixAt(i, ZERO);
@@ -438,6 +752,7 @@ export class ShardRain {
   }
 
   dispose(): void {
+    this.clear();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     this.material.dispose();

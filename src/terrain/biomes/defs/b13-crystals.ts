@@ -1,4 +1,5 @@
 import { BIOME, SURF } from '../../gen/codes';
+import { gorgeCarve } from '../../gen/crystalGorge';
 import { mix, sstep } from '../../gen/noise';
 import { plateau, rgb, terraces, type RGB } from '../../gen/relief';
 import { GIANT_RULES } from '../../giants/models';
@@ -42,6 +43,8 @@ export function crystalHeight(g: GenSample): number {
   h -= 85 * sstep(0.22, 0.55, n.fbm(g.wx / 5200 - 2.2, g.wz / 5200 + 6.6, 3));
   // shard-strewn slopes: a fine angular roughness
   h += 2.5 * Math.abs(n.n(g.ax / 70 + 1.7, g.az / 70 - 4.2));
+  // B13-b: a straight 150 m gorge per 6 km cell (gen/crystalGorge.ts), spanned by a crystal bridge (live module)
+  h = gorgeCarve(g.seed, g.ax, g.az, h);
   const plate = sstep(0, 2200, g.c) * sstep(300, 3000, g.flat);
   return 1 + (h - 1) * plate;
 }
@@ -168,6 +171,9 @@ export default defineBiome({
   structures: [
     { id: 'crystals.arch', family: 'roadside', note: 'crystal road arches every 1.2–1.8 km along the roads, 40–80 m, each rings a note (src/features/biome-crystals/arches.ts)' },
     { id: 'crystals.prism', family: 'B13', note: 'Prism Valley: colossus clusters throwing rainbow shafts at dawn / dusk (prism go)' },
+    { id: 'crystals.bridge', family: 'B13', note: 'B13-b: a singing crystal bridge over a 150 m gorge (gen/crystalGorge.ts + biome-crystals/bridge.ts)' },
+    { id: 'crystals.mine', family: 'B13', note: 'B13-b: a crystal mine with ore carts on a rail loop (biome-crystals/mine.ts)' },
+    { id: 'crystals.observatory', family: 'B13', note: 'B13-b: a research observatory whose crystal lens fires a beam (biome-crystals/observatory.ts)' },
   ],
   // R02 (T5): the crystal road preset (faceted glass deck, glowing seams, crystal bridge arches)
   road: { id: 'crystals', name: 'Prism road', icon: '💎' },
