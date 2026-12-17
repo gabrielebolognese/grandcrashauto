@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 658 · 2026-12-17
+Endpoint version: 659 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -8770,6 +8770,8 @@ seconds every couple of minutes (the landscape grows stranger with distance).
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v659 · 2026-12-17:** Lean a bike past 44° at speed and the footpeg drags sparks; after a crash a toast tells how far the rider was thrown (with a NEW RECORD marker). Try: bike sport, then corner hard or hit a wall.
 
 - **v658 · 2026-12-17:** A rival with your powers drops out of the sky: punch exchanges through towers, missed ki blasts and a crimson Nova Beam that cut planes in half, beam clashes, thrown cars and planes, a ship heaved at you at 25 %. Become the hero, then god menu Spawn → Rival fighter (or `rival spawn`); his HP and your STAGGER show under the top bar.
 

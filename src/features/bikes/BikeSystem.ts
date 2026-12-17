@@ -669,6 +669,15 @@ export class BikeSystem implements FeatureSystem, IBikes, RigHost {
         _p.copy(fv.position);
         ctx.events.emit('scrape', { position: _p, intensity: r.rig.scrape });
       }
+    } else if (!this.ejected && r.spec.track <= 0 && Math.abs(fv.visualRoll) > 44 * DEG && Math.abs(r.rig.speed) > 10 && !r.rig.airborne) {
+      // knee down past 44°: the footpeg on the low side drags a trail of sparks
+      this.sparkT -= dt;
+      if (this.sparkT <= 0) {
+        this.sparkT = 0.07;
+        const s = Math.sign(fv.visualRoll);
+        _p.set(-s * 0.32, 0.05, -0.25).applyQuaternion(fv.quaternion).add(fv.position);
+        ctx.events.emit('scrape', { position: _p, intensity: 0.35 });
+      }
     }
     const driving = mode && ctx.game.state === 'driving';
     // engine (10 Hz event for F11) + the built-in voice
@@ -724,7 +733,15 @@ export class BikeSystem implements FeatureSystem, IBikes, RigHost {
       this.offT += dt;
     }
     this.stillT = still ? this.stillT + dt : 0;
-    if (this.backOnT < 0 && this.stillT > 0.8) this.backOnT = E.backOnS;
+    if (this.backOnT < 0 && this.stillT > 0.8) {
+      this.backOnT = E.backOnS;
+      // he came to rest: how far did he fly?
+      if (this.throwDist > 4) {
+        const d = Math.round(this.throwDist);
+        const rec = this.throwDist >= this.st.longestThrow - 0.05 && this.st.ejections > 1;
+        this.ctx.events.emit('toast', { text: `🎯 Thrown ${d} m${rec ? ' · NEW RECORD!' : ''}`, ms: 2000 });
+      }
+    }
     if (this.backOnT >= 0) {
       this.backOnT -= this.ctx.engine.realDt;
       if (this.backOnT <= 0) {

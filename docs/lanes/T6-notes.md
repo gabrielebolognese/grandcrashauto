@@ -4,6 +4,27 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **V06 motorbikes & quads** (landed v656) `src/features/bikes/` → `ctx.features.bikes` (IBikes in `types.ts`, mode
+  `bike`, events `bikes.engine|eject|flip`, config `CONFIG.features.bikes`). Each bike = a V01 fleet vehicle (class
+  'bike', custom `build` from `BikeBuilder.ts` in the VehGeoBuilder layout, `hidden: true`, hp 60, explodes r 6) made
+  `pinned` + ai 'none' while ridden. NEW FleetVehicle hooks (fleet is ours): `driveHook(dt)` replaces the AI's
+  per-wheel forces right before `updateVehicle` (and wakes the body), `visualRoll` = drawn lean about the model's
+  forward axis through the ground (setPose only; `fv.quaternion` stays the physics one). Two-wheelers: each axle =
+  two half tyres back to back (halfTrack = tyre width / 4, width / 2) → drawn as ONE tyre, 4 rays (deviation from the
+  spec's 0.18 m track, the PD holds roll anyway); comH 0.1 so a parked bike stands without help.
+  - `BikeRig.ts` (driveHook): drive / brakes = traction-capped impulses at the COM along the ground (no engine force),
+    steering angle limited by speed (wb × latAcc / v²), upright roll PD on the ground, wheelie / stoppie pitch PDs with
+    gravity feed-forward (loop-out 60°, over the bars −52°), air control (pitch 360°/s, roll 180°/s, auto-level to the
+    flight path), flip counting (≥ 300°), landing check, impact Δv (horizontal, one step ≥ 9 m/s) → `host.eject`,
+    riderless (upright 1.5 s, then a tip-over torque, sparks, boom on Δv ≥ 14), quad = no PD, rolled 0.4 s = eject.
+  - `BikeSystem.ts`: playables `bikes.<kind>` (group Cars), enter/take/park/exit (exit steps off to the left),
+    eject → C03 `ragdolls.launch` (look = `Rider.look`, from = rider matrix, clip sitPilot), holdTimeScale 'bikes'
+    0.35 for 1 real s, camera on the pelvis, settled 0.8 s + 2 s → `backOn()` (teleport the same bike to findRespawn,
+    or a fresh one if dead / > 250 m), F = bail > 15 km/h / foot when slow, NPC knock via `npcs.ragdollHit` at 20 Hz,
+    CCD on the ridden body, footpeg sparks > 44° lean, chip HUD (speed / AIR / FLIP ×n / WHEELIE / THROWN m).
+  - `Rider.ts` (C01 char, heroic look + jacket + EXT.helmet, sitPilot leaned forward per spec.lean), `BikeCam.ts`
+    (chase, roll 30 % of lean, look orbit, ragdoll orbit), `sound.ts` (WebAudio voice until F11), `agent.ts` (`bike …`),
+    Agent.ts hook `T6 hook (V06)`: `turbo S` sets the generic `boost`. Endpoint `V06.md`, Codex V06, god items.
 - **Z08 leakWatch labels** (ask from T1): `fleet.<cls>` (FleetSystem spawn → released in `FleetVehicle.despawn`),
   `trucks.<kind>` (TrailerRig, released in its dispose) + `trucks.ai` (AiRig, released in letGo / dead / dispose),
   `showrooms.site`, `vehicle.debris.<kind>` (Object3D: detached = released; capped 'part' objects sit in
@@ -747,6 +768,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   is nearly flat: gravity alone would take minutes). Traction × RAILS.arcade 3.2 (a 24-car freight gets going in ~30 s).
 
 ## Follow-ups
+- V06 bikes: smoke run (boot link `?fleet=bike%20sport`) booted clean: rider seated on the Kestrel R9, X threw him as a
+  ragdoll in slow-mo, R brought a fresh bike. RIDING never seen (smoke only taps W). First live look: `teleport jump;
+  bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4`, a 100 km/h slalom
+  (`steer left 1; steer right 1` …), a full-speed wall hit. Tune live `CONFIG.features.bikes` (upright freq, steer
+  latAcc, wheelie freq/targets, air rates, eject dv). Watch: wheelie PD jitter on the rear rays, rider hands vs bars
+  (sitPilot reach, `spec.lean` / barY/Z in defs.ts), quad roll-over threshold, `scripts/scenarios/v06.mjs` not written
+  (user rule). Ideas: F11 voicing `bikes.engine` (then mute sound.ts), tyre smoke on burnouts / stoppies, passengers.
 - D06 NEVER SEEN IN A BROWSER (no smoke run). First look: `night; teleport city.downtown; wait 2; slowmo 0.5; glass
   wave r 500; wait 6` (ring speed, hole look / teeth, night glow, alignment on a deco facade zoomed in: holes must sit on
   the window frames), `glass blast r 25` at a glass tower (waterfall), X next to a shop front (storefront burst).
