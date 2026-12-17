@@ -1005,6 +1005,31 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   The task's one smoke (bm: spawn bus, sizeray grow / set / shrink): booted to driving, screenshots timed out (machine
   77 % CPU): the scenario itself is unverified in a browser. It caught the `resize` alias clash.
 
+- **B07 savanna** (moved from T3, landed v916): def `src/terrain/biomes/defs/b07-savanna.ts` (pure `kopjeAt`,
+  `escarpmentAt`, `lionRockAt` / `lionRockCell` (per 24 km cell), `savannaPlain`, `herdZonesInRect`), builders
+  `acacia`, `baobab`, `termite`, `lodge`. Live `src/features/biome-savanna/` (feature `savanna`): `dustdevil.ts` (≤ 6,
+  1 InstancedMesh, lift field on bodies within 25 m + C05 `vortex`), the crossing (C05 `addHerd` with `path`, ford =
+  background spiral search for a savanna river centreline, else a waterhole), Lion Rock = Y03 `features.boulder.spawn`
+  on the dome's shoulder, released by any `damage.hit` near it. Commands savanna / crossing / dustdevil / lionrock,
+  places, target words ford / lion rock / waterhole. D05 hook: savanna grass fuel 1.2 (wildfire/fuel.ts).
+- **B12 mushrooms** (moved from T3, landed v922): def `b12-mushrooms.ts` (ground style `mycelium` = GROUND_STYLES[12],
+  shader branch `st == 12` in terrain/material.ts), builders `parasol` (small), `bellcap`, `shelf`, `puffball`;
+  giant model `bellcluster` (registerGiantModel in the def) + rules `BELL_RULE`, `ELDER_RULE` (parasol × 1.7 = 450 m)
+  marked `latest` (T2 hook in giants/gen.ts: a third pass after `late`, so B14/B19/B22 late rules keep their salts).
+  Live `src/features/biome-mushrooms/` (feature `mushrooms`): `bounce.ts` (postStep: a fall stopped over a giant
+  collider with restitution ≥ 0.85 and normal y > 0.7 → vy = min(60, 1.12·in + 4); player car + plane only),
+  `spores.ts` (≤ 6 fog bubbles, 1 draw), puffball scatterIntercept + chain via `scatterNear` → small D01 explosions,
+  cap slam on `giantFall` (kind parasol) + the next `giantImpact`. Commands mushrooms / capgarden / elder / puffs.
+- **G10 time & weather** (moved from T3, landed v930): `src/features/timeweather/` (feature `timeweather`): overrides
+  `time` and `weather` (builtins, override: true), `timespeed`, `mood`, `eclipse`; god items tab 'time' section
+  "Time & Weather" (slider / lock / speed / weather / mood / eclipse / golden / auto); `presets.ts` registers
+  `bloodRed` + a fallback `eclipse` (only if none exists at init: F16 replaces by id). New WeatherKinds blizzard /
+  thickFog / hail (contracts, Settings hook, CONFIG kinds with `thick`, `thickVis`, `gripMax`, `hail` params,
+  Weather.ts NEXT + blending, skyOverride.effectiveWeather copies them, Environment visibility + `precip.setHail`,
+  Precip.ts hail = short pellets that bounce in the vertex shader off `uGroundY`). Eclipse shadow = `ECLIPSE_UNIFORMS`
+  in world/env/wet.ts (every patchMaterial surface incl. terrain ground). Settings dayLengthMin min 0.2 (T1 hook) and
+  Clock.advance min 0.2 min.
+
 ## Gotchas
 - Car body panels are single-sided (FrontSide paint): from below / behind, a raised hood is invisible. Keep any
   camera on the paint side of a swinging panel.
@@ -1127,6 +1152,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Reset does not level (spec). Ceiling uses the ground under YOU (one height query per pass), not per body.
 
 ## Follow-ups
+- B12: cap-top village on a parasol (huts that slide off a tilting cap), spore research station. B07: dust devil
+  sound, Great Baobab / termite cathedral landmark types (W05 append-only list). G10: a round sun/moon dial needs a
+  'custom' GodItem kind (registry is T1's); blizzard odds for B08 arctic (T3's def). Hail windows ray only hits
+  colliders tagged 'building'.
 - **N10 left**: city parked cars (world/props: POOLED bodies shared between items, per-item `store.scale` exists) and
   R04 traffic need their owner's `registerScalable` (asked T5); player car "me" needs `vehicle.setScale?` (asked T6);
   T7's `skyTraffic.setScale?` not needed (AirTraffic.rescale used). F01 pooled debris is instanced (refused: no visual).

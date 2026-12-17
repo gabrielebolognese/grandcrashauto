@@ -31,7 +31,7 @@ export class Clock {
   }
 
   advance(realDt: number, dayLengthMin: number): void {
-    const len = Math.max(1, dayLengthMin) * 60;
+    const len = Math.max(0.2, dayLengthMin) * 60; // G10: timespeed 120 = a 12 s day
     this.hours += (realDt * 24) / len;
     while (this.hours >= 24) {
       this.hours -= 24;

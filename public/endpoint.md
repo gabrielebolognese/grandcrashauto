@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 931 · 2026-12-17
+Endpoint version: 932 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12306,6 +12306,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v932 · 2026-12-17:** timespeed 120 now really runs a whole day in 12 s (the clock no longer caps at ×24).
 
 - **v931 · 2026-12-17:** Health check v925: the skyisles / floatingisles and dustdevils command aliases are now documented in the endpoint.
 
