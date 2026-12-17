@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 797 · 2026-12-17
+Endpoint version: 798 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -10678,6 +10678,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v798 · 2026-12-17:** Dev tooling: node scripts/perf/teleport-timing.mjs times 20 teleports across the rings (cold vs prefetched): command to control, to a complete view, holes and fall-through checks. No gameplay change.
 
 - **v797 · 2026-12-17:** Eight easter-egg islands now hide in the seas (Tab → Teleport → Easter eggs, or `eggs`): ram the 30 m bowling ball off its ramp for a STRIKE, tip the 300-domino spiral, bump the giant rubber duck. Skull, pyramid, UFO, dummy and car islands stand as silhouettes for now.
 

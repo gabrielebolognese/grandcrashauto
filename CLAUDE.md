@@ -27,6 +27,9 @@ conventions, ownership and how to verify your work.
   60 km, origin shifts, nuke → table + perf/history.jsonl "hitch-tour"), `node scripts/perf/profile.mjs --alloc
   city-drive` (CDP allocation sampling, top sites as src/file:line, budget < 50 kB/s) or `--cpu "<gca command>"`
   (.smoke/perf/*.cpuprofile for DevTools). `--gpu` falls back to SwiftShader when the GPU process fails.
+  `node scripts/perf/teleport-timing.mjs` (Z09-b, GPU by default, `--swiftshader` to force it): 20 interleaved hops
+  across the rings (cold vs `streaming prefetch` first, 7 ground + 3 air each) → command→control / stream / complete
+  medians, holes at control, fall-through, screenshots at control, perf/history.jsonl "teleport-timing".
 - `node scripts/smoke.mjs --tag <yourname>` — headless Chromium (SwiftShader) smoke test: builds into a private temp dir,
   loads `?debug&autostart`, drives (W, D, Space), explodes (X), resets (R), screenshots to `.smoke/<tag>/*.png` and prints
   a JSON summary (fps, draw calls, triangles, errors, car position…). **Always use your own `--tag`** (parallel agents).

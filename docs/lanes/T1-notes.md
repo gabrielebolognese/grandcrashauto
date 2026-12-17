@@ -471,6 +471,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   chassis + `physics.applyRadialImpulse(…, inner)` (new optional annulus arg) on PROP|NPC|DEBRIS|PARKED. Command
   `streaming [stats|prefetch X Z|boom]`, agent state `streaming`.
   NOT measured (build-don't-test): teleport-timing.mjs (spec acceptance) was not written; follow-up Z09-b.
+- **Z09-b teleport timing script** (2026-12-17): `scripts/perf/teleport-timing.mjs` (= one smoke run, GPU by default,
+  `--swiftshader` to force it): 2 × 10 hops interleaved (A cold, B `streaming prefetch X Z` + 1.2 s "hover"), picked
+  round-robin over W01 rings from `__game.registry.places` (≥ 3 km apart, no revisits: tile cache), 7 ground + 3 air
+  (alt 500) per pass. In-page rAF probe per hop: control = teleport.last changes (count moved + new last), stream =
+  ctx.streaming.last, complete = holes 0 + no tile/scatter worker job, holes / jobs at control, fall-through 2.5 s
+  later, frames + fps to control, screenshot at control. Output `.smoke/perf/teleport-timing.json` + history line.
+  FIRST RUN (SwiftShader, quality high, machine 90 % CPU): NO NUMBERS. 1–2 fps in the terrain; G02's warp counts
+  `min(0.1, realDt)` a frame, so its 3 s max wait = 30 frames = 20–30 s real → every reveal missed the 12 s cap (now
+  45 s). Teleports themselves worked (screenshot: Storm sky border, terrain present). So CONFIG.streaming / rush
+  levels were NOT tuned (nothing to tune from); follow-up Z09-c = the GPU run + tuning. Ids like
+  `anchorage.-1_-1` / `island.-1_1.ferry` are listed by `places` but `teleport <id>` says unknown place (asked T2);
+  the script retries those with `teleport at X Z`.
 
 ## Gotchas
 - Z05: a FROZEN body is Fixed inside WASM: Rapier queries with ONLY_DYNAMIC / EXCLUDE_FIXED skip it and vehicle
