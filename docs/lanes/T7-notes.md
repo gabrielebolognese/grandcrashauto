@@ -1396,6 +1396,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   queue (equivalent to D01 schedule, but keeps the fx). Charges are not physical bodies (no colliders).
 
 ## Follow-ups
+- **INVENT round 3 (2026-12-17)**: specs T7-N07 Leviathan (ground-effect sea-skimmer, mode 'wig', cushion lift
+  formula, PAR blow, skip / cartwheel, beach slide through town with D01 wing capsules), T7-N08 Wildcat (offshore oil
+  fields: rigs, blowout gas → vapour cloud → fire column, burning-sea disc, topple, pipeline rupture = aerated water
+  buoyancy ×0.55 via a ShipFloat multiplier, "snuff it" with a big charge; new FPSO ship design), T7-N09 Searchlight
+  (air raid: searchlights coning, scheduled flak bursts (no shell sim), balloon cables cut wings at the crossing span,
+  falling verlet cable, bomber stream on P04, flak gun mode 'flak', raider mode) queued.
 - **INVENT round 2 (2026-12-17)**: specs T7-N04 Abyss (submarines, new mode 'sub', underwater view, keel-break
   torpedoes, Kraken silos), T7-N05 Mayday (failures, landing sites, belly slide = new CrashOutcome 'bellySlide',
   evacuation, AI maydays), T7-N06 Gyre (orbiting gunship, mode 'gyre', sensor cam, 25/40/105 mm, thermal = CSS filter

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1082 · 2026-12-17
+Endpoint version: 1083 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -14184,6 +14184,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1083 · 2026-12-17:** Planned: Leviathan (a 500-tonne sea-skimmer that slides ashore through the beach town), Wildcat (offshore oil fields with blowouts, a burning sea and rigs that topple), Searchlight (air raids with searchlights, flak and balloon cables that cut wings off).
 
 - **v1082 · 2026-12-17:** On a pocket planet you can now step out and walk all the way round it, or fly over its curved horizon as Kestrel: up follows the sphere, ragdolls fall back to it, Twin's moon is floaty. Try: planet pebble, then Become → On foot or Kestrel (or 'become hero; hero fly e agl 25').
 
