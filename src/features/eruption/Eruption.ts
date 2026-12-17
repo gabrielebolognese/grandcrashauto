@@ -137,7 +137,8 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
       // a few rafts right where the slab went in (the rest ring the island after the blast)
       for (let k = 0; k < 3; k++) this.pumice.spawn(ax + rr(-500, 500), az + rr(-500, 500), this.slideFromX, this.slideFromZ);
     };
-    this.pumice.waveAt = (ax, az) => this.wave.heightAt(ax, az);
+    // T4 (E04): the rafts ride E04's tsunamis too
+    this.pumice.waveAt = (ax, az) => this.wave.heightAt(ax, az) + (this.ctx.features.tsunami?.heightAt(ax, az) ?? 0);
     this.applyQuality();
     this.perfId = ctx.perf?.id?.('eruption.sim') ?? -1;
     const ev = ctx.events;
@@ -343,10 +344,10 @@ export class EruptionSystem implements FeatureSystem, EruptionApi {
     const T = (this.ctx.features as unknown as { tsunami?: { spawn?(o: { x: number; z: number; A0: number }): unknown } }).tsunami;
     if (typeof T?.spawn === 'function') {
       try {
-        // TODO(E04): E04's spawn coordinates (spec: { x, z, A0 }, assumed LOCAL like the rest of the runtime API)
+        // E04's spawn takes LOCAL x / z (ABSOLUTE with abs: true)
         const off = this.ctx.origin.offset;
-        T.spawn({ x: ax - off.x, z: az - off.z, A0 });
-        return `ok: E04 tsunami, A0 ${Math.round(A0)} m`;
+        const r = T.spawn({ x: ax - off.x, z: az - off.z, A0 });
+        if (!(typeof r === 'string' && r.startsWith('error'))) return `ok: E04 tsunami, A0 ${Math.round(A0)} m`;
       } catch (err) {
         reportError('[eruption] tsunami.spawn failed', err);
       }

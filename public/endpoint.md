@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 897 · 2026-12-17
+Endpoint version: 898 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -2887,6 +2887,43 @@ Scene (jumbo taken apart by the storm, ~45 s):
 `weather storm; time 18:40; fly jumbo agl 900 speed 150; wait 2; alt 900; cam chase; lightning magnet on 40; wait 40`.
 Close-up variant: `lightning strike plane wingl3; wait 3; lightning strike plane wingl3 nowarn; wait 3;
 lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 nowarn; wait 4; lightning strike plane fin nowarn; wait 2; lightning strike plane fin nowarn`.
+
+### E04 · Tsunami
+
+**Big blasts or meteors in deep water raise a ring wave; at the shore the sea recedes, then a wall of water runs
+inland carrying cars, people and ships, then drains back.** `tsunami nearest-sea big`.
+
+- **Source**: a dome of water heaves over the impact and collapses into a ring (spray column, spray sheets). Sources:
+  any D01 blast ≥ 30 m radius on water (bunker buster ≈ A0 6 m, nuke ≈ 36 m), a giant / extinction meteor on water
+  (A0 = 0.9·E_MJ^¼ ≈ 80 m / 230 m), a plane hitting water with ≥ 5 GJ, E01 flank slides, E08 apocalypse, chaos
+  (Mayhem+), the menus and the command. Shallower than 15 m at the source: smaller.
+- **Open sea**: a long low swell with a foam line runs out at √(g·depth) (sped up for the screen): fast over deep
+  water, slowing in the shallows; it spreads (√(R/r)) and grows again by shoaling near the coast (status
+  `maxAmplitude` vs `openAmplitude`). Islands block it (shadow behind them) and it diffracts back 300 m past them.
+  Another lake / a river = land.
+- **Drawdown**: 15–25 s before a big front (≥ 8 m) reaches the shore in front of the camera, the sea there pulls back
+  ~200 m (boats sit on the sand) and a toast says RUN.
+- **The wall**: near the shore the face steepens and stands up (up to ~40 m), the lip curls over throwing spray
+  sheets, then it breaks on the beach (splash, boom, slow-mo when close) and becomes a **surge**: a dirty turbulent
+  sheet with a white bore rolling inland (run-up 2.8 × the shore height, ≤ 2.5 km, slowing as the ground climbs).
+  D01 `flood` hits along the front (trees, props, buildings' low floors), people are bowled over and carried, and every
+  dynamic body near you in the water (cars, debris, wreck pieces, ships, your car) is pushed with the flow and floats.
+  Drive onto the face: thrown inland like a toy. A boat on the face surfs it.
+- **Backwash**: 12–20 s after the peak run-up the flow reverses (40 %) for 15 s and drags everything back to sea.
+- Limits: 2 waves at once, one mega (A0 ≥ 150). R (reset) does not stop a wave. 2 draw calls per wave.
+
+Commands:
+- `tsunami <here|crosshair|ahead|nearest-sea|<x> <z>> [small|big|mega|<A0>]` — x z ABSOLUTE; nearest-sea = the
+  deepest water ~6 km away (3–15 km); sizes small 15 / big 45 / mega 160 m. e.g. `tsunami nearest-sea big`,
+  `tsunami crosshair mega`, `tsunami 4000 9000 80`.
+- `tsunami status` → `{active, phase (start|drawdown|landfall|backwash|end|none), maxAmplitude, openAmplitude, frontKm,
+  landfallInS, waves[], pushed, riders}` (also `gca.json().features.tsunami`). `tsunami stop` = calm the sea.
+- Event: `tsunami {phase, position, amplitude}`.
+- Menus: Tab → Chaos → Tsunami; Spawn → Disasters → Tsunami (crosshair / map point, U repeats).
+
+Filmable scene: `teleport beach ground; walk; wait 2; tsunami nearest-sea big; director on; wait 70` — the sea pulls
+back, the wall stands up and breaks over the promenade, the surge rolls into the streets, then drains back.
+Also: start a mega one (`tsunami nearest-sea mega`) and fly along the expanding ring.
 
 ### E05 · Avalanches & landslides
 
@@ -11779,6 +11816,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v898 · 2026-12-17:** Hit the sea hard (nuke, giant meteor, big bomb) and a tsunami rings out: the sea pulls back off the beach, a curling wall stands up, the surge carries cars and people inland, then drains back. Try Tab → Chaos → Tsunami → Watch it from the beach, or `tsunami nearest-sea big`.
 
 - **v897 · 2026-12-17:** The god size ray's video-maker command is now sizeray (size stays the X08 weapon's): sizeray grow x8 bus nearest, sizeray shrink x0.1 plane nearest, sizeray reset all.
 

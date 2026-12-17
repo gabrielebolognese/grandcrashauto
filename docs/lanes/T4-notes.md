@@ -989,6 +989,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     (shafts × 0.18 + camera fade, ico detail 0). Unverified: drops, city fall, the lift, night windows, shafts after
     the fix, rain up.
 
+- **E04 Tsunami** — `src/features/tsunami/` (feature `tsunami`, fx order 4, ids ['E04']; API `ctx.features.tsunami`
+  = the system: `spawn({ x, z, A0, R0?, abs?, source? })` LOCAL unless `abs` → "ok:"/"error:" string, `heightAt(ax, az)`
+  ABSOLUTE, `active`, `status()`, `stopAll()`).
+  - `Wave.ts`: one wave, ABSOLUTE centre + per-sample data, strips noOriginShift rebuilt per frame (origin-shift safe).
+    n samples (256/192/128, phones ≤ 160), 10 Hz round-robin probes (64 waterInfo, 32 ground), samples die on another
+    bodyId (lakes / rivers = land; NOT the level: O01 dips change `waterInfo.level`). Open: c = √(g·d)·speedK 2.4,
+    A = A0·√(400/r)·shoal, cap 0.8·max(d, 45) + 4 (the wall stands up to ~40 m near shore). Landfall → shadow (keeps
+    moving, diffraction revive 300 m past with 0.55 × neighbours' A) + a per-azimuth surge: v0 = 6 + 1.1·A (≤ 48),
+    × (1 − climb/Ru), Ru = 2.8·A, ≤ 2.5 km → hold 12–20 s → backwash 40 % for 15 s. Profiles: swell ↔ breaking
+    (curling lip) blended by steepness (A/depth). Drawdown: shore found by marching from the camera toward the source,
+    dip via env.setWaterDip (own slot per wave). D01 'flood' + npcs.ragdollHit + ragdolls.throwAt at surge fronts.
+  - `Tsunami.ts`: ≤ 2 waves (mega A0 ≥ 150 one), sources (damage.hit water r ≥ 30 → A0 = 6·(r/30)^0.8; meteorImpact
+    giant+ / planeImpact water ≥ 5 GJ → 0.9·E_MJ^¼) queued from handlers, merge within 1.5 km / 4 s (bigger wins).
+    Riders: every 0.1 s ≤ 40 dynamic bodies near the camera from ≤ 12 ball queries per wave (thawNear + traffic wake),
+    each fixed step Δv toward the flow ≤ 0.7·v/s, cross-flow damped, lift while covered (land) / above-level share
+    (sea). Events `tsunami {phase…}` + `tsunami.start` (first drawdown / landfall: E06 exodus evacuates the shore).
+  - `WaveMesh.ts`: one ShaderMaterial kind per strip type (ring / surge uMud = 1), warmed with the aW geometry.
+  - Commands `tsunami <here|crosshair|ahead|nearest-sea|x z> [small|big|mega|A0]`, `status`, `stop`; god items Chaos →
+    Tsunami; spawnable `tsunami` (Disasters); chaos `tsunami` (Mayhem+); Codex E04. E01 `launchWave` uses it (falls
+    back to RingWave on an error string); pumice ride `tsunami.heightAt`.
+  - Unverified in a browser (user rule): the curl / surge shader look, real sea depths near the start beach (the
+    nearest-sea pick prefers the deepest of 32 points at 6 km), car push distance (acceptance ≥ 50 m), scenario
+    `scripts/scenarios/e04.mjs` skipped (user rule).
+
 ## Gotchas
 - `land.mjs --id X` records the land under X: leave `--id` out (default = the current task id) or `task.mjs done`
   refuses ("has not landed yet").
@@ -1151,9 +1175,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   tornado × fire = firenado, lightning × tornado debris); E08 calls `chaos.fireAll()`.
 - E01 follow-ups: when B09 lands, switch `B09Volcanoes` duck typing to its real types (field names, `near()` ABSOLUTE?)
   and drop the local raise from `erupt nearest` if B09 volcanoes are within reach (it already prefers them). O02 is
-  checked (v450, `ctx.terrain.islandsInRect`, real crater fields used). **E04**: lift
-  `RingWave.ts` into src/features/tsunami (it already has the √(gh) front, shoaling, landfall surge, drawdown, car push)
-  or delete it once `ctx.features.tsunami.spawn` exists (EruptionSystem.launchWave prefers it; confirm LOCAL vs ABSOLUTE).
+  checked (v450, `ctx.terrain.islandsInRect`, real crater fields used). **E04** landed: RingWave.ts stays only as the fallback when the tsunami feature is off (`?no=tsunami`).
   E02 should reuse `eruption.bomb()` / `erupt(id, …)`; F11 rumble when it lands (now meteors.sfx roar + wonders.sfx
   groans). D04 craters for bomb impacts are duck-typed (none until D04).
 - E02 when B09 lands: check the duck-typed hooks against B09's real API (`volcanoes.lavaSurfaceAt / claim / release`,
