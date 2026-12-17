@@ -723,3 +723,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   from boot with frustumCulled=false: its instanced batches now cull on their instance bounds (T1 hook in
   skyshow/balloons/BalloonMesh.ts `cullable`). The phone 9:16 frame on explode shots = F03 witness cam (by design).
   Next run: if phone tris still > 400k, a `draws` audit (perf/audit.mjs) to find the rest (Crash Lab site NE?).
+- From HEALTH-834 (v849): boot error on every load: hive (T7-N03, `09f07300`) added the alias `drones`, already
+  B27 neoncity's droneshow alias → overlay + the alias went to hive. Dropped it from hive (T1 hook). health.mjs
+  --static DOES catch duplicate command names / aliases: lanes landing without it is how it slipped. Smoke: phone
+  GREEN apart from that (calls 152 = just over the 150 budget at the parking-lot view, tris 419k); desktop
+  reached driving (calls 117, tris 390k) but the first screenshot timed out, machine 80–90 % CPU = starvation.

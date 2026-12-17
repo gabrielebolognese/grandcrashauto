@@ -160,7 +160,7 @@ function hiveCommand(args: string[], raw: string, ctx: GameContext): string {
 
 registerAgentCommand('hive', (args, raw, ctx) => hiveCommand(args, raw, ctx),
   'hive release · hive attack <tallest|sky|car|truck|person|building|crosshair|a place> · hive paint <a>, <b>, <c> (several targets, the flock divides by size: car 20, truck 40, plane 60, building 150) · hive escort (orbit + intercept SAMs / dogfight missiles at you from 1.5 km, shells within 300 m, hostile drones) · hive lift <car|person|crosshair> (people: up to 6 dangling under the cloud; then hive throw / hive drop) · hive show heart|galaxy|ring|wall|sphere|"TEXT" [over <place>] (formation 200 m wide; hive attack tallest during a show = the finale: an arrow, then the dive) · hive formation · hive recall · hive split · hive mode attack|escort|lift|show · hive hostile [n] (a red hive hunts you) · hive war (swarm vs swarm) · hive city (3 hostile hives dive the tallest towers) · hive clear · hive info',
-  { feature: NAME, aliases: ['swarm', 'drones'] });
+  { feature: NAME, aliases: ['swarm'] }); // T1 hook (HEALTH-834): 'drones' is B27 neoncity's droneshow alias (duplicate = boot error)
 
 registerAgentState(NAME, () => sys?.info() ?? null);
 

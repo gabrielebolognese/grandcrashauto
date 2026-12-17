@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 852 · 2026-12-17
+Endpoint version: 853 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -11402,6 +11402,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v853 · 2026-12-17:** The red boot-error banner (duplicate "drones" command) is gone: `drones` starts the neon metropolis drone show again; the hive swarm keeps `hive` / `swarm`.
 
 - **v852 · 2026-12-17:** Atlas form's toggle no longer clashes with the hive-mind weapon's 5 key: press 5 (or H) as the hero to grow to 80 m / shrink back.
 
