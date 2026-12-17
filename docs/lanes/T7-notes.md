@@ -1169,6 +1169,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `CloudDeck.ts` = the sea of clouds (1,050–1,300 m, mode auto ≥ 0.85 cover / on / off, wake 8 points, 8 holes, ring
   hole + Wilson sphere for nukes). Env: `uDeckHide` fades the dome's deck above it; shaded whiteout; droplets 0.7.
   `env.insideStormCell(p)` = E03's hook. Commands `clouds …` in `src/features/clouds/`.
+  F17 queue re-run (2026-12-17): the [ ] F17 line was a duplicate of the IN reassignment task (already landed v933);
+  gap pass only: probe near shell = clamp(speed × 1.6, 120, 420) m (wisps ≥ 1.3 s before entry), turbulence on the
+  heli (`features.heli.active.body`) and the flying hero (`hero.state.velocity.y`, not knock(): it tumbles + drops the
+  autopilot), hail rattle synth inside cells (`CloudFlight.hail`, one looped click buffer, lazy). F16 / F18 / B15 queue
+  lines are the same duplicates (landed v923–v961): mark them done with a gap pass, don't rebuild.
 - **F16 SKY SPECTACLE** (moved from T3; env module `src/world/env/spectacle/`): SKY_UNIFORMS uAurora/uAuroraStorm/
   uAuroraDetail, uEclipse/uEclipseDir/uCorona/uDiamond/uEclipseSweep, uMoonTint, uRays, uComet/uCometDir/uCometTail.
   GLSL in shaders.ts (`ovAurora` rewritten = W07's weight OR F16's, `ovComet`, `ovRays`, sweep in skyExtras) + Sky.ts

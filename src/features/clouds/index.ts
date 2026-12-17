@@ -153,7 +153,7 @@ registerCodex({
   id: 'F17',
   title: 'Flying through clouds',
   pitch:
-    'Punch through a cloud and leave a tunnel. Surf the sea of clouds. Fly at a cumulus fast and wisps start streaming past the canopy, faster and faster, then you are inside: the light goes soft, grey at the base and bright toward the top, droplets bead on the windscreen, the plane bumps in the turbulence. Burst out the other side and the cloud keeps a tunnel where you went through, healing for a minute. On overcast days climb through the grey deck into a dazzling sea of clouds and skim its top: your belly cuts a wake. Storm cells are towers 3–5 km tall, black inside, lit from within by lightning, with violent turbulence and sudden drops. Explosions blow holes in clouds; a nuke punches a ring through the whole deck.',
+    'Punch through a cloud and leave a tunnel. Surf the sea of clouds. Fly at a cumulus fast and wisps start streaming past the canopy, faster and faster, then you are inside: the light goes soft, grey at the base and bright toward the top, droplets bead on the windscreen, the plane bumps in the turbulence. Burst out the other side and the cloud keeps a tunnel where you went through, healing for a minute. On overcast days climb through the grey deck into a dazzling sea of clouds and skim its top: your belly cuts a wake. Storm cells are towers 3–5 km tall, black inside, lit from within by lightning, hail rattling on the airframe, violent turbulence and sudden drops (helicopters and the flying hero get bumped too). Explosions blow holes in clouds; a nuke punches a ring through the whole deck.',
   category: 'World',
   feature: NAME,
   controls: {

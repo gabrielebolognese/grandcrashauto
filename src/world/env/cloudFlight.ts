@@ -213,8 +213,8 @@ export class CloudFlight {
     this.lastCam.copy(cp);
     this.speed = this.vel.length();
 
-    // where are we
-    const pr = this.clouds.probe(cp, this.probeOut);
+    // where are we (the "near" shell grows with the speed: wisps stream ≥ 1.3 s before entry at any speed)
+    const pr = this.clouds.probe(cp, this.probeOut, Math.min(420, Math.max(120, this.speed * 1.6)));
     const deckIn = this.deck?.insideAmount(cp) ?? 0;
     const inside = Math.max(pr.inside, deckIn);
     const kind: CloudFlightState['kind'] = inside > 0.05 ? (deckIn > pr.inside ? 'deck' : pr.cell ? 'cell' : 'cumulus') : pr.near > 0 ? (pr.cell ? 'cell' : 'cumulus') : null;
@@ -246,6 +246,7 @@ export class CloudFlight {
     }
 
     this.turbulence(dt, realDt, inside, kind);
+    this.hail(kind === 'cell' ? inside : 0);
     this.wisps(realDt, pr.near, inside, cp);
     this.stormCells(realDt, cp);
   }
@@ -295,7 +296,14 @@ export class CloudFlight {
       dv -= 20 * dt;
       this.dropT -= dt;
     }
-    const body = ctx.game.mode === 'plane' ? ctx.planes?.currentTracked?.body : null;
+    const mode = ctx.game.mode as string;
+    const body =
+      mode === 'plane' ? ctx.planes?.currentTracked?.body : mode === 'heli' ? (ctx.features.heli?.active?.body ?? null) : null;
+    if (mode === 'hero') {
+      // the flying hero: the gusts move him directly (knock() would tumble him and drop his autopilot)
+      const hero = ctx.features.hero;
+      if (hero?.active && hero.state.mode === 'air') hero.state.velocity.y += dv * 0.7;
+    }
     if (body) {
       try {
         const m = body.mass();
@@ -429,6 +437,49 @@ export class CloudFlight {
     }
   }
 
+  /** Hail rattling on the airframe inside a storm cell: sparse noise clicks, one looped source (lazy). */
+  private hailOut: GainNode | null = null;
+  private hailAc: AudioContext | null = null;
+  private hailLevel = 0;
+  private hail(level: number): void {
+    const ac = (this.ctx.audio as unknown as { ac?: AudioContext | null }).ac ?? null;
+    if (!ac || ac.state !== 'running') return;
+    const sv = this.ctx.settings.values;
+    const want = level > 0.1 ? Math.min(1, level * 1.4) * (sv.muted ? 0 : sv.masterVolume * sv.sfxVolume) * 0.55 : 0;
+    if (ac !== this.hailAc) {
+      if (want <= 0) return;
+      this.hailAc = ac;
+      const n = ac.sampleRate * 2;
+      const buf = ac.createBuffer(1, n, ac.sampleRate);
+      const d = buf.getChannelData(0);
+      // ~260 stones per second: a short decaying crack each, random loudness
+      for (let k = 0; k < 520; k++) {
+        const at = Math.floor(Math.random() * (n - 400));
+        const amp = 0.25 + Math.random() * 0.75;
+        const len = 60 + Math.floor(Math.random() * 260);
+        for (let i = 0; i < len; i++) d[at + i] += (Math.random() * 2 - 1) * amp * Math.exp(-i / (len * 0.25));
+      }
+      const src = ac.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const hp = ac.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 1400;
+      const pk = ac.createBiquadFilter();
+      pk.type = 'peaking';
+      pk.frequency.value = 3800;
+      pk.gain.value = 6;
+      this.hailOut = ac.createGain();
+      this.hailOut.gain.value = 0;
+      src.connect(hp).connect(pk).connect(this.hailOut).connect(ac.destination);
+      src.start();
+      this.hailLevel = 0;
+    }
+    if (Math.abs(want - this.hailLevel) < 0.01) return;
+    this.hailLevel = want;
+    this.hailOut?.gain.setTargetAtTime(want, ac.currentTime, want > 0 ? 0.25 : 0.6);
+  }
+
   /** Camera speed (m/s, smoothed). */
   get speedNow(): number {
     return this.speed;
@@ -468,6 +519,8 @@ export class CloudFlight {
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
+    this.hailOut?.disconnect();
+    this.hailOut = null;
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.mesh.dispose();

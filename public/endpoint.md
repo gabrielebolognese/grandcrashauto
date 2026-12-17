@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 972 · 2026-12-17
+Endpoint version: 973 · 2026-12-17
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4334,13 +4334,15 @@ denser as you close in; inside, the light is shaded (grey at the base, bright to
 the sun), **droplets bead on the windscreen** in hood / cockpit views, and the plane **bumps in the turbulence**
 (vertical gusts ±3–6 m/s, roll jolts, camera shake). Burst out at > 50 m/s and the cloud keeps a **tunnel** where you
 went through (the puffs along your path shrink and part; they heal over ~60 s).
+Wisps start streaming ≥ 1.3 s before you enter at any speed. The turbulence also throws helicopters
+and the flying hero around, not only planes.
 
 - **Sea of clouds** (`clouds deck on`, or automatic on overcast skies: cloud cover ≥ 0.85): a stratocumulus slab from
   1,050 to ~1,300 m with a billowing top. Climb through the grey into dazzling sunlight above a white floor (the sky's
   own overcast deck fades once you are above it). **Skim it** (≤ 25 m above the top, > 40 m/s): your belly cuts a
   **wake trough** that closes over 20 s, spray wisps fly off its edges.
 - **Storm cells**: cumulonimbus towers 3–5 km tall with an anvil, black at the base, lit from inside by lightning
-  flashes, violent turbulence (±8–15 m/s) and sudden 1 s drops of −20 m/s. Automatic when the storm is strong (one
+  flashes, violent turbulence (±8–15 m/s) and sudden 1 s drops of −20 m/s, hail rattling on the airframe. Automatic when the storm is strong (one
   or two around you), or `clouds cell here`. E03 strikes find planes inside a cell twice as often.
 - **Holes**: explosions ≥ 20 m radius in or near a cloud blow a hole (growing at 30 m/s to 2.5× the blast, healing
   over 90 s); a nuke flashes a white Wilson-cloud sphere and punches a ring through the whole deck.
@@ -12750,6 +12752,8 @@ become jet.viper; wait 8`.
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v973 · 2026-12-17:** Flying through clouds now bumps helicopters and the flying hero too, hail rattles on the airframe inside storm cells, and wisps start streaming earlier at high speed. Try: clouds cell here, then fly into it.
 
 - **v972 · 2026-12-17:** The Time & Weather sun/moon dial now fills the phone god menu properly (two columns, every row) for one-finger dragging.
 
