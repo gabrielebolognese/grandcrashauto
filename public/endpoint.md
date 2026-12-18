@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1216 · 2026-12-18
+Endpoint version: 1217 · 2026-12-18
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15872,6 +15872,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1217 · 2026-12-18:** events.json: a lightning strike is logged on the frame its flash is first drawn (one frame after the bolt connects); a wreck's cook-offs belong to the plane that broke up (no phantom second jet); duplicate cook-off entries merged; subjects get brokenUpFrame. FILMING.md: updated jet recipes, how to use the sync check.
 
 - **v1216 · 2026-12-18:** Recorder: events.json now carries 'peak' (the frame whose ±0.5 s window holds the most visible destruction). FILMING.md / Z13: scenes that start with a teleport need --preroll 4.
 

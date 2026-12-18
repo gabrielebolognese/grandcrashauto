@@ -5,7 +5,8 @@
  *   node scripts/film-check.mjs film/channel-tests/sync-check.mp4 [--type explosion] [--event N]
  *
  * Reads <name>.mp4, <name>.events.json and <name>.wav (written by public/endpoint/film.mjs) and measures:
- *  - VIDEO: mean luma of every MP4 frame (ffmpeg signalstats). The flash = the first frame (±15 around the logged one)
+ *  - VIDEO: mean luma of every MP4 frame (ffmpeg signalstats) in a square around the event's logged screen point
+ *    (the whole frame when it has none). The flash = the first frame (±15 around the logged one)
  *    whose luma rises by ≥ 30 % of the biggest frame-to-frame rise there. PASS when it is the logged frame.
  *  - SOUND: the boom's onset in the .wav = the first 1 ms window where the energy of the next 10 ms rises above
  *    4× the energy of the 150 ms before it (searched from 0.25 s before the event's soundT). PASS when within one frame
@@ -43,7 +44,11 @@ if (!pick) {
 }
 
 // ── video: luma per frame ──
-const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', mp4, '-vf', 'signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-', '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+// a window around the event's logged screen point (a small fireball in a bright frame barely moves the whole frame)
+const sc = pick.where?.screen;
+const box = Math.round(Math.min(ev.width, ev.height) * 0.22) & ~1;
+const crop = sc ? `crop=${box}:${box}:${Math.max(0, Math.min(ev.width - box, sc[0] - box / 2))}:${Math.max(0, Math.min(ev.height - box, sc[1] - box / 2))},` : '';
+const r = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', mp4, '-vf', `${crop}signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-`, '-f', 'null', '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
 const luma = [...r.stdout.matchAll(/YAVG=([\d.]+)/g)].map((m) => Number(m[1]));
 // the flash = the FIRST frame whose luma rises by ≥ 30 % of the biggest rise in the window (a fireball keeps growing)
 let flash = -1, jump = 0;
@@ -92,6 +97,7 @@ const out = {
   wav: { sampleRate: sr, channels: ch, seconds: Math.round((n / sr) * 1000) / 1000, videoSeconds: Math.round((luma.length / fps) * 1000) / 1000 },
 };
 console.log(`event   ${pick.type} on frame ${pick.frame} (t ${pick.t} s, sound expected at ${soundT} s${pick.dist !== undefined ? `, ${pick.dist} m from the camera` : ''})`);
+console.log(`video   ${crop ? `window ${box}px around [${sc}]` : 'whole frame'}`);
 console.log(`video   flash starts on frame ${flash} (luma ${luma[flash - 1]?.toFixed(1)} → ${luma[flash]?.toFixed(1)}; biggest rise +${out.video.lumaJump})  → ${videoOk ? 'PASS' : 'FAIL'}`);
 console.log(`sound   onset at ${out.sound.onset} s (${out.sound.offsetMs} ms = ${out.sound.offsetFrames} frames from soundT)  → ${soundOk ? 'PASS' : 'FAIL'}`);
 console.log(`length  wav ${out.wav.seconds} s · video ${luma.length} frames = ${out.wav.videoSeconds} s`);

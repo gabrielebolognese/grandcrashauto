@@ -90,7 +90,8 @@ smoke tests). Never run two recorders in parallel.
 
 Event fields:
 - `frame`: 0-based index of the **first MP4 frame that shows it** (frame i = film step i after the shot mark;
-  the effect is created and rendered in the same step). `t` = `frame / fps` (video seconds). `gameT` = the game
+  the effect is created and rendered in the same step; a lightning strike is logged on its flash, drawn one step
+  after the bolt connects). `t` = `frame / fps` (video seconds). `gameT` = the game
   clock (`engine.time`) when it happened; `shotStart.gameT` = the game clock at frame 0. Under slow motion `t` runs
   at video speed and `gameT` slower (§6).
 - `type`: `explosion` · `engine_explode` · `engine_fire` · `fire_start` · `fire_spread` · `lightning_strike` ·
@@ -113,7 +114,7 @@ Event fields:
   `boomT`: when the main boom arrives (`t + dist / 343`; = `t` with `--sound-sync`).
 
 `subjects[]`: `state` (`intact` · `damaged` · `burning` · `broken up` · `destroyed`), `partsLost`, `hits`,
-`destroyedFrame` (null = it survived the take), `firstFrame`. `biggest` = the largest in-frame event (ties: the busiest
+`destroyedFrame` (null = it survived the take), `brokenUpFrame` (first split / tail or fuselage lost), `firstFrame`. `biggest` = the largest in-frame event (ties: the busiest
 moment); `peak` = the frame whose ±0.5 s window adds up to the most size (60 bombs landing together). `prerollEvents`
 happened before frame 0 (frame −1). `counts` = events per type.
 
@@ -196,20 +197,25 @@ with N = 1, 10, 60. `events.json`: every bomb is an `explosion` with `n` of `N` 
 three rounds also works if each round uses a new spot (`spawn … at 2600 -2760; freecam at 2560 -2715 …`).
 
 **How many lightning strikes can a fighter jet survive?** — a Hammerhead over the sea in a storm, a bolt every
-second until the airframe splits (`--seconds 15 --preroll 0.6`):
+second, 7 anywhere then into the fuselage until the airframe splits (`--seconds 15 --preroll 0.6`; the full scene is
+`film/channel-tests/lightning-jet.scene`):
 ```
-director off; autoslowmo off; weather storm; time 17:30; fly hammerhead agl 700 speed 450 kmh over sea heading w; cam chase; wait 0.5; lightning strike plane nowarn; wait 1; …(7 random strikes)…; lightning strike plane fuselagecenter nowarn; wait 1; …(until it splits)
+director off; autoslowmo off; weather storm; time 17:30; lightning rate 0.2; fly hammerhead agl 700 speed 450 kmh over sea heading w; cam chase; wait 1; lightning strike plane nowarn; wait 1; …(7×)…; lightning strike plane fuselagecenter nowarn; wait 1; …(6×)
 ```
-Every bolt is a `lightning_strike` with `hit` = the running count; what it breaks is a `part_torn_off` / `fire_start` /
-`breakup` with `detail.what`; the strike that splits it is the `breakup`. `subjects[jet-1]`: `hits`, `partsLost`,
-`state` (`broken up` / `destroyed`, else it survived `hits` strikes).
+Every bolt is a `lightning_strike` with `hit` = the running count (`lightning rate 0.2` keeps random storm bolts rare;
+the ones that still hit the jet count too, `cause` "lightning (storm)"); what it breaks is a `part_torn_off` /
+`fire_start` / `engine_explode` / `breakup` with `detail.what` ("radome blown", "engine 2 fire", "fuselage split");
+the strike that splits it is the `breakup`. `subjects[jet-1]`: `hits`, `partsLost`, `state`, `brokenUpFrame` (null
+= it survived `hits` strikes). In the test take it split on strike 12.
 
-**Both engines suddenly explode** — a Hammerhead (twin engine) close behind (`--seconds 15 --preroll 0.6`):
+**Both engines suddenly explode** — a Hammerhead (twin engine) close behind, low over the sea; after the second
+engine the autopilot lets go and the nose drops into a burning glide to the water (`--seconds 15 --preroll 1.5`):
 ```
-director off; day; weather clear; fly hammerhead agl 500 speed 520 kmh over sea heading w; cam chase; wait 1; engine 1; wait 2.5; engine 2
+director off; autoslowmo off; day; weather clear; fly hammerhead agl 220 speed 520 kmh over sea heading w; cam chase; wait 1.2; engine 1; wait 2.3; engine 2; wait 1.5; ap off; pitch down 4 0.35
 ```
-Two `engine_explode` events (`part` engine1 / engine2), then whatever follows (fire spread, the glide, the crash
-`crash` on the sea). No one ejects (the pilot only ejects on `react eject`; the flags would say so).
+Two `engine_explode` events (`part` engine1 / engine2, about 2.3 s apart), the fire spreading, then the `crash` on
+the sea (and its breakup). Without `ap off; pitch down` the game keeps a two-engine-out fighter flying level on its
+assists for a long time, trailing fire. No one ejects (only `react eject` does; the flags would say so).
 
 ## 10. Never film these
 
@@ -226,6 +232,8 @@ empty structures (`collapse.chimney`, `collapse.bridge` away from traffic) are s
 
 ## 11. The checks
 
-- `node scripts/film-check.mjs <take.mp4> [--type explosion] [--event N]`: proves frame exactness (the flash's first
-  bright frame in the MP4 = the logged frame) and sound alignment (WAV onset within one frame of `soundT`); exit 0 =
-  both pass. Reference take: `film/channel-tests/sync-check.*`.
+- `node scripts/film-check.mjs <take.mp4> [--type explosion] [--event N]`: proves frame exactness (the first frame
+  that brightens in a window around the event's logged screen point = the logged frame) and sound alignment (WAV
+  onset within one frame of `soundT`); exit 0 = both pass. Use an isolated event (the first blast, an engine): a bomb
+  landing inside an earlier fireball or a loud mix cannot be told apart by brightness / energy. Reference take:
+  `film/channel-tests/sync-check.*`.

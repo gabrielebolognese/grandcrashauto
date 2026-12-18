@@ -21,6 +21,8 @@ export interface FilmSubject {
   partsLost: string[];
   hits: number;
   destroyedFrame: number | null;
+  /** First frame it was broken up (split, tail / fuselage gone); null = never. */
+  brokenUpFrame: number | null;
   firstFrame: number | null;
 }
 
@@ -121,8 +123,9 @@ export class FilmLog {
   }
 
   end(): Record<string, unknown> {
-    this.flushProjection();
+    this.flushProjection(true);
     this.active = false;
+    this.events.sort((a, b) => a.step - b.step); // lagged ones (lightning flashes) were filed a frame later
     const ev = this.events.map((p) => p.out as FilmEvent);
     let biggest: FilmEvent | null = null;
     // window sums: everything that starts within ±0.5 s (60 bombs landing together outrank one)
@@ -171,6 +174,7 @@ export class FilmLog {
     this.preroll.length = 0;
     this.unproj.length = 0;
     this.subjects.clear();
+    this.lastBroken = null;
     this.prefixN.clear();
     this.typeN.clear();
     this.flagKey.clear();
@@ -191,7 +195,7 @@ export class FilmLog {
     if (!s) {
       const n = (this.prefixN.get(prefix) ?? 0) + 1;
       this.prefixN.set(prefix, n);
-      s = { id: `${prefix}-${n}`, kind, model, state: 'intact', partsLost: [], hits: 0, destroyedFrame: null, firstFrame: null };
+      s = { id: `${prefix}-${n}`, kind, model, state: 'intact', partsLost: [], hits: 0, destroyedFrame: null, brokenUpFrame: null, firstFrame: null };
       this.subjects.set(key, s);
     }
     return s;
@@ -213,11 +217,16 @@ export class FilmLog {
     return _v.distanceToSquared(p) < r * r ? tp : null;
   }
 
+  /** The last plane subject that broke up (its wreck's cook-offs belong to it). */
+  private lastBroken: FilmSubject | null = null;
+
   private setState(s: FilmSubject | null, st: FilmSubject['state']): void {
     if (!s) return;
     const rank = { intact: 0, damaged: 1, burning: 2, 'broken up': 3, destroyed: 4 } as const;
     if (rank[st] > rank[s.state]) s.state = st;
     if (st === 'destroyed' && s.destroyedFrame === null) s.destroyedFrame = this.frameNow();
+    if (st === 'broken up' && s.brokenUpFrame === null) s.brokenUpFrame = this.frameNow();
+    if (st === 'broken up' || st === 'destroyed') if (s.kind === 'fighter' || s.model) this.lastBroken = s;
   }
 
   private frameNow(): number {
@@ -225,18 +234,19 @@ export class FilmLog {
   }
 
   // ───────────────────────────── recording ─────────────────────────────
-  add(type: string, pos: THREE.Vector3, o: { subject?: FilmSubject | null; part?: string | null; size: number; cause: string; hit?: boolean; n?: number; N?: number; round?: number; merged?: boolean; detail?: Record<string, unknown> }): FilmEvent | null {
+  add(type: string, pos: THREE.Vector3, o: { subject?: FilmSubject | null; part?: string | null; size: number; cause: string; hit?: boolean; n?: number; N?: number; round?: number; merged?: boolean; detail?: Record<string, unknown>; lag?: number }): FilmEvent | null {
     if (!this.active) return null;
-    const step = this.ctx.engine.frame;
+    // lag: steps until it is first drawn (a lightning strike's flash shows the frame after the bolt connects)
+    const step = this.ctx.engine.frame + (o.lag ?? 0);
     // the same blast reported twice in one step (fx blast + plane explosion, engine blast + its fireball): merge
-    if (type === 'explosion' || type === 'engine_explode') {
+    if (type === 'explosion' || type === 'engine_explode' || type === 'cook_off') {
       for (let i = this.unproj.length - 1; i >= 0; i--) {
         const p = this.unproj[i];
         const e = p.out as FilmEvent;
-        if (p.step !== step || !('type' in e) || (e.type !== 'explosion' && e.type !== 'engine_explode')) continue;
+        if (p.step !== step || !('type' in e) || (e.type !== 'explosion' && e.type !== 'engine_explode' && e.type !== 'cook_off')) continue;
         if (p.local.distanceTo(pos) > Math.max(6, o.size * 0.8, e.size * 0.8)) continue;
         if (o.n !== undefined && e.n !== undefined) continue; // two bombs landing together stay two
-        if (type === 'engine_explode') e.type = 'engine_explode';
+        if (type === 'engine_explode' || type === 'cook_off') e.type = type;
         if (o.subject && !e.subject) e.subject = { id: o.subject.id, kind: o.subject.kind };
         if (o.subject && o.hit) {
           o.subject.hits++;
@@ -299,13 +309,19 @@ export class FilmLog {
   }
 
   /** uiUpdate: project this frame's events with this frame's camera, file them as shot / preroll. */
-  flushProjection(): void {
+  flushProjection(all = false): void {
     if (!this.unproj.length) return;
+    const now = this.ctx.engine.frame;
     const cam = this.ctx.engine.camera;
     cam.updateMatrixWorld();
     const r = this.ctx.engine.renderer.getContext();
     const W = r.drawingBufferWidth, H = r.drawingBufferHeight;
+    let keep = 0;
     for (const p of this.unproj) {
+      if (!all && p.step > now) {
+        this.unproj[keep++] = p; // drawn in a later frame: project it with that frame's camera
+        continue;
+      }
       const frame = this.markStep < 0 ? -1 : p.step - this.markStep - 1;
       const out = p.out;
       out.frame = frame;
@@ -317,6 +333,7 @@ export class FilmLog {
       if ('type' in out && out.subject) {
         const s = [...this.subjects.values()].find((q) => q.id === out.subject!.id);
         if (s && s.destroyedFrame !== null && s.destroyedFrame < 0 && frame >= 0) s.destroyedFrame = frame;
+        if (s && s.brokenUpFrame !== null && s.brokenUpFrame < 0 && frame >= 0) s.brokenUpFrame = frame;
       }
       if (frame < 0) {
         if ('type' in out) this.preroll.push(p);
@@ -324,7 +341,7 @@ export class FilmLog {
       } else if ('type' in out) this.events.push(p);
       else this.flags.push(p);
     }
-    this.unproj.length = 0;
+    this.unproj.length = keep;
   }
 
   /** Per frame while recording: aircraft vs towers / city buildings (the channel's hard no). */
@@ -377,7 +394,9 @@ export class FilmLog {
     on('planeExplosion', (e) => {
       if (e.replay) return;
       const tp = (e.tracked as TrackedPlane | undefined) ?? this.playerPlaneNear(e.position, 120);
-      const s = this.planeSubject(tp ?? null);
+      // a wreck's own tracked object (cook-offs after a split) is the plane that broke up, not a new one
+      const known = tp && this.subjects.has(tp);
+      const s = !known && e.kind === 'secondary' && this.lastBroken ? this.lastBroken : this.planeSubject(tp ?? null);
       const type = e.kind === 'secondary' ? 'cook_off' : e.kind === 'nuke' ? 'nuke' : 'explosion';
       this.add(type, e.position, { subject: s, part: e.kind === 'middle' || e.kind === 'tail' ? e.kind : null, size: e.radius, cause: `plane explosion (${e.kind})`, hit: false });
       if (e.kind === 'total') this.setState(s, 'destroyed');
@@ -424,7 +443,7 @@ export class FilmLog {
       const s = tp ? this.planeSubject(tp) : null;
       // the bolt's end is where the plane was when the leader started: log where the plane is now
       if (tp) tp.visual.root.getWorldPosition(_w);
-      this.add('lightning_strike', tp ? _w : e.position, { subject: s, part: e.part ?? null, size: e.superbolt ? 16 : 8, cause: e.source ? `lightning (${e.source})` : 'lightning', hit: !!s, detail: { target: e.target, superbolt: e.superbolt } });
+      this.add('lightning_strike', tp ? _w : e.position, { lag: 1, subject: s, part: e.part ?? null, size: e.superbolt ? 16 : 8, cause: e.source ? `lightning (${e.source})` : 'lightning', hit: !!s, detail: { target: e.target, superbolt: e.superbolt } });
       if (s) this.setState(s, 'damaged');
     });
     on('stormstrike.failure', (e) => {
