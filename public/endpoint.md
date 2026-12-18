@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1215 · 2026-12-18
+Endpoint version: 1216 · 2026-12-18
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15865,13 +15865,15 @@ JS (`gca`, used by the recorder): `gca.build` (the game's git commit), `gca.film
 commands()`, `gca.film.seed(n)`, `gca.film.audio.begin({ fps, frames, skipFrames, music, voices, sync }) / ready() /
 end()`; while sound records, `gca.film.frame()` / `advance()` return Promises.
 
-Filmable scene ("1 vs 10 vs 60 bombs", one take per round, `--vertical --preroll 3 --seconds 8 --sound-sync`):
+Filmable scene ("1 vs 10 vs 60 bombs", one take per round, `--vertical --preroll 4 --seconds 8 --sound-sync`):
 `director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
 freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`.
 
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1216 · 2026-12-18:** Recorder: events.json now carries 'peak' (the frame whose ±0.5 s window holds the most visible destruction). FILMING.md / Z13: scenes that start with a teleport need --preroll 4.
 
 - **v1215 · 2026-12-18:** Recorder: --strict now stops a take only for scene command errors and page errors after the scene started (boot-time messages and the game's 'worker stopped answering' notice on a busy machine no longer stop it). FILMING.md: the dev server bakes gca.version / gca.build when it starts; a static build (npm run build + vite preview) also works.
 

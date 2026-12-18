@@ -151,7 +151,7 @@ camera cuts the wings of a close jet.
 ## 6. A fast start, slow motion
 
 - Destruction in the first 2 s: put setup (teleport, spawn, weather) before the shot with `--preroll` (game seconds
-  before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3 s: `--preroll 3`.
+  before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3.5 s: `--preroll 4` (else the first frames show the arrival).
   The first bomb of `bombs` lands 1.4 s after the command (from 120 m at 80 m/s).
 - `slowmo 0.3 3` / auto slow-mo (`autoslowmo off` to stop it) / lightning failures (0.45× for 0.8 s) slow the game:
   each video frame still lasts 1 / fps, but advances less game time. In `events.json` `t` / `frame` stay video time,
@@ -187,7 +187,7 @@ camera cuts the wings of a close jet.
 Common flags: `--local --vertical --fps 30 --quality medium --strict --seed 7 --sound-sync --no-open`.
 
 **1 bomb vs 10 bombs vs 60 bombs** — three battle tanks parked in open country, a fixed free camera. One take per
-round (identical setup, a fresh page each = an exact reset), `--seconds 8 --preroll 3`:
+round (identical setup, a fresh page each = an exact reset), `--seconds 8 --preroll 4`:
 ```
 director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs N on spawned
 ```

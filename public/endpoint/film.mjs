@@ -454,6 +454,7 @@ async function main() {
       // boomT: the main boom after the speed-of-sound delay (dist / 343 m/s; = soundT with --sound-sync)
       events: (logData.events || []).map((e) => ({ ...e, soundT: e.t, boomT: round3(e.t + (flag('sound-sync') || typeof e.dist !== 'number' ? 0 : e.dist / 343)) })),
       biggest: logData.biggest || null,
+      peak: logData.peak || null,
       subjects: logData.subjects || [],
       flags: logData.flags || [],
       counts: logData.counts || {},
