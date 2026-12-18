@@ -1,5 +1,20 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+
+/** Z13: the commit the build (or the dev server) started from, for the recorder's events.json ("dirty" = local edits). */
+function buildId(): string {
+  try {
+    const r = (args: string[]) => spawnSync('git', args, { cwd: fileURLToPath(new URL('.', import.meta.url)), encoding: 'utf8' });
+    const head = r(['rev-parse', '--short=10', 'HEAD']).stdout.trim();
+    if (!head) return 'unknown';
+    const dirty = r(['status', '--porcelain', '--untracked-files=no']).stdout.trim() ? '-dirty' : '';
+    return head + dirty;
+  } catch {
+    return 'unknown';
+  }
+}
 
 /** The endpoint contract version (public/endpoint.md, "Endpoint version: N") baked into the game as gca.version. */
 function endpointVersion(): number {
@@ -118,7 +133,7 @@ function whatsNew(): Plugin {
 // base './' => the build works from any static host or sub-path (GitHub Pages, Netlify, Vercel, file server).
 export default defineConfig({
   base: './',
-  define: { __ENDPOINT_VERSION__: JSON.stringify(endpointVersion()) },
+  define: { __ENDPOINT_VERSION__: JSON.stringify(endpointVersion()), __BUILD_ID__: JSON.stringify(buildId()) },
   plugins: [debouncedReload(), whatsNew()],
   server: {
     host: false,

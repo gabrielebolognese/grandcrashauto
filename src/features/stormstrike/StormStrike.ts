@@ -26,6 +26,8 @@ declare module '../../core/events' {
     strike: { position: THREE.Vector3; target: StrikeKind; part?: string; superbolt: boolean; deferPeople?: boolean; source?: string };
     /** St. Elmo's fire started on a plane: a bolt follows in `seconds` (F11: rising hum). */
     strikeWarning: { position: THREE.Vector3; seconds: number; player: boolean };
+    /** T0 hook (Z13): a bolt made a plane part fail (`what` = "right wing tip off", "tail blown off", "fuselage split"…). */
+    'stormstrike.failure': { plane: import('../../plane/types').TrackedPlane; part: string; what: string; player: boolean; position: THREE.Vector3 };
   }
 }
 

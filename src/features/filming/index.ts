@@ -1,0 +1,222 @@
+/**
+ * Z13 · FILMING KIT for unattended video makers (docs/FILMING.md, public/endpoint/film.mjs):
+ *  - the take's EVENT LOG (Log.ts): every visible happening with its exact MP4 frame, subjects, the biggest moment and
+ *    the never-use flags → the recorder writes `<name>.events.json`;
+ *  - the scene's command log (game time, reply, ok) → events.json header and the recorder's `--strict`;
+ *  - `bombs N on spawned | at X Z | <place>`: N bombs onto one spot (one round per command, counted exactly);
+ *  - a seeded Math.random for takes (`gca.film.seed(n)`, the recorder's `--seed N`).
+ * The offline sound render lives in the audio module (Audio.filmAudio*). Live play is untouched: nothing here runs
+ * until a recorder (or the bombs command) asks.
+ */
+import * as THREE from 'three';
+import type { GameContext } from '../../game/contracts';
+import { registerFeature, type FeatureSystem } from '../../game/features';
+import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
+import type { WeaponDef } from '../weapons/types';
+import type { Weapons } from '../weapons/Weapons';
+import { FilmLog } from './Log';
+import type { FilmCommandRecord, FilmingApi } from './types';
+
+const NAME = 'filming';
+
+/** The bombs command's bomb: X01 dropped projectile, a carpet bomb's punch, fireballs merge only within 3 m. */
+const FILM_BOMB: WeaponDef = {
+  id: 'filming.bomb', name: 'Bomb', icon: '💣', hosts: [], category: 'air',
+  fire: { mode: 'semi', rate: 1, spreadRad: 0 }, alt: 'none', mag: 1, reloadS: 0,
+  projectile: { kind: 'dropped', speed: 1, gravity: 1, drag: 0, life: 30, model: 'bomb', persist: true },
+  hit: { kind: 'explosion', radius: 14, impulse: 26000, fx: 'big', dp: 520, merge: 3 },
+  color: 0xffc290, sound: 'none', blurb: 'The bombs command (Z13): N bombs onto one spot.',
+};
+
+interface Drop {
+  at: number;
+  ax: number;
+  az: number;
+}
+
+const _p = new THREE.Vector3();
+const _d = new THREE.Vector3(0, -1, 0);
+
+function mulberry32(a: number): () => number {
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+class FilmingSystem implements FeatureSystem, FilmingApi {
+  readonly name = NAME;
+  readonly log: FilmLog;
+  private cmds: FilmCommandRecord[] = [];
+  private drops: Drop[] = [];
+  private clock = 0;
+  private registered = false;
+  private seeded: number | null = null;
+  private nativeRandom: (() => number) | null = null;
+  /** bombs: release height above the ground (m), downward launch speed (m/s). */
+  private height = 120;
+  private v0 = 80;
+
+  constructor(private ctx: GameContext) {
+    this.log = new FilmLog(ctx);
+  }
+
+  init(): void {
+    /* nothing until a recorder asks */
+  }
+
+  // ── FilmingApi ──
+  logBegin(fps: number): string {
+    this.cmds.length = 0;
+    return this.log.begin(fps);
+  }
+  logMark(): number {
+    return this.log.mark();
+  }
+  logEnd(): Record<string, unknown> {
+    return this.log.end();
+  }
+  noteCommand(cmd: string): void {
+    this.log.noteCommand(cmd);
+  }
+  onCommand(cmd: string, reply: string, queued: boolean): void {
+    if (!this.log.active) return;
+    const r = String(reply ?? '');
+    this.cmds.push({ gameT: Math.round(this.ctx.engine.time * 1000) / 1000, cmd, reply: r.length > 400 ? r.slice(0, 400) + '…' : r, ok: !/^\s*error\b/i.test(r), queued });
+  }
+  commands(): FilmCommandRecord[] {
+    return this.cmds.slice();
+  }
+  seed(n: number | null): number | null {
+    if (n === null || !Number.isFinite(n)) {
+      if (this.nativeRandom) Math.random = this.nativeRandom;
+      this.seeded = null;
+      return null;
+    }
+    if (!this.nativeRandom) this.nativeRandom = Math.random;
+    Math.random = mulberry32((n | 0) ^ 0x5eed1234);
+    this.seeded = n | 0;
+    return this.seeded;
+  }
+
+  // ── bombs ──
+  bombs(args: string[]): string {
+    const { ctx } = this;
+    const N = Math.round(Number(args[0]));
+    if (!(N >= 1 && N <= 200)) return 'error: bombs <1..200> [on spawned | at X Z | <place>] [r R] [over S] — e.g. "bombs 10 on spawned"';
+    const w = ctx.weapons as Weapons | undefined;
+    if (!w) return 'error: the weapon system is off (bombs are X01 projectiles)';
+    if (!this.registered) {
+      w.registerWeapon(FILM_BOMB);
+      this.registered = true;
+    }
+    let rest = args.slice(1);
+    const num = (k: string): number | undefined => {
+      const i = rest.indexOf(k);
+      if (i < 0 || !Number.isFinite(Number(rest[i + 1]))) return undefined;
+      const v = Number(rest[i + 1]);
+      rest = rest.slice(0, i).concat(rest.slice(i + 2));
+      return v;
+    };
+    let R = num('r');
+    let over = num('over');
+    const H = num('from') ?? this.height;
+    if (rest[0] === 'on') rest = rest.slice(1);
+    const off = ctx.origin.offset;
+    let cx = 0, cz = 0, name = '', key: unknown = null, spreadR = 0, things = 1;
+    if (!rest.length || rest[0] === 'spawned' || rest[0] === 'target') {
+      const sp = ctx.features.spawn;
+      const log = sp?.log() ?? [];
+      const alive = log.filter((e) => e.handle.alive && e.handle.position);
+      if (!alive.length) return 'error: nothing spawned to bomb — "spawn chain.dump ahead 60" first, or "bombs 10 at X Z"';
+      const batch = alive[alive.length - 1].batch;
+      const grp = alive.filter((e) => e.batch === batch);
+      for (const e of grp) {
+        cx += e.handle.position!.x;
+        cz += e.handle.position!.z;
+      }
+      cx = cx / grp.length + off.x;
+      cz = cz / grp.length + off.z;
+      for (const e of grp) spreadR = Math.max(spreadR, Math.sqrt((e.handle.position!.x + off.x - cx) ** 2 + (e.handle.position!.z + off.z - cz) ** 2));
+      name = grp.length > 1 ? `${grp[0].name} ×${grp.length}` : grp[0].name;
+      things = grp.length;
+      key = `bombs:${grp[0].seq}`;
+    } else if (rest[0] === 'at' && Number.isFinite(Number(rest[1])) && Number.isFinite(Number(rest[2]))) {
+      cx = Number(rest[1]);
+      cz = Number(rest[2]);
+      name = `${Math.round(cx)} ${Math.round(cz)}`;
+      key = `bombs:${Math.round(cx)}:${Math.round(cz)}`;
+    } else {
+      const t = ctx.commands.findTarget(rest);
+      if (!t) return `error: no target "${rest.join(' ')}" (on spawned | at X Z | a place)`;
+      cx = t.x;
+      cz = t.z;
+      name = t.name;
+      key = `bombs:${t.name}`;
+    }
+    R ??= Math.max(spreadR + 2, 4 + Math.sqrt(N) * 1.2);
+    over ??= N <= 1 ? 0 : Math.min(3, 0.12 * (N - 1));
+    // the fall: H = v0·t + g·t²/2 from H m above the ground at the spot
+    const g = 9.81;
+    const fall = (-this.v0 + Math.sqrt(this.v0 * this.v0 + 2 * g * H)) / g;
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const r = R * Math.sqrt(Math.random());
+      this.drops.push({ at: this.clock + (N > 1 ? (over * i) / (N - 1) : 0), ax: cx + Math.cos(a) * r, az: cz + Math.sin(a) * r });
+    }
+    this.drops.sort((p, q) => p.at - q.at);
+    this.fallH = H;
+    const round = this.log.newRound();
+    const subject = this.log.subject(key, 'target', name);
+    this.log.bombRun = { weapon: FILM_BOMB.id, N, landed: 0, round, subject, cause: `bombs ${N}`, cx, cz, r: R, things, destroyed: 0 };
+    return `💣 ${N} bomb${N === 1 ? '' : 's'} on ${name} (round ${round}): first impact in ${fall.toFixed(1)} s, last in ${(fall + over).toFixed(1)} s, within ${Math.round(R)} m`;
+  }
+  private fallH = 120;
+
+  update(dt: number): void {
+    this.clock += dt;
+    if (!this.drops.length) return;
+    const w = this.ctx.weapons as Weapons | undefined;
+    const off = this.ctx.origin.offset;
+    while (this.drops.length && this.drops[0].at <= this.clock) {
+      const d = this.drops.shift()!;
+      if (!w) continue;
+      const lx = d.ax - off.x, lz = d.az - off.z;
+      const gy = this.ctx.world.groundHeightAt(lx, lz);
+      _p.set(lx, gy + this.fallH, lz);
+      w.spawnProjectile({ weapon: FILM_BOMB, position: _p, dir: _d, speed: this.v0 });
+    }
+  }
+
+  uiUpdate(): void {
+    if (!this.log.active) return;
+    this.log.watch();
+    this.log.flushProjection();
+  }
+
+  dispose(): void {
+    this.log.dispose();
+    this.seed(null);
+    this.drops.length = 0;
+  }
+}
+
+let sys: FilmingSystem | null = null;
+registerFeature({ name: NAME, ids: ['Z13'], slot: 'fx', create: (ctx) => (sys = new FilmingSystem(ctx)) });
+
+registerAgentCommand('bombs', (args) => (sys ? sys.bombs(args) : 'error: filming kit off'),
+  'bombs <N> [on spawned | at X Z | <place>] [r R] [over S] [from H] — N bombs onto one spot (default: the last thing you spawned), falling from H m (120), spread over S s (N ≤ 1: 0, else ≤ 3 s), within R m. Each command = one round; the film log counts bomb n of N',
+  { feature: NAME });
+registerAgentCommand('filmlog', () => {
+  if (!sys) return 'error: filming kit off';
+  return sys.log.active ? `recording · ${sys.commands().length} scene commands` : 'idle (the recorder starts it: gca.film.log.begin)';
+}, 'filmlog — is the film event log recording (public/endpoint/film.mjs → <name>.events.json)', { feature: NAME });
+registerAgentState(NAME, () => (sys ? { recording: sys.log.active, commands: sys.commands().length } : null));
+registerCodex({
+  id: 'Z13', title: 'Filming kit (event log, offline sound, bombs)', pitch: 'Every boom on its exact frame, with its own sound.',
+  category: 'Debug', feature: NAME, controls: { pc: '-', pad: '-', phone: '-' },
+  tryIt: 'car; wait 1; spawn chain.dump ahead 60; wait 1; bombs 10 on spawned; wait 5',
+});

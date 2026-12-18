@@ -79,7 +79,8 @@ export function makeWaveIce(ctx: GameContext): THREE.MeshStandardMaterial {
       .replace('#include <common>', '#include <common>\nattribute float aThin;\nvarying float vThin;\nvarying vec3 vWP;\nuniform vec3 uOrigin;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvThin = aThin;\nvWP = (modelMatrix * vec4(position, 1.0)).xyz + uOrigin;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform float uTime;\nuniform vec4 uSeam;\nvarying float vThin;\nvarying vec3 vWP;')
+      // T0 hook (Z13): no `uniform float uTime` here: env.patchMaterial (below) declares it → "redefinition" compile error
+      .replace('#include <common>', '#include <common>\nuniform float uNight;\nuniform vec4 uSeam;\nvarying float vThin;\nvarying vec3 vWP;')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>

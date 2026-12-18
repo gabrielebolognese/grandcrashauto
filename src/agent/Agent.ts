@@ -44,6 +44,8 @@ interface Autopilot {
 interface Queued {
   at: number;
   cmd: string;
+  /** Z13: queued by a gca.do scene (the film log records its reply). */
+  scene?: boolean;
 }
 type Plan =
   | { k: 'hold'; axis: Axis; value: number; secs: number }
@@ -53,6 +55,8 @@ type Plan =
 
 /** Endpoint contract version: read from public/endpoint.md ("Endpoint version: N") at build time (vite.config.ts). */
 declare const __ENDPOINT_VERSION__: number;
+/** Z13: the commit the build / dev server started from (vite.config.ts). */
+declare const __BUILD_ID__: string;
 const PULSE = 1; // s of hold per key tap
 const MAX_HOLD = 20;
 const PLANE_NAMES: Record<PlaneTypeId, string> = { prop: 'Prop plane', bizjet: 'Private jet', airliner: 'Airliner', jumbo: 'Jumbo (747)', viper: 'Viper fighter', hammerhead: 'Hammerhead striker', wraith: 'Wraith stealth jet', bomber: 'Stormcrow bomber', cargo: 'Packhorse C-7 cargo plane', seaplane: 'Gullwing S seaplane', flyingboat: 'Leviathan flying boat', glider: 'Thermal 3 glider', gyre: 'Gyre AC-9 gunship' }; // T7 hook (P01/P06/P07/N06): jets + bomber + more aircraft
@@ -204,8 +208,8 @@ export class Agent implements IAgent, ICommands {
     });
     // JS entry point for agents
     const api = {
-      do: (cmds: string) => this.run(cmds),
-      run: (cmds: string) => this.run(cmds),
+      do: (cmds: string) => this.runScene(cmds),
+      run: (cmds: string) => this.runScene(cmds),
       state: () => this.text(),
       text: () => this.text(),
       json: () => this.json(),
@@ -216,6 +220,8 @@ export class Agent implements IAgent, ICommands {
       places: () => this.run('places'),
       /** Endpoint contract version (public/endpoint.md, "Endpoint version: N"). */
       version: typeof __ENDPOINT_VERSION__ === 'number' ? __ENDPOINT_VERSION__ : 0,
+      /** Z13: the git commit of this build ("-dirty" = built with local edits; dev server: when it started). */
+      build: typeof __BUILD_ID__ === 'string' ? __BUILD_ID__ : 'unknown',
       /** True once the game has booted (title, menu or playing): commands work from then on. */
       ready: () => ctx.game.state !== 'boot' && !ctx.game.settling,
       /**
@@ -245,17 +251,57 @@ export class Agent implements IAgent, ICommands {
           ctx.engine.setFilming(true);
           return 'filming: the game now advances only on gca.film.frame() / gca.film.advance()';
         },
-        /** Advance dt s of game time, render, return the frame as a JPEG data URL (pure 3D view, no buttons). */
-        frame: (dt = 1 / 30, quality = 0.94) => this.filmFrame(dt, quality),
-        /** Advance n frames of dt s without capturing (pre-roll, dry runs). */
-        advance: (n = 1, dt = 1 / 30) => {
+        /**
+         * Advance dt s of game time, render, return the frame as a JPEG data URL (pure 3D view, no buttons).
+         * Z13: while film.audio records, the sound is rendered up to the end of this frame first (a Promise then).
+         */
+        frame: (dt = 1 / 30, quality = 0.94): string | Promise<string> => {
+          const url = this.filmFrame(dt, quality);
+          const a = ctx.audio.filmAudioStep?.();
+          return a ? a.then(() => url) : url;
+        },
+        /** Advance n frames of dt s without capturing (pre-roll, dry runs). Z13: a Promise while film.audio records. */
+        advance: (n = 1, dt = 1 / 30): number | Promise<number> => {
           if (!ctx.engine.filming) ctx.engine.setFilming(true);
-          for (let i = 0; i < n; i++) ctx.engine.filmStep(dt);
-          return this.simT;
+          if (!ctx.audio.filmAudioActive?.()) {
+            for (let i = 0; i < n; i++) ctx.engine.filmStep(dt);
+            return this.simT;
+          }
+          return (async () => {
+            for (let i = 0; i < n; i++) {
+              ctx.engine.filmStep(dt);
+              await ctx.audio.filmAudioStep?.();
+            }
+            return this.simT;
+          })();
         },
         stop: () => {
           ctx.engine.setFilming(false);
           return 'live';
+        },
+        /** Z13 · the take's event log (src/features/filming): begin before the scene, mark before frame 0, end after. */
+        log: {
+          begin: (fps = 30) => ctx.features.filming?.logBegin(fps) ?? 'error: no filming kit',
+          mark: () => ({ step: ctx.features.filming?.logMark() ?? -1, gameT: ctx.engine.time, clock: this.simT }),
+          /** The scene's commands so far: { gameT, cmd, reply, ok, queued } (the recorder's --strict reads it). */
+          commands: () => ctx.features.filming?.commands() ?? [],
+          end: () => {
+            const f = ctx.features.filming;
+            if (!f) return null;
+            return { ...f.logEnd(), commands: f.commands() };
+          },
+        },
+        /** Z13 · seeded Math.random for the take (null = the browser's own). */
+        seed: (n: number | null) => ctx.features.filming?.seed(n) ?? null,
+        /**
+         * Z13 · offline sound: the game's whole mix rendered on an OfflineAudioContext that advances exactly one frame
+         * per film step (sample-aligned with the frames however slow the machine). begin() before the scene, ready()
+         * once the bakes are in, end() after the last frame → base64 WAVs { wav, sfx } (16-bit 48 kHz stereo).
+         */
+        audio: {
+          begin: (o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }) => ctx.audio.filmAudioBegin?.(o) ?? 'error: no offline audio in this build',
+          ready: () => ctx.audio.filmAudioReady?.() ?? false,
+          end: () => ctx.audio.filmAudioEnd?.() ?? Promise.resolve(null),
         },
       },
       raw: { game: ctx.game, ctx, CONFIG },
@@ -287,7 +333,9 @@ export class Agent implements IAgent, ICommands {
     // queued commands (exact game time)
     while (this.queue.length && this.queue[0].at <= this.simT + 1e-6) {
       const q = this.queue.shift()!;
+      if (q.scene) this.ctx.features.filming?.noteCommand(q.cmd); // Z13: the cause of what it sets off
       const r = this.exec(q.cmd);
+      if (q.scene) this.ctx.features.filming?.onCommand(q.cmd, r, true); // Z13: the take's command log
       this.log(`▶ ${q.cmd}${r.startsWith('error') ? ` (${r})` : ''}`);
       this.fcDirty = true;
     }
@@ -539,7 +587,20 @@ export class Agent implements IAgent, ICommands {
   }
 
   // ─────────────────────────────── commands ───────────────────────────────
+  /** Z13: gca.do / gca.run = a scene: its own commands (not the ones they run inside) go to the film log. */
+  private sceneTop = false;
+  private runScene(cmds: string): string {
+    this.sceneTop = true;
+    try {
+      return this.run(cmds);
+    } finally {
+      this.sceneTop = false;
+    }
+  }
+
   run(cmds: string): string {
+    const scene = this.sceneTop;
+    this.sceneTop = false;
     const parts = String(cmds ?? '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
     const out: string[] = [];
     let offset = 0;
@@ -550,11 +611,14 @@ export class Agent implements IAgent, ICommands {
         continue;
       }
       if (offset > 0) {
-        this.queue.push({ at: this.simT + offset, cmd: p });
+        this.queue.push({ at: this.simT + offset, cmd: p, scene });
         this.queue.sort((a, b) => a.at - b.at);
         out.push(`queued at +${t1(offset)} s: ${p}`);
       } else {
-        out.push(`${p} → ${this.exec(p)}`);
+        if (scene) this.ctx.features.filming?.noteCommand(p);
+        const r = this.exec(p);
+        if (scene) this.ctx.features.filming?.onCommand(p, r, false);
+        out.push(`${p} → ${r}`);
       }
     }
     if (this.headless) return out.join('\n');

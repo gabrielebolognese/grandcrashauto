@@ -350,6 +350,7 @@ export class PlaneStrike {
         if (f && t.player && !superbolt) ctx.game.slowMo(0.45, 0.8);
         if (f) {
           failed = f;
+          ctx.events.emit('stormstrike.failure', { plane: t.tracked, part, what: f, player: !!t.player, position: at }); // T0 hook (Z13): the film log names it
           this.failures.push(`${t.player ? 'you' : `sky#${t.sky?.id ?? '?'}`}: ${f}`);
           if (this.failures.length > 16) this.failures.shift();
         }

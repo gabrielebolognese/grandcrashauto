@@ -702,7 +702,11 @@ export class Sfx {
     return h;
   }
 
+  /** Z13: film sound leaves people's vocals (screams, oofs) out unless the recorder asks for them. */
+  noVocals = false;
+
   vocal(pos: Vec3Like, kind: VocalKind, delay = 0, gainMul = 1): void {
+    if (this.noVocals) return;
     const N = CONFIG.audio.npc;
     const now = this.now;
     let active = 0;

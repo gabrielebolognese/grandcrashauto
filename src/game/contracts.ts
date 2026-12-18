@@ -932,6 +932,20 @@ export interface IAudio extends GameSystem {
   readonly unlocked: boolean;
   /** One-shot UI click/confirm sounds. */
   ui(kind: 'click' | 'confirm' | 'back' | 'toggle'): void;
+  /**
+   * Z13 · film sound (public/endpoint/film.mjs): the whole mix rebuilt on an OfflineAudioContext that renders exactly
+   * one frame (fps) per film step. `frames` = every film step to come (preroll + shot), `skipFrames` = the preroll cut
+   * from the front. Music / ui bus / NPC vocals are left out unless asked. Only without a live AudioContext (headless).
+   */
+  filmAudioBegin?(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }): string;
+  /** Z13: the bakes the mix needs are in (start the scene). */
+  filmAudioReady?(): boolean;
+  /** Z13: recording film sound now. */
+  filmAudioActive?(): boolean;
+  /** Z13: after a film step: render up to the end of that frame (null when not recording). */
+  filmAudioStep?(): Promise<void> | null;
+  /** Z13: render the rest, tear the offline graph down → base64 16-bit WAVs: full mix + one-shots (sfx bus + feature synths). */
+  filmAudioEnd?(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number } | null>;
 }
 
 // ─────────────────────────────── garage (src/ui/garage) ──────────────────────────

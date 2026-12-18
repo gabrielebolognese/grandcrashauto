@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1212 · 2026-12-17
+Endpoint version: 1213 · 2026-12-18
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -482,11 +482,29 @@ KEYS    …
 | `--url URL` / `--local` | the live site | `--local` = http://localhost:5999/, the builder's dev server |
 | `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames |
 | `--chrome path` | auto | the browser executable (or set `CHROME_PATH`) |
+| `--strict` | | a scene command that replies `error…`, or a page error, stops the take: only the `.txt` (with the error), exit code 2 |
+| `--seed N` | | seeded randomness in the page: a rehearsal and its take come out much closer (not identical) |
+| `--sound-sync` | | no speed-of-sound delay in the `.wav`: every sound starts on its event's frame |
+| `--no-audio` · `--music` · `--voices` | | no `.wav` · add the game's music · add people's screams / shouts (both left out by default) |
+| `--load-timeout S` | 300 | seconds to wait for the game to boot |
 
 **What it writes** (next to the video):
 - `.mp4`: H.264, yuv420p, CRF 17, faststart. Upload it as is.
 - `.sheet.jpg`: 4×4 frames, left to right then top to bottom, at the times listed in the log.
 - `.txt`: the scene, the game's replies, `gca.state()` every `--log-every` s (headed by shot time), and page errors.
+- `.events.json` (v1213+): every visible event (explosion, lightning_strike, engine_explode, part_torn_off, breakup,
+  crash, destroyed…) on its exact 0-based MP4 frame, with subject, part, world + screen position, size, cause and
+  running counts; the scene's commands with game time and `ok`; `subjects`, `biggest`, `peak`, and `flags` for shots
+  never to use (an aircraft touching a tower / city building, a person leaving an aircraft, a person hit).
+- `.wav` + `.sfx.wav` (v1213+): the game's own sound, 48 kHz 16-bit stereo, exactly as long as the video and
+  sample-aligned (a sound triggered on frame N starts at N / fps s), rendered offline frame by frame. No music,
+  UI sounds or voices unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
+- Also with `--dry` (all but the MP4). The last stdout line is one JSON object with every output path:
+  `{"ok":true,"video":…,"events":…,"audio":…,"sfx":…,"sheet":…,"log":…}`. Exit 0 = every requested file written,
+  1 = setup / load failure, 2 = `--strict` stopped the take, 3 = an output is missing.
+
+The full guide for unattended filming (field-by-field formats, vertical framing, recipes, what never to film) is
+`docs/FILMING.md` in the game repository.
 
 **How it works:** headless Chrome loads the game with `?agent&autostart&quality=medium`. The game switches to film
 mode, where it only moves when told to, and every frame advances exactly 1/fps s. The video is smooth no matter how
@@ -506,7 +524,8 @@ locked or sleeping Windows screen should not stall a long render.
 
 ## 11. Known limits
 
-- **No sound** in recorded videos yet. Add music or sound in editing if the request needs it.
+- **Sound** comes as a separate `.wav` next to the MP4 (v1213+; the MP4 itself stays silent): mux it in editing.
+  Sounds travel at 343 m/s like in the game (a far boom arrives late) unless you film with `--sound-sync`.
 - **Use quality `medium`.** `high` adds a bloom glow that headless Chrome sometimes captures half-drawn.
 - **Takes are almost repeatable, not exactly.** The big events (when the split happens, which half hits first) repeat
   closely; debris, sparks and fire shapes vary.
@@ -15826,9 +15845,35 @@ No commands: nothing changes for the recorder (`?agent` skips attract mode).
 Filmable scene: open the game without `?autostart` and record the title screen for ~30 s (live play in Chrome):
 the first crash starts ~2.5 s after the title appears.
 
+### Z13 · Filming kit: event log, the game's own sound, `bombs`
+
+What it is: the recorder (§10) now writes, next to every take (also `--dry`): **`<name>.events.json`**, every visible
+event on its exact 0-based MP4 frame (type, subject such as `jet-1` fighter, part, world + screen position, size,
+cause, running counts, bomb n of N), the scene's commands with game time and `ok`, each subject's final state, the
+`biggest` moment and **`flags`** for shots never to use (an aircraft touching a tower or a city building, a person
+leaving an aircraft, a person hit); and **`<name>.wav`** + **`<name>.sfx.wav`**, the game's own sound effects rendered
+offline frame by frame (48 kHz 16-bit stereo, exactly as long as the video, sample-aligned). New recorder flags:
+`--strict`, `--seed N`, `--sound-sync`, `--music`, `--voices`, `--no-audio`, `--load-timeout`; the last stdout line is
+a JSON object with every output path. Full guide: `docs/FILMING.md` in the game repository. Live play is unchanged.
+
+| Command | Effect |
+|---|---|
+| `bombs 10 on spawned` | 10 bombs onto the last thing you spawned (its batch), falling from 120 m, the first lands 1.4 s later, spread over ≤ 3 s. Also `bombs N at X Z` (absolute) or `bombs N <place>`; options `r R` (spread radius m), `over S` (seconds between the first and the last), `from H` (release height m). 1–200 per command; each command is one round, counted exactly in `events.json` |
+| `filmlog` | is the film event log recording |
+
+JS (`gca`, used by the recorder): `gca.build` (the game's git commit), `gca.film.log.begin(fps) / mark() / end() /
+commands()`, `gca.film.seed(n)`, `gca.film.audio.begin({ fps, frames, skipFrames, music, voices, sync }) / ready() /
+end()`; while sound records, `gca.film.frame()` / `advance()` return Promises.
+
+Filmable scene ("1 vs 10 vs 60 bombs", one take per round, `--vertical --preroll 3 --seconds 8 --sound-sync`):
+`director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
+freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`.
+
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1213 · 2026-12-18:** Recorder v2 (Z13): every take now also writes <name>.events.json (every visible event on its exact MP4 frame: explosions, lightning strikes, engines, torn parts, breakups, crashes, with subject, part, screen position, size, cause, running counts, the biggest moment and flags for shots never to use) and <name>.wav / <name>.sfx.wav (the game's own sound effects, rendered offline and sample-aligned with the frames). New flags --strict, --seed, --sound-sync, --music, --voices, --no-audio, --load-timeout; the last stdout line is JSON with every output path. New command: bombs N on spawned | at X Z (N bombs onto one spot, counted exactly). Guide: docs/FILMING.md. Also fixes the frozen tsunami wave's shader error.
 
 - **v1212 · 2026-12-17:** The swamp lift bridge command keeps `liftbridge` / `bridgelift`; `lift` is the titans command again (no more duplicate-command warning at boot).
 

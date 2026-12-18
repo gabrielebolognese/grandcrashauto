@@ -1,0 +1,227 @@
+# Filming Grand Crash Auto unattended
+
+For a script that plans, films and edits takes with no human watching. The full player-facing contract is
+`public/endpoint.md` (served at `/endpoint.md`); this file links to its sections instead of repeating them:
+commands §6, proven scenes §8, the text view §9, the recorder §10, limits §11, the contract §12.
+
+## 1. Which URL
+
+| | URL | Use |
+|---|---|---|
+| Live site | `https://grandcrashauto.netlify.app/` (recorder default) | only once it has Z13: `gca.version` ≥ **1213** and `gca.build` exists |
+| Local dev server | `--local` = `http://localhost:5999/` | the builder's checkout; has every landed change at once |
+
+- Check before filming: the recorder prints `game endpoint version N · build <commit>` (also in `events.json`:
+  `endpointVersion`, `build`). In a page: `gca.version` (number) and `gca.build` (git commit, `-dirty` = built with
+  local edits; on the dev server it is the commit the server started from).
+- **Z13 lands on the GitHub branch `part4`, not on the live site.** Until the owner deploys, film with `--local`.
+  On an older build the recorder still films, but writes no `events.json` / `.wav` and says so in `missing`.
+- The dev server must already be running (`npm run dev` in the game checkout, port 5999). The first page load after
+  the server starts compiles every module and can take 1–3 minutes; later loads take ~20–60 s.
+
+## 2. The recorder
+
+```
+node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --out <dir>/<name>.mp4 \
+     --strict --seed 7 --sound-sync --no-open --scene-file <name>.scene
+```
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--scene "<cmds>"` / `--scene-file f` | required | agent commands (`;` or newline separates, `wait N` = N s of game time later) |
+| `--seconds N` · `--fps N` | 15 · 30 (15 dry) | shot length · frame rate |
+| `--size WxH` · `--vertical` · `--square` | 1920x1080 | `--vertical` = 1080x1920 |
+| `--name n` · `--out path.mp4` | `scene` | file name (`videos/<name>-<time>.mp4`) · exact path (all outputs sit next to it) |
+| `--url URL` · `--local` | live site | game URL · `http://localhost:5999/` |
+| `--quality low\|medium\|high` | medium | keep medium |
+| `--preroll S` | 0.6 | game seconds played before frame 0 (not in the video, not in the WAV) |
+| `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
+| `--strict` | | a scene command replying `error…` or any page error stops the take: only the `.txt` (with the error), exit 2 |
+| `--seed N` | | seeded `Math.random` in the page: takes come out much closer (§8) |
+| `--sound-sync` | | no speed-of-sound delay: every sound starts on its event's frame |
+| `--no-audio` · `--music` · `--voices` | | no `.wav` · include the game music · include people's screams / shouts |
+| `--load-timeout S` | 300 | seconds to wait for the game to boot |
+| `--log-every S` · `--no-sheet` · `--keep-frames` · `--no-open` · `--chrome path` | | as before (endpoint §10) |
+
+**Outputs** (all next to the MP4, same stem): `.mp4` (H.264 CRF 17, yuv420p) · `.sheet.jpg` (4×4 frames) · `.txt`
+(scene, replies, text view every `--log-every` s, page errors, event summary) · `.events.json` · `.wav` · `.sfx.wav`.
+
+**Last stdout line** (always one JSON object):
+`{"ok":true,"video":"…mp4","events":"…events.json","audio":"…wav","sfx":"…sfx.wav","sheet":"…sheet.jpg","log":"…txt"}`
+(`null` = not written; `missing` = `{ what: why }`; `error` on failure).
+
+**Exit codes:** 0 = every requested file written · 1 = setup / browser / game failure (no Chrome, ffmpeg, game did not
+load) · 2 = `--strict` stopped the take · 3 = the take ran but a requested file is missing (see `missing`).
+
+One headless browser at a time on this machine: the recorder waits for the shared lock (same lock files as the game's
+smoke tests). Never run two recorders in parallel.
+
+## 3. `<name>.events.json`
+
+```json
+{
+ "recorder": 2, "endpointVersion": 1213, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
+ "quality": "medium", "fps": 30, "size": "1080x1920", "width": 1080, "height": 1920, "seconds": 15, "preroll": 0.6,
+ "prerollFrames": 18, "frames": 450, "dry": false, "seed": 7, "scene": "…",
+ "shotStart": { "gameT": 57.282, "clock": 28.5 },
+ "commands": [ { "gameT": 56.682, "cmd": "engine 1", "reply": "engine 1 exploded", "ok": true, "queued": true } ],
+ "events": [
+  { "frame": 36, "t": 1.2, "gameT": 59.682, "type": "engine_explode", "subject": { "id": "jet-1", "kind": "fighter" },
+    "part": "engine2", "where": { "x": 1094.8, "y": 401.1, "z": 170.2, "screen": [515, 463] }, "dist": 20,
+    "size": 2.5, "cause": "engine 2", "count": 2, "soundT": 1.2, "boomT": 1.258 },
+  { "frame": 112, "t": 3.733, "type": "explosion", "subject": { "id": "target-1", "kind": "Ferro Bastion (battle tank) ×3" },
+    "n": 1, "N": 10, "round": 1, "hit": 1, "size": 9, "cause": "bombs 10", "…": "…" }
+ ],
+ "biggest": { "frame": 140, "t": 4.667, "type": "explosion", "size": 9, "subject": "target-1" },
+ "peak": { "frame": 150, "t": 5, "sizeWithinHalfSecond": 81 },
+ "subjects": [ { "id": "jet-1", "kind": "fighter", "model": "hammerhead", "state": "burning",
+   "partsLost": ["engine1", "engine2"], "hits": 0, "destroyedFrame": null, "firstFrame": 6 } ],
+ "flags": [ { "frame": 230, "t": 7.667, "kind": "aircraft_structure", "what": "aircraft crashed into a building", "where": { "…": "…" } } ],
+ "counts": { "engine_explode": 2 },
+ "prerollEvents": [],
+ "audio": { "file": "x.wav", "sfx": "x.sfx.wav", "sampleRate": 48000, "channels": 2, "bits": 16, "seconds": 15, "peak": 0.84, "sfxPeak": 0.99, "music": false, "voices": false, "soundSync": true },
+ "pageErrors": []
+}
+```
+
+Event fields:
+- `frame`: 0-based index of the **first MP4 frame that shows it** (frame i = film step i after the shot mark;
+  the effect is created and rendered in the same step). `t` = `frame / fps` (video seconds). `gameT` = the game
+  clock (`engine.time`) when it happened; `shotStart.gameT` = the game clock at frame 0. Under slow motion `t` runs
+  at video speed and `gameT` slower (§6).
+- `type`: `explosion` · `engine_explode` · `engine_fire` · `fire_start` · `fire_spread` · `lightning_strike` ·
+  `part_torn_off` · `breakup` · `crash` · `destroyed` · `collapse` · `cook_off` · `nuke`.
+- `subject` `{ id, kind }`: stable within the take. Planes `jet-N` (kind `fighter` / `business jet`) or `plane-N`
+  (`airliner`, `bomber`, …; `model` in `subjects`), bomb targets `target-N` (kind = what was spawned), destroyed
+  world things `<kind>-N` (`vehicle-1`, `building-2`…), the player's car `car-1`. `null` = nothing in particular.
+- `part`: `engine1` / `wingR2` / `tailplaneR` / `fuselageCenter` / `cockpit`… (planes), `bumperF:hang` (car).
+- `where`: absolute world position (m) + `screen` `[x, y]` in pixels of the output frame (top-left origin) when the
+  point is inside the frame, else `null`. `dist` = metres from the camera.
+- `size`: **about the radius in metres of what you see** (fireball radius for blasts, 8 for a bolt / 16 a superbolt,
+  4 for a torn part, 8 + pieces for a breakup, the bounding radius of a destroyed thing). Compare within a take.
+- `cause`: the scene command that set it off when it ran in that step (`engine 2`, `bombs 10`), else the game's
+  source (`lightning (command)`, `weapons.filming.bomb`, `waterCrash`, `damage.secondary`…).
+- `count`: nth event of this `type` in the take · `hit`: running hit count on the subject (strikes, bombs) ·
+  `n` / `N` / `round`: bomb n of N in round r (`bombs` command) · `merged: true` = a bomb whose fireball merged into
+  a neighbour's (it still counts and still damages; only one fireball shows) · `detail`: extra (`tier`, `pieces`,
+  `what` for lightning failures: "right wing tip off", "fuselage split"…).
+- `soundT`: when its first sound starts in the WAV (= `t`: the game's crack / cinematic layer is immediate);
+  `boomT`: when the main boom arrives (`t + dist / 343`; = `t` with `--sound-sync`).
+
+`subjects[]`: `state` (`intact` · `damaged` · `burning` · `broken up` · `destroyed`), `partsLost`, `hits`,
+`destroyedFrame` (null = it survived the take), `firstFrame`. `biggest` = the largest in-frame event (ties: the busiest
+moment); `peak` = the frame whose ±0.5 s window adds up to the most size (60 bombs landing together). `prerollEvents`
+happened before frame 0 (frame −1). `counts` = events per type.
+
+**`flags[]` — reject the take if not empty.** Kinds: `aircraft_structure` (an aircraft within reach of a tower or a
+city building, crashing into a building, or destroying a building / structure / wonder), `person_left_aircraft`
+(ejection, a skydive exit, the player walking out of a plane), `person_hit` (a pedestrian hit, any ragdoll thrown).
+Flags in the preroll also count. The game cannot see real-world text or brands (see §9).
+
+## 4. `<name>.wav` and `<name>.sfx.wav`
+
+- 48 kHz, 16-bit PCM, stereo, **exactly `frames / fps` seconds** (15 s at 30 fps = 720,000 samples). A sound
+  triggered during frame N starts at N / fps s (± 2.7 ms: the render quantum). Measured: see §8.
+- **How:** the game's whole audio graph (mixer, compressor / limiter, reverb, every sound module, the feature
+  synths) is rebuilt on an `OfflineAudioContext` that renders exactly one frame of samples per film step, so it is
+  the same however slow the machine is. Mixed as in the game, for the film camera (the listener).
+- **Left out by default:** the music bus (`--music` adds it), the UI bus (clicks, cockpit warning tones, the ear
+  ring), people's vocals (screams, oofs; `--voices` adds them). There are no spoken voice lines in the game.
+- **Distance delay:** like the game, sound travels at 343 m/s (a bolt 700 m away thunders 2 s later); close blasts
+  also have an immediate crack. `--sound-sync` removes the delay for the take: everything lands on its frame.
+- `.sfx.wav`: one-shots only = the sfx bus (post volume) + feature synths (weapons, whistles), through their own
+  limiter: no engine loops, no ambience beds (feature synths that hum, e.g. a weather bed, can still be in it).
+- Written for `--dry` too (cheap: rendering 15 s of audio takes ~1 s of the take).
+
+## 5. Vertical camera (1080x1920)
+
+TikTok covers about the top 160 px, the bottom 480 px and the right 140 px: keep the subject inside x 0–940,
+y 160–1440 (the `screen` field tells you where each event landed). Portrait frames are narrow: the default chase
+camera cuts the wings of a close jet.
+- Fixed shot of a spot: `freecam at <X Z> up 20 look <X Z>; photo time 1` (absolute X Z; **`photo time 1` after
+  `freecam`**, else free cam runs the world at 10 %). Put the camera 50–70 m from the target, 15–25 m up.
+- Planes: `cam chase` (behind), `cam orbit`, `cam wing`. For a jet in a storm, `cam chase` keeps it centred.
+- **Send `director off` first** in every hand-made scene: otherwise the director may cut to something else
+  (a far crash, a burning wreck) in the middle of the shot.
+
+## 6. A fast start, slow motion
+
+- Destruction in the first 2 s: put setup (teleport, spawn, weather) before the shot with `--preroll` (game seconds
+  before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3 s: `--preroll 3`.
+  The first bomb of `bombs` lands 1.4 s after the command (from 120 m at 80 m/s).
+- `slowmo 0.3 3` / auto slow-mo (`autoslowmo off` to stop it) / lightning failures (0.45× for 0.8 s) slow the game:
+  each video frame still lasts 1 / fps, but advances less game time. In `events.json` `t` / `frame` stay video time,
+  `gameT` grows slower. Events during slow motion are further apart in frames than in `gameT`.
+
+## 7. Resets and limits
+
+- **A fresh take = a fresh page**: the recorder reloads the game every take. That is the only exact reset.
+- Inside a take: `cleanup` (sleeping / far bodies go), `despawn all` (spawned things that still exist). Wrecks of
+  spawned machines are no longer "spawned": they stay; respawning on the same spot can be trimmed by the budget
+  ("trimmed from 3 to stay smooth"). Put round 2 at a new spot, or film rounds as separate takes.
+- Limits (medium quality): spawned things 32 at once (the oldest goes); 150 active physics bodies (more fall asleep
+  / freeze), 500 in all, 80 debris bodies, 64 ragdolls; 256 projectiles in flight (bombs, shells, rockets);
+  `bombs` takes 1–200 per command; fireballs: at most 8 per 0.25 s are drawn, the rest merge (they still damage).
+
+## 8. Repeatability, speed, disk
+
+- **Repeat:** with the same `--seed`, a rehearsal and its take run the same commands at the same game times; big
+  events (the bomb landing frames, which strike breaks which part) come out close but not identical: physics
+  timing, worker streaming and the audio bake noise still vary. Judge the real take by its own `events.json`.
+  Without `--seed` debris, bomb spread and lightning part choice change every take.
+- **Speed (this laptop, AMD integrated GPU):** a 15 s vertical take at 30 fps renders in about 3–4 min + ~1 min to
+  load; a dry run ~1–3 min. The machine is shared with other projects' browsers: when another headless WebGL job
+  runs, loads can stall for minutes (the recorder waits `--load-timeout` s, default 300, then exits 1: try again
+  later).
+- **Disk:** frames are kept in the temp dir until the MP4 is assembled (~0.3 MB per vertical frame: 15 s ≈ 150 MB,
+  deleted afterwards). Outputs: MP4 ~10–25 MB per 15 s vertical, WAV 5.8 MB per 30 s, events.json < 200 kB.
+- **Sync, measured** (`node scripts/film-check.mjs <take.mp4>`: first luma jump of the flash vs the logged frame,
+  WAV onset vs `soundT`): flash on the logged frame (0 frames off), sound onset +14 ms (0.42 frame) after it.
+
+## 9. Recipes (vertical, 30 fps, medium)
+
+Common flags: `--local --vertical --fps 30 --quality medium --strict --seed 7 --sound-sync --no-open`.
+
+**1 bomb vs 10 bombs vs 60 bombs** — three battle tanks parked in open country, a fixed free camera. One take per
+round (identical setup, a fresh page each = an exact reset), `--seconds 8 --preroll 3`:
+```
+director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs N on spawned
+```
+with N = 1, 10, 60. `events.json`: every bomb is an `explosion` with `n` of `N` and `round`; each tank that dies is a
+`destroyed` event on the target, whose `state` becomes `destroyed` when all three are gone. A single take with all
+three rounds also works if each round uses a new spot (`spawn … at 2600 -2760; freecam at 2560 -2715 …`).
+
+**How many lightning strikes can a fighter jet survive?** — a Hammerhead over the sea in a storm, a bolt every
+second until the airframe splits (`--seconds 15 --preroll 0.6`):
+```
+director off; autoslowmo off; weather storm; time 17:30; fly hammerhead agl 700 speed 450 kmh over sea heading w; cam chase; wait 0.5; lightning strike plane nowarn; wait 1; …(7 random strikes)…; lightning strike plane fuselagecenter nowarn; wait 1; …(until it splits)
+```
+Every bolt is a `lightning_strike` with `hit` = the running count; what it breaks is a `part_torn_off` / `fire_start` /
+`breakup` with `detail.what`; the strike that splits it is the `breakup`. `subjects[jet-1]`: `hits`, `partsLost`,
+`state` (`broken up` / `destroyed`, else it survived `hits` strikes).
+
+**Both engines suddenly explode** — a Hammerhead (twin engine) close behind (`--seconds 15 --preroll 0.6`):
+```
+director off; day; weather clear; fly hammerhead agl 500 speed 520 kmh over sea heading w; cam chase; wait 1; engine 1; wait 2.5; engine 2
+```
+Two `engine_explode` events (`part` engine1 / engine2), then whatever follows (fire spread, the glide, the crash
+`crash` on the sea). No one ejects (the pilot only ejects on `react eject`; the flags would say so).
+
+## 10. Never film these
+
+| What | Comes from (avoid) |
+|---|---|
+| an aircraft hitting a tower or a city building | `fly … target <tower / city / downtown / building>`, `target …`, `ram`, `react eject` (the empty jet dives into the nearest building), pilotless sky planes (`spawn plane.*`, `aircraft.*`), `halcyon.doomed`, `chaos event plane`, `formation`, kamikaze / crash replays over the city, the director's falling-plane shots, `nuke` on a sky plane over the city |
+| people falling out of aircraft | `walk`, `jump`, `skydive`, `wingsuit`, `chute`, `react eject`, `skyrecord`, jumbo / airliner splits and breakups (passengers are thrown out), `split`, `tail` on airliners, `shoot` / `shootdown` / `ram` on sky airliners |
+| gore | the game has none (ragdolls are limp figures, no blood); still avoid people being hit: `ragdoll *`, crowds near blasts, `lightning strike crowd`, cars into crowds, `people panic`, the concert / parade / festival scenes |
+| anything like a real disaster | airliners or jumbos into a city, towers, crowds or stadiums; burning skyscrapers with people; `tsunami` / `quake` / `kaiju` on the city with crowds; `nuke` on the city |
+| real brands, people, logos, fonts | none known in the 3D view: cars, planes (Saltworks, Brightwater, Lumen), ships and places are original. Sky-traffic flight numbers (`traffic`) use 2-letter codes that can match real airline codes (LX, TW, CU…): they only appear in the text view and HUD, never in recorder frames. The UI font never appears in recorder frames (pure 3D view) |
+
+Fighter jets over the sea, forests, deserts or open country, ground vehicles, fuel depots, barrels, tanks and
+empty structures (`collapse.chimney`, `collapse.bridge` away from traffic) are safe subjects.
+
+## 11. The checks
+
+- `node scripts/film-check.mjs <take.mp4> [--type explosion] [--event N]`: proves frame exactness (the flash's first
+  bright frame in the MP4 = the logged frame) and sound alignment (WAV onset within one frame of `soundT`); exit 0 =
+  both pass. Reference take: `film/channel-tests/sync-check.*`.

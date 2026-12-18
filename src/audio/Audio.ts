@@ -881,6 +881,7 @@ export class Audio implements IAudio {
   }
 
   private onGesture(): void {
+    if (this.film) return; // Z13: a film take owns the (offline) context
     if (!this.ac) this.create();
     this.resume();
   }
@@ -903,22 +904,25 @@ export class Audio implements IAudio {
     return CONFIG.audio.maxVoices[level] ?? 22;
   }
 
-  private create(): void {
+  private create(given?: AudioContext): void {
     if (this.ac || this.failed) return;
-    const AC: typeof AudioContext | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) {
-      this.failed = true;
-      return;
-    }
-    try {
-      this.ac = new AC({ latencyHint: 'interactive' });
-    } catch {
-      try {
-        this.ac = new AC();
-      } catch (err) {
-        console.warn('[audio] AudioContext unavailable', err);
+    if (given) this.ac = given; // Z13: the film's OfflineAudioContext
+    else {
+      const AC: typeof AudioContext | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AC) {
         this.failed = true;
         return;
+      }
+      try {
+        this.ac = new AC({ latencyHint: 'interactive' });
+      } catch {
+        try {
+          this.ac = new AC();
+        } catch (err) {
+          console.warn('[audio] AudioContext unavailable', err);
+          this.failed = true;
+          return;
+        }
       }
     }
     const ac = this.ac;
@@ -1030,7 +1034,7 @@ export class Audio implements IAudio {
 
   private onVisibility(): void {
     const ac = this.ac;
-    if (!ac) return;
+    if (!ac || this.film) return;
     if (document.hidden) {
       if (ac.state === 'running') {
         this.hiddenSuspended = true;
@@ -1621,6 +1625,191 @@ export class Audio implements IAudio {
       this.concert.update(this.stageV, this.state === 'driving' || this.state === 'menu' || this.state === 'title');
     }
     this.pool.update(now);
+  }
+
+  // ─────────────────────────────── Z13 · film sound ───────────────────────────────
+  /**
+   * The film's offline render. The whole graph (mixer, every module, feature synths that read `audio.ac`) is built on
+   * an OfflineAudioContext; the context reports state 'running' and ignores resume / suspend / close from the game, and
+   * its `destination` is a stereo sum (the features connect straight to it, as in live play). Each film step renders
+   * exactly one frame of samples (suspend at the frame's end, resume), so a sound triggered during step k starts at
+   * k / fps. Four output channels: 0–1 = the full mix (mixer limiter + feature synths), 2–3 = one-shots (the sfx bus,
+   * post volume, + feature synths) through their own limiter.
+   */
+  private film: {
+    oac: OfflineAudioContext;
+    sr: number;
+    fps: number;
+    total: number;
+    skip: number;
+    step: number;
+    started: boolean;
+    finished: boolean;
+    rendering: Promise<AudioBuffer> | null;
+    buffer: AudioBuffer | null;
+    realSuspend: (t: number) => Promise<void>;
+    realResume: () => Promise<void>;
+  } | null = null;
+
+  /** Z13 --sound-sync: the speed of sound before the take (sounds start on their event's frame meanwhile). */
+  private filmSos: number | null = null;
+
+  filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }): string {
+    if (this.film) return 'error: film sound already recording';
+    if (this.ac) return 'error: a live AudioContext exists (film sound needs a fresh headless page)';
+    const OAC = (window as unknown as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
+    if (!OAC) return 'error: no OfflineAudioContext in this browser';
+    const fps = Number(o.fps) > 0 ? Number(o.fps) : 30;
+    const total = Math.max(1, Math.round(o.frames));
+    const skip = Math.max(0, Math.min(total - 1, Math.round(o.skipFrames)));
+    const sr = 48000;
+    const oac = new OAC({ numberOfChannels: 4, length: Math.round((total * sr) / fps), sampleRate: sr });
+    const realDest = oac.destination;
+    realDest.channelInterpretation = 'discrete';
+    const merger = oac.createChannelMerger(4);
+    merger.connect(realDest);
+    const stereo = (n: AudioNode) => {
+      n.channelCount = 2;
+      n.channelCountMode = 'explicit';
+      n.channelInterpretation = 'speakers';
+      return n;
+    };
+    const mainSum = stereo(oac.createGain());
+    const sfxSum = stereo(oac.createGain());
+    const featureIn = stereo(oac.createGain());
+    const toPair = (src: AudioNode, a: number) => {
+      const sp = oac.createChannelSplitter(2);
+      src.connect(sp);
+      sp.connect(merger, 0, a);
+      sp.connect(merger, 1, a + 1);
+    };
+    toPair(mainSum, 0);
+    const sfxLim = oac.createDynamicsCompressor();
+    sfxLim.threshold.value = -2;
+    sfxLim.knee.value = 0;
+    sfxLim.ratio.value = 20;
+    sfxLim.attack.value = 0.002;
+    sfxLim.release.value = 0.12;
+    sfxSum.connect(sfxLim);
+    toPair(sfxLim, 2);
+    featureIn.connect(mainSum);
+    featureIn.connect(sfxSum);
+    const realSuspend = OAC.prototype.suspend.bind(oac) as (t: number) => Promise<void>;
+    const realResume = OAC.prototype.resume.bind(oac) as () => Promise<void>;
+    const ok = () => Promise.resolve();
+    Object.defineProperties(oac, {
+      state: { get: () => 'running', configurable: true },
+      destination: { get: () => featureIn, configurable: true },
+      resume: { value: ok, configurable: true },
+      suspend: { value: ok, configurable: true },
+      close: { value: ok, configurable: true },
+    });
+    this.film = { oac, sr, fps, total, skip, step: 0, started: false, finished: false, rendering: null, buffer: null, realSuspend, realResume };
+    this.create(oac as unknown as AudioContext);
+    const m = this.mixer;
+    if (!m || !this.sfx) {
+      this.film = null;
+      this.ac = null;
+      return 'error: the offline mix could not be built';
+    }
+    // the mixer's limiter went to `destination` (= featureIn): send it to the full mix only
+    m.limiter.disconnect();
+    m.limiter.connect(mainSum);
+    if (m.masterAnalyser) m.limiter.connect(m.masterAnalyser);
+    m.buses.sfx.vol.connect(sfxSum);
+    if (!o.music) m.buses.music.vol.disconnect();
+    if (!o.ui) m.buses.ui.vol.disconnect();
+    this.sfx.noVocals = !o.voices;
+    if (o.sync) {
+      this.filmSos = CONFIG.audio.speedOfSound;
+      CONFIG.audio.speedOfSound = 1e7; // no travel delay: every sound on its event's frame
+    }
+    this.unlocked = true;
+    return `film sound: ${total} frames @ ${fps} fps (${skip} preroll), 48 kHz${o.music ? ' + music' : ''}${o.sync ? ', sound-sync (no travel delay)' : ''}`;
+  }
+
+  filmAudioReady(): boolean {
+    return !!this.film && (this.baker?.pending ?? 0) === 0 && (this.engine?.pendingBakes ?? 0) === 0;
+  }
+
+  filmAudioActive(): boolean {
+    return !!this.film && !this.film.finished;
+  }
+
+  filmAudioStep(): Promise<void> | null {
+    const f = this.film;
+    if (!f || f.finished) return null;
+    f.step++;
+    if (f.step >= f.total) return this.filmFinish();
+    const p = f.realSuspend(Math.round((f.step * f.sr) / f.fps) / f.sr);
+    if (!f.started) {
+      f.started = true;
+      f.rendering = f.oac.startRendering();
+    } else void f.realResume();
+    return p;
+  }
+
+  private filmFinish(): Promise<void> {
+    const f = this.film!;
+    if (!f.started) {
+      f.started = true;
+      f.rendering = f.oac.startRendering();
+    } else if (!f.finished) void f.realResume();
+    return f.rendering!.then((buf) => {
+      f.buffer = buf;
+      f.finished = true;
+    });
+  }
+
+  async filmAudioEnd(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number } | null> {
+    const f = this.film;
+    if (!f) return null;
+    if (!f.finished) await this.filmFinish();
+    const buf = f.buffer!;
+    // tear the offline graph down: the next real gesture builds a fresh live context
+    if (this.filmSos !== null) {
+      CONFIG.audio.speedOfSound = this.filmSos;
+      this.filmSos = null;
+    }
+    this.dispose();
+    this.film = null;
+    this.unlocked = false;
+    const from = Math.round((f.skip * f.sr) / f.fps);
+    const n = Math.max(0, buf.length - from);
+    const enc = (a: number, b: number) => {
+      const L = buf.getChannelData(a).subarray(from), R = buf.getChannelData(b).subarray(from);
+      const bytes = new Uint8Array(44 + n * 4);
+      const dv = new DataView(bytes.buffer);
+      const str = (o: number, t: string) => {
+        for (let i = 0; i < t.length; i++) bytes[o + i] = t.charCodeAt(i);
+      };
+      str(0, 'RIFF');
+      dv.setUint32(4, 36 + n * 4, true);
+      str(8, 'WAVE');
+      str(12, 'fmt ');
+      dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true);
+      dv.setUint16(22, 2, true);
+      dv.setUint32(24, f.sr, true);
+      dv.setUint32(28, f.sr * 4, true);
+      dv.setUint16(32, 4, true);
+      dv.setUint16(34, 16, true);
+      str(36, 'data');
+      dv.setUint32(40, n * 4, true);
+      let peak = 0;
+      for (let i = 0, o = 44; i < n; i++, o += 4) {
+        const l = Math.max(-1, Math.min(1, L[i])), r = Math.max(-1, Math.min(1, R[i]));
+        peak = Math.max(peak, Math.abs(l), Math.abs(r));
+        dv.setInt16(o, l < 0 ? l * 0x8000 : l * 0x7fff, true);
+        dv.setInt16(o + 2, r < 0 ? r * 0x8000 : r * 0x7fff, true);
+      }
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]);
+      return { b64: btoa(s), peak };
+    };
+    const main = enc(0, 1);
+    const sfx = enc(2, 3);
+    return { wav: main.b64, sfx: sfx.b64, seconds: n / f.sr, peak: Math.round(main.peak * 1000) / 1000, sfxPeak: Math.round(sfx.peak * 1000) / 1000 };
   }
 
   dispose(): void {

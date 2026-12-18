@@ -20,17 +20,33 @@
  *   --no-open             don't open the video          --no-sheet  no contact sheet        --keep-frames
  *   --log-every 1         game seconds between state snapshots in the .txt timeline
  *   --chrome <path>       browser executable (else CHROME_PATH, else Chrome / Edge in the usual places)
+ *   --load-timeout 300    seconds to wait for the game to boot (exit 1 after that)
+ *   --strict              a scene command that replies "error…" or a page error stops the take: only the .txt is
+ *                         written (with the error) and the exit code is 2
+ *   --seed N              seeded randomness in the page (debris, sparks, bomb spread…): a rehearsal and its take with
+ *                         the same seed come out much closer (not identical: physics + streaming timing still vary)
+ *   --no-audio            no sound render (.wav / .sfx.wav)       --music  include the game's music in the .wav
+ *   --voices              include people's screams / shouts in the .wav (left out by default)
+ *   --sound-sync          no speed-of-sound delay: every sound starts on its event's frame (default: like the game,
+ *                         a boom 340 m away is heard 1 s after its flash; events.json gives each event's boomT)
  *
  * Outputs (next to the video): <name>.mp4 · <name>.sheet.jpg (4×4 frames across the shot, left→right, top→bottom)
- * · <name>.txt (scene, command replies, the game's text view every --log-every s, page errors).
+ * · <name>.txt (scene, command replies, the game's text view every --log-every s, page errors)
+ * · <name>.events.json (every visible event on its exact 0-based MP4 frame, subjects, biggest, never-use flags)
+ * · <name>.wav (48 kHz 16-bit stereo, exactly frames / fps long, sample-aligned: a sound triggered on frame N starts
+ *   at N / fps s) · <name>.sfx.wav (the same without engine loops / ambience beds). --dry writes all but the MP4.
+ * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "missing", "error"}.
+ * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
+ * 3 = the take ran but a requested output is missing (see "missing").
+ * Docs: docs/FILMING.md in the game repo (https://grandcrashauto.netlify.app/endpoint.md § 10).
  * One headless Chrome at a time on this machine: runs queue on the same lock files as the game's own smoke tests.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 1;
+const RECORDER_VERSION = 2;
 const args = process.argv.slice(2);
 const opt = (n, d) => {
   const i = args.indexOf('--' + n);
@@ -43,6 +59,12 @@ if (flag('help') || flag('h')) {
 }
 
 const dry = flag('dry');
+const strict = flag('strict');
+const seedArg = opt('seed');
+const seed = seedArg !== undefined && seedArg !== null && Number.isFinite(Number(seedArg)) ? Math.trunc(Number(seedArg)) : null;
+const wantAudio = !flag('no-audio');
+/** Seconds to wait for the game to boot (a machine shared with other GPU jobs can take minutes). */
+const loadTimeout = Math.max(30, Number(opt('load-timeout', 300)) || 300);
 let scene = opt('scene') ?? (opt('scene-file') ? readFileSync(resolve(opt('scene-file')), 'utf8') : null);
 if (!scene) fail('missing --scene "<commands>" (or --scene-file). Example: --scene "night; fly jumbo agl 9; wait 3.5; pitch up 1.6; wait 1.6; split"');
 scene = scene.trim();
@@ -71,17 +93,34 @@ const out = resolve(opt('out') ?? join('videos', `${name}-${stamp}.mp4`));
 const stem = out.replace(/\.mp4$/i, '');
 const logFile = stem + '.txt';
 const sheetFile = stem + '.sheet.jpg';
+const eventsFile = stem + '.events.json';
+const wavFile = stem + '.wav';
+const sfxFile = stem + '.sfx.wav';
 const log = [];
 const note = (s) => {
   log.push(s);
   console.log(s);
 };
-function fail(msg) {
-  console.error('[film] ' + msg);
-  process.exit(1);
+/** The last stdout line: every output path (null = not written) for scripts. */
+function result(o) {
+  console.log(JSON.stringify(o));
 }
+function fail(msg, code = 1) {
+  console.error('[film] ' + msg);
+  result({ ok: false, error: String(msg), video: null, events: null, audio: null, sfx: null, sheet: null, log: existsSync(logFile) ? logFile : null });
+  process.exit(code);
+}
+/** --strict: stop the take, keep only the .txt (with the error), exit 2. */
+class StrictStop extends Error {}
 
 // ── machine-wide lock: one headless Chrome at a time (same lock files as the game repo's smoke tests) ──
+/** The first endpoint version with events.json / .wav / --seed (older builds film as before, those files are missing). */
+const MIN_VERSION = 1213;
+const missing = {};
+let exitCode = 0;
+let checkStrict = () => {};
+let framesDir = null;
+const round3 = (v) => Math.round(v * 1000) / 1000;
 const SLOTS = Number(process.env.SMOKE_SLOTS || 1);
 let lockPath = null;
 const pidAlive = (pid) => {
@@ -259,6 +298,13 @@ async function main() {
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const S = (m, p, t) => cdp.send(m, p, sessionId, t);
   const pageErrors = [];
+  const sceneCommands = () => js(`gca.film && gca.film.log && gca.film.log.commands ? gca.film.log.commands() : []`).catch(() => []);
+  checkStrict = (cmds, where) => {
+    if (!strict) return;
+    const bad = (cmds || []).find((c) => !c.ok);
+    if (bad) throw new StrictStop(`--strict: "${bad.cmd}" replied "${bad.reply}" (game clock ${bad.gameT} s, ${where})`);
+    if (pageErrors.length) throw new StrictStop(`--strict: page error (${where}): ${pageErrors[0]}`);
+  };
   cdp.listeners.push((msg) => {
     if (msg.sessionId !== sessionId) return;
     if (msg.method === 'Runtime.exceptionThrown') {
@@ -271,7 +317,7 @@ async function main() {
   await S('Runtime.enable');
   await S('Page.enable');
   await S('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
-  const js = async (expr, timeout) => {
+  const js = async (expr, timeout = 300000) => {
     const r = await S('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, timeout);
     if (r.exceptionDetails) throw new Error('in the page: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
@@ -287,34 +333,62 @@ async function main() {
   note(`scene   ${scene.replace(/\s*\n\s*/g, '; ')}`);
   await S('Page.navigate', { url });
   const t0 = Date.now();
+  let st = 'none';
   for (;;) {
-    const st = await js(`typeof gca === 'object' ? (gca.film && gca.ready() ? 'ok' : gca.film ? 'boot' : 'old') : 'none'`).catch(() => 'none');
+    st = await js(`typeof gca === 'object' ? (gca.film && gca.ready() ? 'ok' : gca.film ? 'boot' : 'old') : 'none'`, 30000).catch(() => 'none');
     if (st === 'ok') break;
     if (st === 'old') fail('this game build has no gca.film (older than the recorder) — wait for the new deploy or use --local');
-    if (Date.now() - t0 > 180000) fail('the game did not load within 180 s' + (pageErrors.length ? ':\n' + pageErrors.join('\n') : ''));
+    if (Date.now() - t0 > loadTimeout * 1000) {
+      const why = await js(`typeof gca === 'object' ? 'gca ok, ready() false · state ' + (gca.json?.().state ?? '?') : document.title + ' · ' + (document.body?.innerText || '').slice(0, 300)`).catch((e) => 'page unreachable: ' + e.message);
+      fail(`the game did not load within ${loadTimeout} s (${st}: ${why}; a busy GPU / machine: retry later or raise --load-timeout)` + (pageErrors.length ? ':\n' + pageErrors.join('\n') : ''));
+    }
     await sleep(500);
   }
   const version = await js('gca.version');
-  note(`game    endpoint version ${version} · loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  const build = await js(`gca.build || 'unknown'`).catch(() => 'unknown');
+  note(`game    endpoint version ${version} · build ${build} · loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await sleep(2500); // world settles + first streaming
   await js('gca.film.start()');
+  const total = Math.round(seconds * fps);
+  const prerollFrames = Math.round(preroll * fps);
+  const dt = 1 / fps;
+  const hasLog = await js(`!!(gca.film && gca.film.log)`).catch(() => false);
+  const hasAudio = await js(`!!(gca.film && gca.film.audio)`).catch(() => false);
+  if (seed !== null) {
+    if (await js(`typeof gca.film.seed === 'function'`).catch(() => false)) await js(`gca.film.seed(${seed})`);
+    else missing.seed = 'this game build has no gca.film.seed (older than endpoint v' + MIN_VERSION + ')';
+  }
+  if (hasLog) await js(`gca.film.log.begin(${fps})`);
+  else missing.events = 'this game build has no event log (older than endpoint v' + MIN_VERSION + ')';
+  let audioOn = false;
+  if (wantAudio && hasAudio) {
+    const r = await js(`gca.film.audio.begin(${JSON.stringify({ fps, frames: prerollFrames + total, skipFrames: prerollFrames, music: flag('music'), voices: flag('voices'), sync: flag('sound-sync') })})`);
+    if (String(r).startsWith('error')) missing.audio = String(r);
+    else {
+      audioOn = true;
+      const ta = Date.now();
+      while (!(await js('gca.film.audio.ready()')) && Date.now() - ta < 30000) await sleep(250);
+      note(`sound   ${r} · bakes ready in ${((Date.now() - ta) / 1000).toFixed(1)} s`);
+    }
+  } else if (wantAudio) missing.audio = 'this game build has no offline sound (older than endpoint v' + MIN_VERSION + ')';
   const reply = await js(`gca.do(${JSON.stringify(scene)})`);
   note('\n===== scene → game\n' + reply);
-  const dt = 1 / fps;
-  for (let i = 0; i < Math.round(preroll * fps); i++) {
+  checkStrict(await sceneCommands(), 'the scene');
+  for (let i = 0; i < prerollFrames; i++) {
     await js(`gca.film.advance(1, ${dt})`);
     await sleep(30); // real time for the terrain workers
   }
 
   const clock0 = await js('gca.json().t');
+  const mark = hasLog ? await js('gca.film.log.mark()') : null;
   note(`\nshot 0.0 s = game clock t ${clock0.toFixed(1)} s (the text view's t, EVENTS and QUEUE use the game clock)`);
-  const total = Math.round(seconds * fps);
   const every = Math.max(1, Math.round(logEvery * fps));
   const sheetAt = new Set(Array.from({ length: 16 }, (_, k) => Math.min(total - 1, Math.round((k * (total - 1)) / 15))));
-  const frames = mkdtempSync(join(tmpdir(), 'gca-film-frames-'));
+  const frames = (framesDir = mkdtempSync(join(tmpdir(), 'gca-film-frames-')));
   const stills = [];
   const tStart = Date.now();
   for (let i = 0; i < total; i++) {
+    if (strict && (i % 10 === 0 || pageErrors.length)) checkStrict(await sceneCommands(), `shot ${(i / fps).toFixed(2)} s`);
     if (i % every === 0) note(`\n===== shot ${(i / fps).toFixed(1)} s\n` + (await js('gca.state()')));
     const grab = !dry || sheetAt.has(i);
     if (grab) {
@@ -329,6 +403,15 @@ async function main() {
     }
   }
   note(`\n===== end of the shot (shot ${seconds.toFixed(1)} s)\n` + (await js('gca.state()')));
+  const cmdsEnd = await sceneCommands();
+  checkStrict(cmdsEnd, 'end of the shot');
+  const logData = hasLog ? await js('gca.film.log.end()').catch((e) => ((missing.events = 'event log failed: ' + e.message), null)) : null;
+  let audio = null;
+  if (audioOn) {
+    // a few frames short (a dry run's skipped steps all advanced too): render the rest
+    audio = await js('gca.film.audio.end()', 300000).catch((e) => ((missing.audio = 'sound render failed: ' + e.message), null));
+    if (!audio && !missing.audio) missing.audio = 'sound render returned nothing';
+  }
   await js('gca.film.stop()').catch(() => {});
   try {
     await cdp.send('Browser.close', {}, undefined, 5000);
@@ -352,25 +435,73 @@ async function main() {
     if (r.status !== 0 || !existsSync(out)) fail('ffmpeg failed: ' + (r.stderr || r.error));
   }
   if (flag('keep-frames')) note(`frames  kept in ${frames}`);
+  // ── events.json ──
+  const written = { video: null, events: null, audio: null, sfx: null, sheet: null, log: null };
+  if (logData) {
+    const doc = {
+      recorder: RECORDER_VERSION, endpointVersion: version, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
+      seconds, preroll, prerollFrames, frames: total, dry, seed, scene,
+      shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
+      sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
+      commands: logData.commands || [],
+      // soundT: its first sound in the .wav (s) = the frame's time (the game's crack / cinematic layer is immediate);
+      // boomT: the main boom after the speed-of-sound delay (dist / 343 m/s; = soundT with --sound-sync)
+      events: (logData.events || []).map((e) => ({ ...e, soundT: e.t, boomT: round3(e.t + (flag('sound-sync') || typeof e.dist !== 'number' ? 0 : e.dist / 343)) })),
+      biggest: logData.biggest || null,
+      subjects: logData.subjects || [],
+      flags: logData.flags || [],
+      counts: logData.counts || {},
+      prerollEvents: logData.prerollEvents || [],
+      audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), soundSync: flag('sound-sync') } : null,
+      pageErrors,
+    };
+    writeFileSync(eventsFile, JSON.stringify(doc, null, 1) + '\n');
+    written.events = eventsFile;
+    const ev = doc.events;
+    note(`\nevents  ${eventsFile}\n        ${ev.length} events · ${Object.entries(doc.counts).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'}` +
+      (doc.biggest ? `\n        biggest: ${doc.biggest.type} at frame ${doc.biggest.frame} (${doc.biggest.t} s), size ${doc.biggest.size}` : '') +
+      (doc.flags.length ? `\n        FLAGS (never use): ${doc.flags.map((f) => `${f.kind} @ frame ${f.frame}: ${f.what}`).join(' · ')}` : '\n        flags: none'));
+  }
+  if (audio) {
+    writeFileSync(wavFile, Buffer.from(audio.wav, 'base64'));
+    writeFileSync(sfxFile, Buffer.from(audio.sfx, 'base64'));
+    written.audio = wavFile;
+    written.sfx = sfxFile;
+    note(`sound   ${wavFile} (${audio.seconds.toFixed(3)} s, peak ${audio.peak}) · ${basename(sfxFile)} (one-shots, peak ${audio.sfxPeak})`);
+  }
   else rmSync(frames, { recursive: true, force: true });
   note(`\nerrors  ${pageErrors.length ? '\n' + pageErrors.join('\n') : 'none'}`);
   if (!dry) note(`\nvideo   ${out} (${(statSync(out).size / 1e6).toFixed(1)} MB, ${seconds} s @ ${fps} fps, ${W}x${H}, rendered in ${((Date.now() - tStart) / 1000).toFixed(0)} s)`);
+  if (Object.keys(missing).length) note(`\nmissing ${Object.entries(missing).map(([k, v]) => `${k}: ${v}`).join('\n        ')}`);
   writeFileSync(logFile, log.join('\n') + '\n');
   console.log(`log     ${logFile}`);
+  written.log = logFile;
+  if (!dry && existsSync(out)) written.video = out;
+  if (existsSync(sheetFile) && !flag('no-sheet')) written.sheet = sheetFile;
+  // requested = the MP4 (not --dry), the log, and what this build supports (events; sound unless --no-audio)
+  const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', wantAudio && hasAudio && !written.audio && 'audio'].filter(Boolean);
+  for (const k of need) missing[k] ??= 'not written';
+  result({ ok: need.length === 0, ...written, missing: Object.keys(missing).length ? missing : undefined });
+  exitCode = need.length ? 3 : 0;
   if (!dry && !flag('no-open')) {
     const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
     spawn(opener, [out], { detached: true, stdio: 'ignore' }).unref();
   }
 }
 
-main().catch((e) => {
-  cleanup();
-  if (log.length) {
-    try {
-      writeFileSync(logFile, log.join('\n') + '\n\nFAILED: ' + (e?.stack || e) + '\n');
-    } catch {
-      /* no log */
+main().then(
+  () => process.exit(exitCode),
+  (e) => {
+    cleanup();
+    const stop = e instanceof StrictStop;
+    if (framesDir && !flag('keep-frames')) rmSync(framesDir, { recursive: true, force: true });
+    if (log.length) {
+      try {
+        writeFileSync(logFile, log.join('\n') + (stop ? '\n\nSTOPPED (--strict): ' + e.message : '\n\nFAILED: ' + (e?.stack || e)) + '\n');
+      } catch {
+        /* no log */
+      }
     }
-  }
-  fail(String(e?.message || e));
-});
+    fail(String(e?.message || e), stop ? 2 : 1);
+  },
+);
