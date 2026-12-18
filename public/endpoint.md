@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1213 · 2026-12-18
+Endpoint version: 1214 · 2026-12-18
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15872,6 +15872,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1214 · 2026-12-18:** Fix: a gigafactory robot arm whose car vanished mid-reach no longer throws an error every frame (it also stopped film takes made with --strict near a gigafactory).
 
 - **v1213 · 2026-12-18:** Recorder v2 (Z13): every take now also writes <name>.events.json (every visible event on its exact MP4 frame: explosions, lightning strikes, engines, torn parts, breakups, crashes, with subject, part, screen position, size, cause, running counts, the biggest moment and flags for shots never to use) and <name>.wav / <name>.sfx.wav (the game's own sound effects, rendered offline and sample-aligned with the frames). New flags --strict, --seed, --sound-sync, --music, --voices, --no-audio, --load-timeout; the last stdout line is JSON with every output path. New command: bombs N on spawned | at X Z (N bombs onto one spot, counted exactly). Guide: docs/FILMING.md. Also fixes the frozen tsunami wave's shader error.
 

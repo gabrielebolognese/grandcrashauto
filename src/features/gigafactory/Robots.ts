@@ -262,8 +262,8 @@ export class Robots {
         return;
       }
       case 'reach': {
-        const h = a.held!;
-        if (!this.heldPos(h, _p)) {
+        const h = a.held;
+        if (!h || !this.heldPos(h, _p)) { // T0 hook (Z13): held can be cleared while reaching (page error under film --strict)
           this.release(p, a, null);
           return;
         }
@@ -488,8 +488,8 @@ export class Robots {
 
   /** Every frame while held: the car hangs under the tool (spinning a little). */
   private carry(p: Plant, a: Arm, dt: number): void {
-    const h = a.held!;
-    if (a.mode === 'reach') return;
+    const h = a.held;
+    if (!h || a.mode === 'reach') return; // T0 hook (Z13): nothing held any more
     p.toWorld(a.tx, a.ty - h.drop, a.tz, _p);
     _q.setFromAxisAngle(_n, h.spin * dt);
     h.q.premultiply(_q);
