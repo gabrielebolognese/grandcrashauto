@@ -18,6 +18,10 @@ commands §6, proven scenes §8, the text view §9, the recorder §10, limits §
   On an older build the recorder still films, but writes no `events.json` / `.wav` and says so in `missing`.
 - The dev server must already be running (`npm run dev` in the game checkout, port 5999). The first page load after
   the server starts compiles every module and can take 1–3 minutes; later loads take ~20–60 s.
+- On the dev server `gca.version` / `gca.build` are baked when the server starts (code changes reload live, the
+  numbers don't): after new lands they can lag behind `public/endpoint.md` until the server restarts. The features
+  themselves are live. `npm run build` + `npx vite preview --port <port>` serves a static build (lighter page) if
+  you prefer: then pass `--url http://localhost:<port>/`.
 
 ## 2. The recorder
 
@@ -36,7 +40,7 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--quality low\|medium\|high` | medium | keep medium |
 | `--preroll S` | 0.6 | game seconds played before frame 0 (not in the video, not in the WAV) |
 | `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
-| `--strict` | | a scene command replying `error…` or any page error stops the take: only the `.txt` (with the error), exit 2 |
+| `--strict` | | a scene command replying `error…` or a page error after the scene started stops the take: only the `.txt` (with the error), exit 2. The game's "worker stopped answering" notice (a busy machine) does not count |
 | `--seed N` | | seeded `Math.random` in the page: takes come out much closer (§8) |
 | `--sound-sync` | | no speed-of-sound delay: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · include the game music · include people's screams / shouts |

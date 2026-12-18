@@ -21,8 +21,9 @@
  *   --log-every 1         game seconds between state snapshots in the .txt timeline
  *   --chrome <path>       browser executable (else CHROME_PATH, else Chrome / Edge in the usual places)
  *   --load-timeout 300    seconds to wait for the game to boot (exit 1 after that)
- *   --strict              a scene command that replies "error…" or a page error stops the take: only the .txt is
- *                         written (with the error) and the exit code is 2
+ *   --strict              a scene command that replies "error…" or a page error (after the scene started; the game's
+ *                         "worker stopped answering" notice excepted) stops the take: only the .txt is written (with
+ *                         the error) and the exit code is 2
  *   --seed N              seeded randomness in the page (debris, sparks, bomb spread…): a rehearsal and its take with
  *                         the same seed come out much closer (not identical: physics + streaming timing still vary)
  *   --no-audio            no sound render (.wav / .sfx.wav)       --music  include the game's music in the .wav
@@ -120,6 +121,7 @@ const missing = {};
 let exitCode = 0;
 let checkStrict = () => {};
 let framesDir = null;
+let sceneErrors0 = 0;
 const round3 = (v) => Math.round(v * 1000) / 1000;
 const SLOTS = Number(process.env.SMOKE_SLOTS || 1);
 let lockPath = null;
@@ -303,7 +305,10 @@ async function main() {
     if (!strict) return;
     const bad = (cmds || []).find((c) => !c.ok);
     if (bad) throw new StrictStop(`--strict: "${bad.cmd}" replied "${bad.reply}" (game clock ${bad.gameT} s, ${where})`);
-    if (pageErrors.length) throw new StrictStop(`--strict: page error (${where}): ${pageErrors[0]}`);
+    // page errors since the scene started; the game's "worker stopped answering" notice (a busy machine: it carries on
+    // on the main thread) is not fatal
+    const pe = pageErrors.slice(sceneErrors0).filter((e) => !/worker stopped answering/.test(e));
+    if (pe.length) throw new StrictStop(`--strict: page error (${where}): ${pe[0]}`);
   };
   cdp.listeners.push((msg) => {
     if (msg.sessionId !== sessionId) return;
@@ -371,6 +376,7 @@ async function main() {
       note(`sound   ${r} · bakes ready in ${((Date.now() - ta) / 1000).toFixed(1)} s`);
     }
   } else if (wantAudio) missing.audio = 'this game build has no offline sound (older than endpoint v' + MIN_VERSION + ')';
+  sceneErrors0 = pageErrors.length;
   const reply = await js(`gca.do(${JSON.stringify(scene)})`);
   note('\n===== scene → game\n' + reply);
   checkStrict(await sceneCommands(), 'the scene');
@@ -388,7 +394,7 @@ async function main() {
   const stills = [];
   const tStart = Date.now();
   for (let i = 0; i < total; i++) {
-    if (strict && (i % 10 === 0 || pageErrors.length)) checkStrict(await sceneCommands(), `shot ${(i / fps).toFixed(2)} s`);
+    if (strict && (i % 10 === 0 || pageErrors.length > sceneErrors0)) checkStrict(await sceneCommands(), `shot ${(i / fps).toFixed(2)} s`);
     if (i % every === 0) note(`\n===== shot ${(i / fps).toFixed(1)} s\n` + (await js('gca.state()')));
     const grab = !dry || sheetAt.has(i);
     if (grab) {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1214 · 2026-12-18
+Endpoint version: 1215 · 2026-12-18
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15872,6 +15872,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1215 · 2026-12-18:** Recorder: --strict now stops a take only for scene command errors and page errors after the scene started (boot-time messages and the game's 'worker stopped answering' notice on a busy machine no longer stop it). FILMING.md: the dev server bakes gca.version / gca.build when it starts; a static build (npm run build + vite preview) also works.
 
 - **v1214 · 2026-12-18:** Fix: a gigafactory robot arm whose car vanished mid-reach no longer throws an error every frame (it also stopped film takes made with --strict near a gigafactory).
 
