@@ -576,6 +576,15 @@ export class Sfx {
 
   /** Original car-alarm pattern: two-tone → sweeps → pulses. ref / maxDist: far alarms (traffic pileups). */
   alarm(pos: Vec3Like, ref = 10, maxDist?: number): void {
+    if (this.noAlarms) {
+      // Z13: a film take without --alarms: an audible car alarm is counted (and its cooldown runs, as when it plays)
+      // but never voiced: no voice, no nodes, nothing in the mix
+      this.listener.calc(pos, this.sp, ref, maxDist);
+      if (this.sp.gain < 0.002) return;
+      this.lastAlarmT = this.now;
+      this.count('alarmLeftOut');
+      return;
+    }
     const C = CONFIG.audio.impacts;
     const v = this.voice('sfx', 4, pos, { send: 0.2, ref, maxDist });
     if (!v) return;
@@ -704,6 +713,8 @@ export class Sfx {
 
   /** Z13: film sound leaves people's vocals (screams, oofs) out unless the recorder asks for them. */
   noVocals = false;
+  /** Z13: film sound leaves car alarms (every alarm() call) out unless the recorder asks for them (--alarms). */
+  noAlarms = false;
 
   vocal(pos: Vec3Like, kind: VocalKind, delay = 0, gainMul = 1): void {
     if (this.noVocals) return;

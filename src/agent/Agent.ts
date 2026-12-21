@@ -299,7 +299,7 @@ export class Agent implements IAgent, ICommands {
          * once the bakes are in, end() after the last frame → base64 WAVs { wav, sfx } (16-bit 48 kHz stereo).
          */
         audio: {
-          begin: (o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }) => ctx.audio.filmAudioBegin?.(o) ?? 'error: no offline audio in this build',
+          begin: (o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }) => ctx.audio.filmAudioBegin?.(o) ?? 'error: no offline audio in this build',
           ready: () => ctx.audio.filmAudioReady?.() ?? false,
           end: () => ctx.audio.filmAudioEnd?.() ?? Promise.resolve(null),
         },

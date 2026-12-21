@@ -1654,7 +1654,24 @@ export class Audio implements IAudio {
   /** Z13 --sound-sync: the speed of sound before the take (sounds start on their event's frame meanwhile). */
   private filmSos: number | null = null;
 
-  filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }): string {
+  /** Z13: car alarms the feature synths (parking decks, heavy machines) played / left out during this take. */
+  private filmAlarms = { played: 0, leftOut: 0 };
+
+  /**
+   * Z13: may a car-alarm sound play now? Always true in the game; false only while a film take records without
+   * --alarms (the caller then skips its alarm SOUND only: lights, events and counters stay). Counted for the take.
+   */
+  carAlarmSound(): boolean {
+    if (!this.film || this.film.finished) return true;
+    if (this.sfx?.noAlarms) {
+      this.filmAlarms.leftOut++;
+      return false;
+    }
+    this.filmAlarms.played++;
+    return true;
+  }
+
+  filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string {
     if (this.film) return 'error: film sound already recording';
     if (this.ac) return 'error: a live AudioContext exists (film sound needs a fresh headless page)';
     const OAC = (window as unknown as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
@@ -1720,12 +1737,14 @@ export class Audio implements IAudio {
     if (!o.music) m.buses.music.vol.disconnect();
     if (!o.ui) m.buses.ui.vol.disconnect();
     this.sfx.noVocals = !o.voices;
+    this.sfx.noAlarms = !o.alarms;
+    this.filmAlarms = { played: 0, leftOut: 0 };
     if (o.sync) {
       this.filmSos = CONFIG.audio.speedOfSound;
       CONFIG.audio.speedOfSound = 1e7; // no travel delay: every sound on its event's frame
     }
     this.unlocked = true;
-    return `film sound: ${total} frames @ ${fps} fps (${skip} preroll), 48 kHz${o.music ? ' + music' : ''}${o.sync ? ', sound-sync (no travel delay)' : ''}`;
+    return `film sound: ${total} frames @ ${fps} fps (${skip} preroll), 48 kHz${o.music ? ' + music' : ''}${o.alarms ? ' + car alarms' : ''}${o.sync ? ', sound-sync (no travel delay)' : ''}`;
   }
 
   filmAudioReady(): boolean {
@@ -1761,11 +1780,14 @@ export class Audio implements IAudio {
     });
   }
 
-  async filmAudioEnd(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number } | null> {
+  async filmAudioEnd(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number; alarms: { played: number; leftOut: number } } | null> {
     const f = this.film;
     if (!f) return null;
     if (!f.finished) await this.filmFinish();
     const buf = f.buffer!;
+    // car alarms over the whole render (preroll included): Sfx.alarm voices + the feature synths'
+    const sc = this.sfx?.counts ?? {};
+    const alarms = { played: (sc.alarm ?? 0) + this.filmAlarms.played, leftOut: (sc.alarmLeftOut ?? 0) + this.filmAlarms.leftOut };
     // tear the offline graph down: the next real gesture builds a fresh live context
     if (this.filmSos !== null) {
       CONFIG.audio.speedOfSound = this.filmSos;
@@ -1809,7 +1831,7 @@ export class Audio implements IAudio {
     };
     const main = enc(0, 1);
     const sfx = enc(2, 3);
-    return { wav: main.b64, sfx: sfx.b64, seconds: n / f.sr, peak: Math.round(main.peak * 1000) / 1000, sfxPeak: Math.round(sfx.peak * 1000) / 1000 };
+    return { wav: main.b64, sfx: sfx.b64, seconds: n / f.sr, peak: Math.round(main.peak * 1000) / 1000, sfxPeak: Math.round(sfx.peak * 1000) / 1000, alarms };
   }
 
   dispose(): void {

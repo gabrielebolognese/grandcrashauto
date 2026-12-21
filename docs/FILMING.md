@@ -44,6 +44,7 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--seed N` | | seeded `Math.random` in the page: takes come out much closer (§8) |
 | `--sound-sync` | | no speed-of-sound delay: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · include the game music · include people's screams / shouts |
+| `--alarms` | off | include car alarms in `.wav` / `.sfx.wav` (left out by default, §4) |
 | `--load-timeout S` | 300 | seconds to wait for the game to boot |
 | `--log-every S` · `--no-sheet` · `--keep-frames` · `--no-open` · `--chrome path` | | as before (endpoint §10) |
 
@@ -83,7 +84,7 @@ smoke tests). Never run two recorders in parallel.
  "flags": [ { "frame": 230, "t": 7.667, "kind": "aircraft_structure", "what": "aircraft crashed into a building", "where": { "…": "…" } } ],
  "counts": { "engine_explode": 2 },
  "prerollEvents": [],
- "audio": { "file": "x.wav", "sfx": "x.sfx.wav", "sampleRate": 48000, "channels": 2, "bits": 16, "seconds": 15, "peak": 0.84, "sfxPeak": 0.99, "music": false, "voices": false, "soundSync": true },
+ "audio": { "file": "x.wav", "sfx": "x.sfx.wav", "sampleRate": 48000, "channels": 2, "bits": 16, "seconds": 15, "peak": 0.84, "sfxPeak": 0.99, "music": false, "voices": false, "alarms": false, "carAlarms": { "played": 0, "leftOut": 6 }, "soundSync": true },
  "pageErrors": []
 }
 ```
@@ -132,6 +133,15 @@ Flags in the preroll also count. The game cannot see real-world text or brands (
   the same however slow the machine is. Mixed as in the game, for the film camera (the listener).
 - **Left out by default:** the music bus (`--music` adds it), the UI bus (clicks, cockpit warning tones, the ear
   ring), people's vocals (screams, oofs; `--voices` adds them). There are no spoken voice lines in the game.
+- **Car alarms are left out by default** (`--alarms` puts them back): every parked / traffic car alarm the take
+  would sound, whatever set it off (a blast or bomb front, a hard hit, lightning or hail on a car, a parking deck's
+  alarm wave, a heavy machine's quake, a traffic pileup, the far alarms of a mayhem-level city, a falling crown, the
+  exodus jam's alarm wave and arming chirps). Only the sound goes: hazard lights, events and every other sound
+  (explosions, debris, collapses, fire) are the same as with `--alarms`. `events.json` `audio.alarms` = the flag,
+  `audio.carAlarms` = `{ played, leftOut }` over the whole render (preroll included). Not car alarms, so still in:
+  sirens (police / ambulance / fire, air-raid poles, the demolition siren), the cockpit alarm whoop and master
+  caution of a breaking airliner, the emergency-alert phone tone, the mall lockdown siren, the breach klaxon, the
+  shredder's overload beeps, stuck car horns.
 - **Distance delay:** like the game, sound travels at 343 m/s (a bolt 700 m away thunders 2 s later); close blasts
   also have an immediate crack. `--sound-sync` removes the delay for the take: everything lands on its frame.
 - `.sfx.wav`: one-shots only = the sfx bus (post volume) + feature synths (weapons, whistles), through their own

@@ -99,6 +99,8 @@ export function alarms(ctx: GameContext, at: THREE.Vector3 | null, n: number, se
   const { ac, dest } = o;
   const g0 = 0.07 * gainFor(ctx, at, 80);
   if (g0 < 0.004) return;
+  // T0 hook (Z13): a film take without --alarms leaves the car-alarm sound out (hazards and events stay)
+  if (ctx.audio.carAlarmSound?.() === false) return;
   const voices = Math.min(3, n);
   for (let v = 0; v < voices; v++) {
     const t = ac.currentTime + 0.15 + v * 0.37 + Math.random() * 0.2;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1217 · 2026-12-18
+Endpoint version: 1218 · 2026-12-21
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -486,6 +486,7 @@ KEYS    …
 | `--seed N` | | seeded randomness in the page: a rehearsal and its take come out much closer (not identical) |
 | `--sound-sync` | | no speed-of-sound delay in the `.wav`: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · add the game's music · add people's screams / shouts (both left out by default) |
+| `--alarms` | | add car alarms to the `.wav` / `.sfx.wav` (left out by default; only their sound: hazard lights and every other sound stay) |
 | `--load-timeout S` | 300 | seconds to wait for the game to boot |
 
 **What it writes** (next to the video):
@@ -498,7 +499,7 @@ KEYS    …
   never to use (an aircraft touching a tower / city building, a person leaving an aircraft, a person hit).
 - `.wav` + `.sfx.wav` (v1213+): the game's own sound, 48 kHz 16-bit stereo, exactly as long as the video and
   sample-aligned (a sound triggered on frame N starts at N / fps s), rendered offline frame by frame. No music,
-  UI sounds or voices unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
+  UI sounds, voices or car alarms unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
 - Also with `--dry` (all but the MP4). The last stdout line is one JSON object with every output path:
   `{"ok":true,"video":…,"events":…,"audio":…,"sfx":…,"sheet":…,"log":…}`. Exit 0 = every requested file written,
   1 = setup / load failure, 2 = `--strict` stopped the take, 3 = an output is missing.
@@ -15853,7 +15854,8 @@ cause, running counts, bomb n of N), the scene's commands with game time and `ok
 `biggest` moment and **`flags`** for shots never to use (an aircraft touching a tower or a city building, a person
 leaving an aircraft, a person hit); and **`<name>.wav`** + **`<name>.sfx.wav`**, the game's own sound effects rendered
 offline frame by frame (48 kHz 16-bit stereo, exactly as long as the video, sample-aligned). New recorder flags:
-`--strict`, `--seed N`, `--sound-sync`, `--music`, `--voices`, `--no-audio`, `--load-timeout`; the last stdout line is
+`--strict`, `--seed N`, `--sound-sync`, `--music`, `--voices`, `--alarms` (car alarms are left out of the sound unless
+given), `--no-audio`, `--load-timeout`; the last stdout line is
 a JSON object with every output path. Full guide: `docs/FILMING.md` in the game repository. Live play is unchanged.
 
 | Command | Effect |
@@ -15862,7 +15864,7 @@ a JSON object with every output path. Full guide: `docs/FILMING.md` in the game 
 | `filmlog` | is the film event log recording |
 
 JS (`gca`, used by the recorder): `gca.build` (the game's git commit), `gca.film.log.begin(fps) / mark() / end() /
-commands()`, `gca.film.seed(n)`, `gca.film.audio.begin({ fps, frames, skipFrames, music, voices, sync }) / ready() /
+commands()`, `gca.film.seed(n)`, `gca.film.audio.begin({ fps, frames, skipFrames, music, voices, alarms, sync }) / ready() /
 end()`; while sound records, `gca.film.frame()` / `advance()` return Promises.
 
 Filmable scene ("1 vs 10 vs 60 bombs", one take per round, `--vertical --preroll 4 --seconds 8 --sound-sync`):
@@ -15872,6 +15874,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1218 · 2026-12-21:** Recorder: car alarms are now left out of a take's .wav / .sfx.wav by default (parked cars set off by bomb and blast fronts, hard hits, lightning, hail, parking decks, quakes, pileups, the exodus wave); new flag --alarms puts them back. Only their sound goes: hazard lights, events and every other sound are unchanged, and nothing changes in the game. events.json audio block: alarms (the flag) and carAlarms { played, leftOut }.
 
 - **v1217 · 2026-12-18:** events.json: a lightning strike is logged on the frame its flash is first drawn (one frame after the bolt connects); a wreck's cook-offs belong to the plane that broke up (no phantom second jet); duplicate cook-off entries merged; subjects get brokenUpFrame. FILMING.md: updated jet recipes, how to use the sync check.
 

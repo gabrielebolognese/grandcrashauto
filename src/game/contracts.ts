@@ -935,9 +935,14 @@ export interface IAudio extends GameSystem {
   /**
    * Z13 · film sound (public/endpoint/film.mjs): the whole mix rebuilt on an OfflineAudioContext that renders exactly
    * one frame (fps) per film step. `frames` = every film step to come (preroll + shot), `skipFrames` = the preroll cut
-   * from the front. Music / ui bus / NPC vocals are left out unless asked. Only without a live AudioContext (headless).
+   * from the front. Music / ui bus / NPC vocals / car alarms are left out unless asked. Only without a live AudioContext (headless).
    */
-  filmAudioBegin?(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; ui?: boolean; sync?: boolean }): string;
+  filmAudioBegin?(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string;
+  /**
+   * Z13: may a car-alarm SOUND play now? Always true in the game; false only while a film take records without
+   * `--alarms`. Feature synths that voice a car alarm themselves skip just the sound when it says false.
+   */
+  carAlarmSound?(): boolean;
   /** Z13: the bakes the mix needs are in (start the scene). */
   filmAudioReady?(): boolean;
   /** Z13: recording film sound now. */
@@ -945,7 +950,7 @@ export interface IAudio extends GameSystem {
   /** Z13: after a film step: render up to the end of that frame (null when not recording). */
   filmAudioStep?(): Promise<void> | null;
   /** Z13: render the rest, tear the offline graph down → base64 16-bit WAVs: full mix + one-shots (sfx bus + feature synths). */
-  filmAudioEnd?(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number } | null>;
+  filmAudioEnd?(): Promise<{ wav: string; sfx: string; seconds: number; peak: number; sfxPeak: number; alarms?: { played: number; leftOut: number } } | null>;
 }
 
 // ─────────────────────────────── garage (src/ui/garage) ──────────────────────────

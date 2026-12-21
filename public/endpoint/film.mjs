@@ -28,6 +28,8 @@
  *                         the same seed come out much closer (not identical: physics + streaming timing still vary)
  *   --no-audio            no sound render (.wav / .sfx.wav)       --music  include the game's music in the .wav
  *   --voices              include people's screams / shouts in the .wav (left out by default)
+ *   --alarms              include car alarms in the .wav / .sfx.wav (left out by default: parked cars set off by
+ *                         blasts, crashes, lightning, parking decks, quakes, pileups, the exodus wave)
  *   --sound-sync          no speed-of-sound delay: every sound starts on its event's frame (default: like the game,
  *                         a boom 340 m away is heard 1 s after its flash; events.json gives each event's boomT)
  *
@@ -367,7 +369,7 @@ async function main() {
   else missing.events = 'this game build has no event log (older than endpoint v' + MIN_VERSION + ')';
   let audioOn = false;
   if (wantAudio && hasAudio) {
-    const r = await js(`gca.film.audio.begin(${JSON.stringify({ fps, frames: prerollFrames + total, skipFrames: prerollFrames, music: flag('music'), voices: flag('voices'), sync: flag('sound-sync') })})`);
+    const r = await js(`gca.film.audio.begin(${JSON.stringify({ fps, frames: prerollFrames + total, skipFrames: prerollFrames, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), sync: flag('sound-sync') })})`);
     if (String(r).startsWith('error')) missing.audio = String(r);
     else {
       audioOn = true;
@@ -459,7 +461,7 @@ async function main() {
       flags: logData.flags || [],
       counts: logData.counts || {},
       prerollEvents: logData.prerollEvents || [],
-      audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), soundSync: flag('sound-sync') } : null,
+      audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), carAlarms: audio.alarms ?? null, soundSync: flag('sound-sync') } : null,
       pageErrors,
     };
     writeFileSync(eventsFile, JSON.stringify(doc, null, 1) + '\n');
@@ -474,7 +476,8 @@ async function main() {
     writeFileSync(sfxFile, Buffer.from(audio.sfx, 'base64'));
     written.audio = wavFile;
     written.sfx = sfxFile;
-    note(`sound   ${wavFile} (${audio.seconds.toFixed(3)} s, peak ${audio.peak}) · ${basename(sfxFile)} (one-shots, peak ${audio.sfxPeak})`);
+    note(`sound   ${wavFile} (${audio.seconds.toFixed(3)} s, peak ${audio.peak}) · ${basename(sfxFile)} (one-shots, peak ${audio.sfxPeak})` +
+      (audio.alarms ? ` · car alarms ${audio.alarms.played} played, ${audio.alarms.leftOut} left out${flag('alarms') ? '' : ' (--alarms keeps them)'}` : ''));
   }
   else rmSync(frames, { recursive: true, force: true });
   note(`\nerrors  ${pageErrors.length ? '\n' + pageErrors.join('\n') : 'none'}`);

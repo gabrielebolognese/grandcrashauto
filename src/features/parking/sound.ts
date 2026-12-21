@@ -84,6 +84,8 @@ export class ParkSound {
   /** One car alarm (4 patterns: whoop sweep, two-tone, fast chirp, siren), ~2–3 s. */
   alarm(p: THREE.Vector3, pattern: number): void {
     if (!this.ready()) return;
+    // T0 hook (Z13): a film take without --alarms leaves the car-alarm sound out (the wave's lights stay)
+    if (this.ctx.audio.carAlarmSound?.() === false) return;
     const { gain, pan } = this.place(p, 70);
     const dur = 2.2 + (pattern % 2) * 0.8;
     const g = this.voice(gain * PARKING.alarm.volume, pan, dur, true);
