@@ -10,7 +10,8 @@
  * through the source map segments (approximate: the bytes from one mapped segment to the next belong to its source).
  * Directories: src/<module> (src/features/<name>, src/ui/<part>, src/world/<part>), node_modules/<package>.
  * Writes perf/bundle.json and appends a "bundle" line to perf/history.jsonl. Initial = what index.html loads
- * (entry + modulepreload + css); lazy = chunks only fetched on demand.
+ * (entry + modulepreload + css), with the change since the last recorded build; which on-demand modules leak back into
+ * the first load: scripts/perf/graph.mjs (no build); lazy = chunks only fetched on demand.
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, statSync, writeFileSync, appendFileSync, existsSync, mkdirSync } from 'node:fs';
@@ -144,6 +145,10 @@ const report = {
   chunks: chunks.slice(0, 40),
   dirs: dirList.slice(0, 120),
 };
+let before = null;
+try {
+  before = JSON.parse(readFileSync(join(root, 'perf', 'bundle.json'), 'utf8')); // the last recorded build: deltas below
+} catch {}
 mkdirSync(join(root, 'perf'), { recursive: true });
 writeFileSync(join(root, 'perf', 'bundle.json'), JSON.stringify(report, null, 1));
 appendFileSync(
@@ -156,6 +161,15 @@ if (has('json')) {
   process.exit(0);
 }
 console.log(`bundle @ ${commit}: total ${MB(total)} (gzip ${MB(totalGz)}) · initial ${MB(initBytes)} (gzip ${MB(initGz)}, ${initial.size} files) · lazy gzip ${MB(totalGz - initGz)}`);
+const mainJs = chunks.filter((c) => c.initial && c.kind === 'js' && !/^assets\/rapier-/.test(c.file)).reduce((n, c) => n + c.gzip, 0);
+console.log(`targets (docs/part4/Z12.md): initial ≤ 8 MB gzip ${initGz <= 8 * 1048576 ? 'OK' : 'OVER'} · game JS without Rapier ≤ 2.5 MB gzip ${mainJs <= 2.5 * 1048576 ? 'OK' : 'OVER'} (${MB(mainJs)})`);
+if (before) {
+  const d = (now, was) => `${now >= was ? '+' : '−'}${(Math.abs(now - was) / 1024).toFixed(0)} kB`;
+  console.log(`since ${before.commit} (${String(before.date).slice(0, 10)}): initial gzip ${d(initGz, before.initial.gzip)} · total gzip ${d(totalGz, before.total.gzip)}`);
+  const was = new Map(before.dirs.map((x) => [x.dir, x.initial]));
+  const moved = dirList.map((x) => ({ dir: x.dir, n: x.initial - (was.get(x.dir) ?? 0), known: was.has(x.dir) })).filter((x) => x.known && Math.abs(x.n) > 10240);
+  for (const x of moved.sort((a, b) => a.n - b.n).slice(0, 12)) console.log(`  first load ${d(x.n, 0).padStart(9)}  ${x.dir}`);
+}
 console.log('\nchunks (minified · gzip · initial):');
 for (const c of chunks.slice(0, 14)) console.log(`  ${KB(c.bytes)} ${KB(c.gzip)}  ${c.initial ? 'init' : 'lazy'}  ${c.file}${c.top.length ? '  ← ' + c.top.slice(0, 3).map((t) => `${t.dir} ${(t.bytes / 1024).toFixed(0)}k`).join(', ') : ''}`);
 console.log(`\ntop ${TOP} source directories (minified bytes, approx; initial part):`);

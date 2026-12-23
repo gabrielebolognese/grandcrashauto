@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem } from '../../game/registry';
-import { registerLayoutPart } from '../editor/Library';
+import { registerLayoutPart } from '../editor/parts';
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { VC } from './config';
 import { RUB_ACTION, VoidSystem, type VoidApi } from './Void';

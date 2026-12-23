@@ -17,6 +17,7 @@ import type { MountLoadout, MountPreset, MountSlot } from '../../features/mounts
  */
 export class Garage implements IGarage, GarageHost {
   readonly name = 'garage';
+  readonly ready = true;
   isOpen = false;
 
   private build: CarBuild = stockBuild('coupe');

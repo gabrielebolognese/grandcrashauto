@@ -9,7 +9,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
-import { StruggleSystem } from './Clash';
+import type { StruggleSystem } from './Clash';
 import { STRUGGLE } from './config';
 import './types';
 
@@ -23,31 +23,38 @@ registerFeature({
   // after the hero (−2), its beams (−1.5) and the rival (−1.2): both beams have stepped this tick (their origins are
   // fresh); the finisher's setPose lands after the hero's own step
   order: -1.1,
-  create: (ctx: GameContext) => {
-    const s = new StruggleSystem(ctx);
-    sys = s;
-    const P = ['hero'] as const;
-    // phone: MASH replaces FIRE during a lock (hold = 7 taps/s with "hold to push"), FINISH replaces ALT when offered
-    ctx.ui.addButton({
-      id: 'heroStruggle.mash', slot: 'fire', label: 'MASH', icon: '👊', modes: P, touchOnly: true, priority: 20,
-      visible: () => s.locked,
-      onHold: (down) => s.touchHold(down),
-    });
-    ctx.ui.addButton({
-      id: 'heroStruggle.finishTouch', slot: 'alt', label: 'FINISH', icon: '☄', modes: P, touchOnly: true, priority: 20,
-      visible: () => s.finishReady(),
-      onPress: () => {
-        s.finish('auto');
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { StruggleSystem } = await import('./Clash');
+    return {
+      default: (ctx: GameContext) => {
+        const s = new StruggleSystem(ctx);
+        sys = s;
+        const P = ['hero'] as const;
+        // phone: MASH replaces FIRE during a lock (hold = 7 taps/s with "hold to push"), FINISH replaces ALT when offered
+        ctx.ui.addButton({
+          id: 'heroStruggle.mash', slot: 'fire', label: 'MASH', icon: '👊', modes: P, touchOnly: true, priority: 20,
+          visible: () => s.locked,
+          onHold: (down) => s.touchHold(down),
+        });
+        ctx.ui.addButton({
+          id: 'heroStruggle.finishTouch', slot: 'alt', label: 'FINISH', icon: '☄', modes: P, touchOnly: true, priority: 20,
+          visible: () => s.finishReady(),
+          onPress: () => {
+            s.finish('auto');
+          },
+        });
+        ctx.ui.addButton({
+          id: 'heroStruggle.finish', slot: 'context', label: 'FINISH · LMB + RMB (J + I)', icon: '☄', modes: P, priority: 30,
+          visible: () => !ctx.quality.isMobile && s.finishReady(),
+          onPress: () => {
+            s.finish('auto');
+          },
+        });
+        return s;
       },
-    });
-    ctx.ui.addButton({
-      id: 'heroStruggle.finish', slot: 'context', label: 'FINISH · LMB + RMB (J + I)', icon: '☄', modes: P, priority: 30,
-      visible: () => !ctx.quality.isMobile && s.finishReady(),
-      onPress: () => {
-        s.finish('auto');
-      },
-    });
-    return s;
+    };
   },
 });
 

@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type Handoff, type Playable } from '../../game/registry';
-import { HeroSystem } from '../hero/HeroSystem';
-import { AtlasSystem } from './AtlasSystem';
+import type { HeroSystem } from '../hero/HeroSystem';
+import type { AtlasSystem } from './AtlasSystem';
 import './config';
 
 const NAME = 'heroAtlas';
@@ -29,16 +29,22 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2) and his forms (−1.6): our camera override + body clip are written before the C01 upload (0)
   order: -1.55,
-  create: (ctx: GameContext) => {
-    sys = new AtlasSystem(ctx);
-    ctx.features.heroAtlas = sys;
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { AtlasSystem } = await import('./AtlasSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new AtlasSystem(ctx);
+        ctx.features.heroAtlas = sys;
+        return sys;
+      },
+    };
   },
 });
 
 function heroSys(ctx: GameContext): HeroSystem | null {
-  const h = ctx.features.hero;
-  return h instanceof HeroSystem ? h : null;
+  return (ctx.features.hero as HeroSystem | undefined) ?? null; // Z12: only H01 registers 'hero' (no runtime import of its chunk)
 }
 
 // Become ▸ Characters ▸ "Kestrel (Atlas form)": the hero, already grown where the camera is

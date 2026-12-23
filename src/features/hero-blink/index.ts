@@ -8,7 +8,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex } from '../../game/registry';
-import { BlinkSystem } from './BlinkSystem';
+import type { BlinkSystem } from './BlinkSystem';
 import './config';
 import './types';
 
@@ -21,9 +21,16 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2), H04 (−1.6), H02 (−1.5), H03 (−1.4); before the ragdolls (−1): wake throws land in their step
   order: -1.3,
-  create: (ctx: GameContext) => {
-    sys = new BlinkSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { BlinkSystem } = await import('./BlinkSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new BlinkSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

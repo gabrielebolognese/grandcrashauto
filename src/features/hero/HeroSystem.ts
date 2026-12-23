@@ -590,6 +590,7 @@ export class HeroSystem implements FeatureSystem, IHero {
     this.fxs.init();
     const ev = ctx.events;
     this.applyCustomLook();
+    this.modeNow = ctx.game.mode; // T1 hook (Z12): he may join while you already drive or fly
     this.offs.push(
       ev.on('characters.look', ({ kind }) => kind === 'hero' && this.applyCustomLook()),
       ev.on('originShift', ({ delta }) => {

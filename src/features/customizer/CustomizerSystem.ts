@@ -13,7 +13,7 @@ export interface SavedChar {
   createdAt: number;
 }
 
-interface CzSave {
+export interface CzSave {
   slots: SavedChar[];
   /** The editor's working look (code), null = none yet. */
   current: string | null;

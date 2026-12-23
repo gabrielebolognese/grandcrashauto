@@ -7,7 +7,7 @@ import { BIOMES } from '../terrain/biomes/registry';
 import { RING_WORDS } from '../terrain/biomes/types';
 import { biomeSearchKm, findBiome as findBiomeSite, sampleBiome } from '../terrain/gen/field';
 import type { Pose } from '../world/types';
-import { MapScreen } from '../ui/map/MapScreen';
+import type { MapScreen } from '../ui/map/MapScreen';
 import { mapOverlays } from '../ui/map/overlays';
 import { compassOf, formatDistance } from './format';
 import { type GraphSource, NavGraph, type RawPath } from './NavGraph';
@@ -99,7 +99,7 @@ export class Nav implements INav {
     window.addEventListener('keydown', (e) => this.map?.onKey(e), true);
   }
 
-  init(): void {
+  async init(): Promise<void> {
     if (this.inited) return;
     this.inited = true;
     const { ctx } = this;
@@ -114,7 +114,12 @@ export class Nav implements INav {
     this.card = new TurnCard();
     const root = document.getElementById('ui-root') ?? document.body;
     root.append(this.card.el);
-    this.map = new MapScreen(this, ctx);
+    // T1 hook (Z12): the map screen is its own chunk (idle time after the title, the first open, or boot for recordings)
+    const fetchMap = async () => {
+      const { MapScreen } = await import('../ui/map/MapScreen');
+      this.map ??= new MapScreen(this, ctx);
+    };
+    ctx.lazy?.addChunk('map', 'map', fetchMap);
 
     ctx.events.on('originShift', ({ delta }) => {
       if (this.route) for (const p of this.route) {
@@ -140,6 +145,8 @@ export class Nav implements INav {
     ctx.events.on('stateChanged', () => this.updateCard());
     ctx.events.on('modeChanged', () => this.updateCard());
     this.refreshPois();
+    if (!ctx.lazy) await fetchMap();
+    else if (ctx.lazy.eager) await ctx.lazy.load('map');
   }
 
   // ─────────────────────────────── geometry helpers ───────────────────────────────
@@ -924,9 +931,13 @@ export class Nav implements INav {
   // ─────────────────────────────── map screen ───────────────────────────────
   openMap(): void {
     const { ctx } = this;
-    if (this.mapOpen || !this.map) return;
+    if (this.mapOpen) return;
     const st = ctx.game.state;
     if (st !== 'driving' && st !== 'paused') return;
+    if (!this.map) {
+      if (ctx.lazy?.pending('map')) void ctx.lazy.load('map', () => ctx.game.state === st && this.map && this.openMap());
+      return;
+    }
     // U02 slice C: no pause any more: the world runs at 10 % behind the map (MapScreen holds time + blocks input),
     // so planes, ships and explosion rings move live. Opened from the pause menu it stays paused.
     this.pausedByMap = false;

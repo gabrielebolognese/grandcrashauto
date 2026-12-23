@@ -1234,3 +1234,21 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - The perf step uses control/referee/perf-main.json, not perf/baseline.json (from 16 Dec, every merge would fail against it).
   - Limits: while the film pipeline records all day, browser steps wait (alert after 6 h) and merges only get typecheck + static. A
     running runner / referee keeps its old code until restarted.
+
+- **TODO-Z12** (2026-12-23): on-demand code + shorter boot. NOTHING run in a browser, no build: typecheck, reading, graph.mjs.
+  - `src/game/lazy.ts` (`ctx.lazy`): units = `firstUse` features (a `group` loads together, the member named like the group first)
+    + core chunks (`addChunk`: garage, map). `load(name, then)`: `then` runs BEFORE anything held goes on; `busy` = somebody waits.
+    Units: hero (14 features), editor, customizer (`bootIf`: a saved look or ?char=), flatworld, garage (LazyGarage), map (Nav.openMap).
+  - Gates: Agent.missingCode (by the command's `feature`; the queue holds, order kept, runDue after the load also when paused),
+    ControlManager.become / becomeNow + Swapper.become (sync callers get "becoming X: loading"), Teleporter.goNow (flat-*, `as`),
+    gateRegistry (Spawn cards, god items). `PlayableDef.needs` = other lazy features it hands over to (me.hero → hero).
+  - insertFeature puts a late feature at its sorted (slot, order, name) place in the sim order. ?agent / ?rec / ?debug / ?only: all
+    loaded and created before the init loop, as before; `&lazy` forces on-demand there (load.mjs uses it).
+  - A value import of a heavy file from any boot file undoes the split silently: `node scripts/perf/graph.mjs` (exit 1, `--why`).
+    So: HERO_DOC in hero/doc.ts, registerLayoutPart in editor/parts.ts, LAYER_IDS in ui/map/layers.ts, type imports in index.ts.
+    Still in the first load because others use them: hero/HeroBody, planeHit, Controller, hero-beams visuals / push, hero-orb/Sea.
+  - Boot: `compileEarly` right after fx.init (lights, fog, env map exist: same program keys), warmUp adds the rest and shows a count.
+    `ui.armStart` = tap on the loading screen; `readyBy` caps compile + settle at `CONFIG.perf.bootReadyCapS`. Not with autostart /
+    eager. `<html data-gca-boot>` = timings (initMs, armMs, earlyMs, earlyPrograms, latePrograms, compileWaitMs, notReady, readyMs):
+    a big `latePrograms` after the early pass would mean the keys differ (then the early pass is wasted work: remove it).
+  - Next candidates (biggest first-load folders): ships, audio, terrain/gen, highway, vehicle, fleet, eruption, neoncity, biome-*.

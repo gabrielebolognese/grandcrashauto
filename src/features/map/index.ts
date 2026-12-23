@@ -23,7 +23,7 @@ import type { NavPoi } from '../../nav/pois';
 import { BIOMES } from '../../terrain/biomes/registry';
 import { mapActionLabel, mapActions, runMapAction, type MapActionDef, type MapTarget, type MapTargetKind } from '../../ui/map/actions';
 import { EVENT_STYLE, gatherMarkers, mapEvents, mapHooks, mapMarkers, type MapEvent, type MapEventInput, type MapEventKind, type MapMarker } from '../../ui/map/live';
-import { LAYER_IDS, type MapLayers } from '../../ui/map/MapRenderer';
+import { LAYER_IDS, type MapLayers } from '../../ui/map/layers';
 import { mapOverlays } from '../../ui/map/overlays';
 import type { MapPickKind, MapPickOptions, MapPoint, PickLineCb, PickPointCb, PickTargetCb } from '../../ui/map/pick';
 import './builtins';
@@ -69,8 +69,9 @@ function openMap(ctx: GameContext): string | null {
   const n = nav(ctx);
   if (n.mapOpen) return null;
   if (ctx.game.state !== 'driving' && ctx.game.state !== 'paused') ctx.game.play();
+  const loading = ctx.lazy?.pending('map'); // Z12: the screen is its own chunk: Nav opens it the moment it is there
   n.openMap();
-  return n.mapOpen ? null : 'error: the map cannot open now';
+  return n.mapOpen || loading ? null : 'error: the map cannot open now';
 }
 
 /** Duck-typed LOCAL position of an event payload ({ position } or { pos }). */
@@ -116,6 +117,11 @@ class MapFeature implements FeatureSystem, MapApi {
   /** Open (remembering whether we did) and start a pick. */
   private startPick(kind: MapPickKind, kinds: readonly MapTargetKind[], cb: (r: unknown) => void, opts: MapPickOptions = {}): boolean {
     const n = nav(this.ctx);
+    const lazy = this.ctx.lazy;
+    if (lazy?.pending('map')) {
+      void lazy.load('map', () => this.startPick(kind, kinds, cb, opts)); // Z12
+      return true;
+    }
     const was = n.mapOpen;
     if (!was && openMap(this.ctx)) return false;
     const m = n.mapScreen;

@@ -31,13 +31,19 @@ export interface FeatureDef {
   create?(ctx: GameContext): FeatureSystem;
   /**
    * Z12 · load time: 'boot' (default) = created + inited at boot. 'firstUse' = the heavy code is a separate chunk:
-   * index.ts stays tiny and registers its registry entries (playables, spawnables, codex, commands) eagerly; their
-   * handlers call `await ctx.loadFeature?.('<name>')` first (≤ 300 ms on Wi-Fi: show a placeholder). The chunk is also
-   * prefetched in idle time 3 s after the title (not on save-data / 2g / 3g connections).
+   * index.ts stays tiny and registers its registry entries (playables, spawnables, codex, god items, commands) eagerly
+   * with `feature: '<name>'`: core loads the chunk before any of them runs (src/game/lazy.ts; code that calls the
+   * feature directly uses `ctx.lazy.load('<name>', then)`). Prefetched in idle time 3 s after the title (not on
+   * save-data / 2g / 3g links). ?agent / ?rec / ?debug / ?only create it at boot like any other (`?lazy` = don't).
    */
   load?: 'boot' | 'firstUse';
   /** Z12: the lazy module, e.g. `module: () => import('./Heavy')` whose default export is `(ctx) => FeatureSystem`. */
   module?: () => Promise<{ default: (ctx: GameContext) => FeatureSystem }>;
+  /** Z12: lazy features that only make sense together ('hero' = Kestrel + his 13 power packs): one loads, all load,
+   * the member named like the group first. */
+  group?: string;
+  /** Z12: load at boot anyway for this visit (a share link, a saved character that is worn from the first frame). */
+  bootIf?: (params: URLSearchParams, ctx: GameContext) => boolean;
 }
 
 /**
@@ -73,7 +79,8 @@ export function registerFeature(def: FeatureDef): void {
   defs.sort(compareFeatures);
 }
 
-function compareFeatures(a: FeatureDef, b: FeatureDef): number {
+/** Update order: slot, order, name. */
+export function compareFeatures(a: FeatureDef, b: FeatureDef): number {
   return SLOT_RANK[a.slot] - SLOT_RANK[b.slot] || (a.order ?? 0) - (b.order ?? 0) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 }
 

@@ -8,7 +8,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex } from '../../game/registry';
-import { ComboSystem } from './Combo';
+import type { ComboSystem } from './Combo';
 import './config';
 import './types';
 
@@ -22,9 +22,16 @@ registerFeature({
   // after the hero (−2: his step has run when we write his pose) and H02 (−1.5), before the ragdolls (−1: our throws
   // land in their step)
   order: -1.4,
-  create: (ctx: GameContext) => {
-    sys = new ComboSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { ComboSystem } = await import('./Combo');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new ComboSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

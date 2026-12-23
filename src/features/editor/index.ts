@@ -13,7 +13,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerPlayable } from '../../game/registry';
 import { registerEditorCommands } from './commands';
 import './config';
-import { Editor, type EditorState } from './Editor';
+import type { Editor, EditorState } from './Editor';
 import type { Layout } from './Layout';
 
 const NAME = 'editor';
@@ -63,10 +63,17 @@ registerFeature({
   // after the camera + walker + missiles: the free-fly camera composes last (it calls the rig's lateUpdate itself)
   slot: 'postCamera',
   order: -10,
-  create: (ctx: GameContext) => {
-    sys = new Editor(ctx);
-    ctx.features.editor = sys;
-    return sys;
+  load: 'firstUse', // Z12: its own chunk, fetched on first use / in idle time
+  bootIf: (params) => params.has('layout') || /[#&]layout=/.test(location.hash), // a shared scene opens at once
+  module: async () => {
+    const { Editor } = await import('./Editor');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new Editor(ctx);
+        ctx.features.editor = sys;
+        return sys;
+      },
+    };
   },
 });
 
@@ -129,5 +136,4 @@ registerAgentState(NAME, () => sys?.json() ?? { off: true });
 // G14: a bookmarked moment brings the open layout back (one `layout load GL…` line)
 registerBookmarkPart('layout', () => sys?.lib.bookmarkLine() ?? '');
 
-export { registerLayoutPart } from './Library';
-export { EditorCamera } from './EditorCamera';
+export { registerLayoutPart } from './parts';

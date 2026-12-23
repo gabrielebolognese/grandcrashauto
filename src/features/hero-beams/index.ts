@@ -9,7 +9,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex } from '../../game/registry';
-import { BeamsSystem } from './BeamsSystem';
+import type { BeamsSystem } from './BeamsSystem';
 import './config';
 import './types';
 
@@ -22,9 +22,16 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2: body + camera of this frame are written), before the ragdolls (−1) and the C01 pool (0)
   order: -1.5,
-  create: (ctx: GameContext) => {
-    sys = new BeamsSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { BeamsSystem } = await import('./BeamsSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new BeamsSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

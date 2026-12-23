@@ -1,3 +1,4 @@
+import { reportError } from '../core/debugOverlay';
 import './theme.css';
 import './ui.css';
 import './hud.css';
@@ -9,7 +10,7 @@ import { toggleFullscreen } from '../game/Game';
 import * as THREE from 'three';
 import type { GameContext, HudButtonHandle, HudButtonSpec, HudSlot, IUI, ModeCardData, ModeCardProvider, PlayerMode, ReticleState } from '../game/contracts';
 import type { Handoff } from '../game/registry';
-import { DebugPanel } from './debug/DebugPanel';
+import type { DebugPanel } from './debug/DebugPanel';
 import { h, isTouchPrimary } from './dom';
 import { installGestureGuards } from './gestures';
 import type { ConfirmOpts, Screen, UIHost } from './host';
@@ -252,8 +253,13 @@ export class UI implements IUI, UIHost {
     this.bindHudWake(root);
     this.installCoreModeCards();
     if (ctx.debug) {
-      this.debugPanel = new DebugPanel(this);
-      root.append(this.debugPanel.el);
+      // Z12: only ?debug downloads it
+      void import('./debug/DebugPanel')
+        .then(({ DebugPanel }) => {
+          this.debugPanel = new DebugPanel(this);
+          root.append(this.debugPanel.el);
+        })
+        .catch((err) => reportError('[ui] debug panel failed to load', err));
     }
     // U01: feature chips (⏱ slow-mo, 🎬 director…) live inside the top-centre cluster; the core playables' slot buttons
     const chips = this.slots.slotEl('chip');
@@ -297,6 +303,10 @@ export class UI implements IUI, UIHost {
     window.addEventListener(
       'keydown',
       (e) => {
+        if (this.bootHeld || this.state === 'boot') {
+          if (!e.repeat && !e.metaKey && !e.altKey && e.key !== 'Tab') this.earlyStart(); // Z12
+          if (this.armed) return;
+        }
         if (this.state === 'title' && !e.repeat && !e.metaKey && !e.altKey && e.key !== 'Tab') this.startFromTitle();
       },
       true,
@@ -344,6 +354,37 @@ export class UI implements IUI, UIHost {
   holdBoot(on: boolean): void {
     this.bootHeld = on;
     if (!on && this.state !== 'boot') this.boot?.hide();
+    if (!on && this.early && this.state === 'title') this.startFromTitle();
+  }
+
+  /** Z12: tapped on the loading screen (armStart): the title is skipped the moment the game is ready. */
+  private early = false;
+  private armed = false;
+  armStart(): void {
+    if (this.armed || !this.boot) return;
+    this.armed = true;
+    this.boot.arm(this.touchMode() || this.isMobile ? 'Tap to start' : 'Click or press any key', () => this.earlyStart());
+  }
+
+  private earlyStart(): void {
+    if (this.early || !this.armed || (this.state !== 'boot' && !this.bootHeld)) return;
+    this.early = true;
+    this.boot?.armed('Starting…');
+    // what only a real gesture may do happens now, not when the game is ready
+    this.startGesture();
+    try {
+      this.ctx.audio?.unlock();
+    } catch {
+      /* the first touch in the game unlocks it */
+    }
+  }
+
+  private startGesture(): void {
+    if (this.touchMode() || this.isMobile) {
+      if (fullscreenSupported() && !isFullscreen()) toggleFullscreen();
+      else lockLandscape();
+    }
+    if (this.ctx.settings.values.steeringMode === 'tilt' && this.tilt.permission === 'unknown') void this.tilt.request();
   }
 
   setLoading(progress: number, label: string): void {
@@ -510,11 +551,8 @@ export class UI implements IUI, UIHost {
   private startFromTitle(): void {
     if (this.state !== 'title') return;
     const { ctx } = this;
-    if (this.touchMode() || this.isMobile) {
-      if (fullscreenSupported() && !isFullscreen()) toggleFullscreen();
-      else lockLandscape();
-    }
-    if (ctx.settings.values.steeringMode === 'tilt' && this.tilt.permission === 'unknown') void this.tilt.request();
+    if (!this.early) this.startGesture();
+    this.early = false;
     try {
       ctx.audio?.ui?.('confirm');
     } catch {

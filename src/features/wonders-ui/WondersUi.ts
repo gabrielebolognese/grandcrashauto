@@ -371,7 +371,8 @@ export class WondersUi implements FeatureSystem, WondersUiApi {
       btn('🗺', 'Map', '', () => {
         this.closeCard();
         this.ctx.nav.openMap();
-        this.showOnMap(e);
+        if (this.ctx.lazy?.pending('map')) void this.ctx.lazy.load('map', () => this.showOnMap(e)); // T1 hook (Z12)
+        else this.showOnMap(e);
         return 'map';
       }),
     );

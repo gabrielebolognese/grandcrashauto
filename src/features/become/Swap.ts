@@ -166,12 +166,27 @@ export class Swapper {
   }
 
   // ─────────────────────────────── the swap ───────────────────────────────
+  private turn = 0;
+
   become(q: string, o: BecomeOpts = {}): string {
     const { ctx } = this;
     const def = resolvePlayable(q);
     if (!def) {
       const some = registry.playables().slice(0, 14).map((p) => p.id).join(', ');
       return `error: nothing called "${q}" to become. Try: ${some}… ("playables" lists them all)`;
+    }
+    // T1 hook (Z12): its code loads on first use: fetch it, then swap (unless you changed into something else meanwhile)
+    const lazy = ctx.lazy;
+    const need = lazy?.playableNeeds(def);
+    const turn = ++this.turn;
+    if (lazy && need) {
+      lazy.announce(def);
+      void lazy.load(need, () => {
+        if (turn !== this.turn) return;
+        const r = this.become(def.id, o);
+        if (r.startsWith('error')) ctx.events.emit('toast', { text: r, ms: 2400 });
+      });
+      return `becoming ${def.name}: loading, one moment`;
     }
     const st = ctx.game.state;
     if (st === 'paused') ctx.game.resume();

@@ -2465,6 +2465,7 @@ export const CONFIG = {
     hitchWarmupS: 5, // no hitch records in the first seconds after the loop starts
     // HEALTH-909-b: after boot the real loop runs behind the opaque loading screen until its frames calm down (every
     // system's first-update work + the spawn view's shader compiles: 0.8–2.8 s frames even on a GPU), then it lifts
+    bootReadyCapS: 6, // Z12: from "tap to start" on the loading screen to the running game, at most (shaders + settle)
     bootSettle: { minFrames: 4, calmFrames: 3, maxS: 6, maxSoftwareS: 30 },
     hitchRelative: 0.5, // … and only when the frame is this × threshold slower than the running norm (slow devices)
     taskBudgetMs: 2, // ctx.tasks: ms of queued jobs per frame

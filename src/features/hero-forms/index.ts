@@ -10,7 +10,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex } from '../../game/registry';
 import './config';
-import { FormsSystem } from './FormsSystem';
+import type { FormsSystem } from './FormsSystem';
 import './types';
 
 const NAME = 'heroForms';
@@ -22,9 +22,16 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2: his step and camera ran, our override is read next frame), before H02 (−1.5) / H03 (−1.4)
   order: -1.6,
-  create: (ctx: GameContext) => {
-    sys = new FormsSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { FormsSystem } = await import('./FormsSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new FormsSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

@@ -11,7 +11,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerSpawnable } from '../../game/registry';
 import './config';
-import { RivalSystem } from './Rival';
+import type { RivalSystem } from './Rival';
 import './types';
 
 const NAME = 'rival';
@@ -24,9 +24,16 @@ registerFeature({
   // after the hero (−2), his forms (−1.6), beams (−1.5) and combos (−1.4): the hero's step of this tick is done;
   // before the C01 pool (0) uploads the body rows
   order: -1.2,
-  create: (ctx: GameContext) => {
-    sys = new RivalSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { RivalSystem } = await import('./Rival');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new RivalSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

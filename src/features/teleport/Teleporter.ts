@@ -284,8 +284,22 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     }
     // G07: the flat world places (flat-studio, …) are entered by the flat world itself (it calls back here)
     const fk = !opts.beforeAnchor && dest.id?.startsWith('flat-') ? kindOf(dest.id) : null;
+    // T1 hook (Z12): the flat floors / the vehicle you arrive as may still be on their way: fetch, then go
+    const lazy = ctx.lazy;
+    const asDef = opts.as && !opts.asFoot ? registry.playable(opts.as) : undefined;
+    const need = fk && lazy?.pending('flatworld') ? 'flatworld' : asDef ? lazy?.playableNeeds(asDef) : null;
+    if (lazy && need) {
+      const to = dest;
+      void lazy.load(need, () => {
+        const r = this.go(to, opts);
+        if (!r.startsWith('error')) return;
+        ctx.events.emit('toast', { text: r, ms: 2400 });
+        for (const w of this.waiters.splice(0)) w(r);
+      });
+      return `teleporting to ${to.name}: loading, one moment`;
+    }
     const flat = ctx.features.flatworld;
-    if (fk && flat) return flat.enter(fk);
+    if (fk) return flat ? flat.enter(fk) : 'error: the flat worlds are not available (switched off, or they could not load)';
     if (opts.y !== undefined && Number.isFinite(opts.y)) dest = { ...dest, ay: opts.y };
     const st0 = ctx.game.state;
     if (st0 === 'garage' || st0 === 'boot') return 'error: cannot teleport now (leave the garage first)';

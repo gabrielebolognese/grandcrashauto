@@ -1,3 +1,4 @@
+import type { LazyFeatures } from './lazy';
 import type * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { Engine } from '../core/Engine';
@@ -94,6 +95,8 @@ export interface GameContext {
   /** Z12: load a `load: 'firstUse'` feature now (import its chunk, create, init, join the update order); resolves to
    * its system (null = unknown / filtered / failed). Boot features resolve at once. */
   loadFeature?(name: string): Promise<unknown>;
+  /** Z12: code that loads on demand: `pending(feature)`, `load(feature, then)`, `busy` (somebody waits right now). */
+  lazy?: LazyFeatures;
   /** Part 4 (Z00): the command language of gca.do, ALWAYS present (also without ?agent): Codex TRY IT, bookmarks, attract. */
   commands: ICommands;
   /** Part 4 (Z00): who the player controls (car, plane or any registered playable: Become). */
@@ -958,6 +961,8 @@ export interface IAudio extends GameSystem {
 
 // ─────────────────────────────── garage (src/ui/garage) ──────────────────────────
 export interface IGarage extends GameSystem {
+  /** Z12: its chunk is here (Game.openGarage loads it first). */
+  readonly ready: boolean;
   readonly isOpen: boolean;
   open(): void;
   close(): void;
@@ -969,6 +974,8 @@ export interface IUI extends GameSystem {
   setLoading(progress: number, label: string): void;
   /** HEALTH-909-b: keep the loading screen up after the state leaves 'boot' (released → it lifts). */
   holdBoot?(on: boolean): void;
+  /** Z12: the loading screen takes the first tap from now on; the title is skipped when the game is ready. */
+  armStart?(): void;
   /** Fade to black, run cb at full black, fade back (reset swap). */
   fade(cb: () => void): void;
   /** Z02: true while the fade covers the screen (heavier background work is hidden: ctx.tasks budget). */

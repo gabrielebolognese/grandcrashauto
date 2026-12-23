@@ -8,12 +8,13 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerPlayable } from '../../game/registry';
-import { HERO_DOC, heroStatus } from './agent';
-import { HeroSystem } from './HeroSystem';
+import { HERO_DOC } from './doc';
+import type { HeroSystem } from './HeroSystem';
 import './types';
 
 const NAME = 'hero';
 let sys: HeroSystem | null = null;
+let status: typeof import('./agent').heroStatus | null = null; // comes with the chunk
 
 registerFeature({
   name: NAME,
@@ -21,9 +22,17 @@ registerFeature({
   slot: 'postCamera',
   // before the C01 pool (order 0) and the ragdolls (−1): the body's matrix + the camera are written before the upload
   order: -2,
-  create: (ctx: GameContext) => {
-    sys = new HeroSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): Kestrel and his 13 power packs (hero-*) are their own chunks, loaded together
+  group: 'hero',
+  module: async () => {
+    const [{ HeroSystem }, { heroStatus }] = await Promise.all([import('./HeroSystem'), import('./agent')]);
+    status = heroStatus;
+    return {
+      default: (ctx: GameContext) => {
+        sys = new HeroSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 
@@ -73,7 +82,7 @@ registerCodex({
 
 registerAgentCommand('hero', (args, raw, ctx) => (sys ? sys.command(args, raw) : ctx.hero ? ctx.hero.command(args, raw) : 'error: the hero feature is off'), HERO_DOC, { feature: NAME, aliases: ['kestrel'] });
 
-registerAgentState(NAME, () => (sys ? heroStatus(sys) : null));
+registerAgentState(NAME, () => (sys && status ? status(sys) : null));
 
 // G14 bookmarks: a hero moment comes back as the hero at the same place and height
 registerBookmarkPart(NAME, (ctx) => {

@@ -23,8 +23,14 @@ conventions, ownership and how to verify your work.
   steps on every merge, bisects a failure, reverts the culprit (typecheck / smoke / mobile) and files a FIX- task.
 - **Load (Z12)**: `node scripts/perf/bundle.mjs` (one build, no browser: bytes per chunk + per source dir →
   perf/bundle.json) · `node scripts/perf/load.mjs [--fast]` (throttled 4G phone, = a smoke run). Vendor chunks
-  `rapier` + `three` (vite.config). Lazy features: `registerFeature({ …, load: 'firstUse', module: () => import('./Heavy') })`
-  + `await ctx.loadFeature?.('<name>')` in their handlers (idle prefetch 3 s after the title).
+  `rapier` + `three` (vite.config). `node scripts/perf/graph.mjs [--why <file>]` (source only, seconds): what the first
+  load imports, exit 1 when an on-demand module LEAKs back in through a static import.
+  Lazy features (src/game/lazy.ts): `registerFeature({ …, load: 'firstUse', module: async () => ({ default: (ctx) => sys }),
+  group?, bootIf? })`; index.ts imports the heavy files as TYPES only and registers everything eagerly with
+  `feature: NAME`: core loads the chunk before its commands (the queue holds), Become, Spawn cards and god items run.
+  Other callers: `ctx.lazy.pending(name)` / `ctx.lazy.load(name, then)`. On demand today: `hero` (H01 + every hero-*),
+  `editor`, `customizer`, `flatworld`, the garage and the map screen; `ctx.hero`, `ctx.features.<lazy>`, `nav.mapScreen`
+  can be undefined early on. ?agent / ?rec / ?debug / ?only load all of it at boot (`&lazy` = don't). `fstate lazy`.
 - **Auto quality (Z10)**: `ctx.quality.governor` lowers knobs of `quality.current` under load (base values:
   `quality.base`); governed steps emit `qualityChanged { governed: true }`: keep those handlers cheap (no rebuilds).
 - **Perf (Z01)**: `node scripts/perf/run.mjs --quick` (city-drive, flight-low, chain; `--only a,b`, `--mobile`, `--gpu`)

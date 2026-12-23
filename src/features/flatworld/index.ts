@@ -12,7 +12,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerPlace } from '../../game/registry';
 import type { WeatherKind } from '../../game/contracts';
 import { FLAT, FLAT_KINDS, KINDS, kindOf } from './config';
-import { FlatWorld, type FlatApi } from './FlatWorld';
+import type { FlatWorld, FlatApi } from './FlatWorld';
 
 const NAME = 'flatworld';
 
@@ -39,9 +39,15 @@ registerFeature({
   name: NAME,
   ids: ['G07'],
   slot: 'preVehicle',
-  create(ctx: GameContext) {
-    sys = new FlatWorld(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  module: async () => {
+    const { FlatWorld } = await import('./FlatWorld');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new FlatWorld(ctx);
+        return sys;
+      },
+    };
   },
 });
 

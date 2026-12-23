@@ -18,6 +18,9 @@ commands §6, proven scenes §8, the text view §9, the recorder §10, limits §
   On an older build the recorder still films, but writes no `events.json` / `.wav` and says so in `missing`.
 - The dev server must already be running (`npm run dev` in the game checkout, port 5999). The first page load after
   the server starts compiles every module and can take 1–3 minutes; later loads take ~20–60 s.
+- Z12: the hero, the editor, the customizer, the flat worlds, the garage and the map load on demand for players. With
+  `?agent` (always set by the recorder) they load during boot, before `gca.ready()`, so scenes and timing are the same as
+  before; attract mode stays off. If a part failed to download, `gca.do` loads it first and the recorder waits for it.
 - On the dev server `gca.version` / `gca.build` are baked when the server starts (code changes reload live, the
   numbers don't): after new lands they can lag behind `public/endpoint.md` until the server restarts. The features
   themselves are live. `npm run build` + `npx vite preview --port <port>` serves a static build (lighter page) if

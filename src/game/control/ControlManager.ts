@@ -90,16 +90,40 @@ export class ControlManager implements IControl {
   }
 
   become(id: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): Promise<string> {
-    return Promise.resolve(this.becomeNow(id, opts));
+    const def = findPlayable(id);
+    const need = def ? this.ctx.lazy?.playableNeeds(def) : null;
+    return def && need ? this.becomeLoaded(def, need, opts) : Promise.resolve(this.becomeNow(id, opts));
+  }
+
+  /** Bumps with every Become: one that waited for its chunk gives way to a newer one. */
+  private seq = 0;
+
+  /** Z12: its code is still on the way: fetch it, then become (unless you became something else meanwhile). */
+  private async becomeLoaded(def: PlayableDef, need: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): Promise<string> {
+    const lazy = this.ctx.lazy!;
+    const seq = ++this.seq;
+    let rep = `error: ${def.name} could not load`;
+    lazy.announce(def);
+    await lazy.load(need, async () => {
+      if (seq !== this.seq) rep = `${def.name}: you became something else meanwhile`;
+      else rep = await this.become(def.id, opts); // it may need a second chunk ("Hero: my character")
+    });
+    return rep;
   }
 
   /** Same as become(), synchronous (the command language reports at once). */
   becomeNow(id: string, opts?: { keepBehind?: boolean; agl?: number; speed?: number }): string {
     const { ctx } = this;
     const def = findPlayable(id);
+    const need = def ? ctx.lazy?.playableNeeds(def) : null;
+    if (def && need) {
+      void this.becomeLoaded(def, need, opts).then((r) => r.startsWith('error') && ctx.events.emit('toast', { text: r, ms: 2400 }));
+      return `becoming ${def.name}: loading, one moment`;
+    }
     if (!def) return `error: nothing called "${id}" to become. Try: ${registry.playables().map((p) => p.id).join(', ')}`;
     if (ctx.game.state !== 'driving') ctx.game.play();
     if (ctx.game.state !== 'driving') return 'error: cannot take control now';
+    this.seq++;
     let next: Playable;
     try {
       next = def.get(ctx);

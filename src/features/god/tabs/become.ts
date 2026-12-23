@@ -74,6 +74,15 @@ export function becomeCards(env: BuildEnv): Card[] {
   // T8 hook (C02): "My characters": the character editor, a new random character and every saved one
   const cz = ctx.features.customizer;
   if (cz) out.push(...cz.becomeCards(env));
+  else if (ctx.lazy?.pending('customizer')) {
+    // T1 hook (Z12): the customizer's code comes on first use: its door is there from the start (`look` waits for it)
+    const group = 'My characters';
+    out.push({
+      key: 'become:look.edit', tab: 'become', id: 'look.edit', group, groupRank: 1, icon: '🧑', name: 'Character editor', hint: 'build someone, become them',
+      detail: 'Body, face, hair, outfit, cape, aura: build someone, share the code, become them on foot or as the hero.', kind: 'go', feature: 'customizer',
+      hay: hayOf('Character editor', 'look.edit', group, 'customizer my character face hair outfit look'), accent: accentOf(group), command: () => 'look edit', run: () => ctx.commands.run('look edit'), rank: 10,
+    });
+  }
   return out;
 }
 

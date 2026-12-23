@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1227 · 2026-12-23
+Endpoint version: 1228 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -374,13 +374,13 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 
 | Call | What it does |
 |---|---|
-| `gca.do(cmds)` | runs commands (alias `gca.run`) |
+| `gca.do(cmds)` | runs commands (alias `gca.run`); returns the replies as text, or a Promise of them if a command's code still had to load (rare with `?agent`, see Z12: `await gca.do(…)` is always right) |
 | `gca.state()` | the text view (alias `gca.text()`) |
 | `gca.json()` | the same as data, plus `control` (`{ playable, mode }`: what you are) and `features` (each feature's live state) |
 | `gca.help()` | the command list |
 | `gca.places()` | the map places |
 | `gca.version` | the endpoint version |
-| `gca.ready()` | true once the game has booted and the loading screen has lifted (the first frames settle behind it, ≤ 6 s on a GPU) |
+| `gca.ready()` | true once the game has booted, all on-demand code is loaded (Z12) and the loading screen has lifted (the first frames settle behind it, ≤ 6 s on a GPU) |
 | `gca.freeze()` · `gca.step(s)` · `gca.cancel()` | freeze · play s seconds then freeze · clear the queue |
 | `gca.film.start()` | filming: the game now only moves on `frame` or `advance` |
 | `gca.film.frame(dt = 1/30, jpegQuality = 0.94)` | advances exactly dt and returns that frame as a JPEG data URL |
@@ -15994,14 +15994,27 @@ load: `quality auto on; spawn damage.gastank x12 ahead 40; nuke beach`, then `qu
 
 What it is: a faster first start and a title screen that is never a static logo. The big libraries (the physics
 engine with its WebAssembly, the 3D engine) ship as their own files: they download in parallel with the game code and
-stay cached for returning players after an update. Physics starts compiling while the interface builds. Part-4
-features may load on first use (`load: 'firstUse'`): their code arrives in idle time a few seconds after the title.
+stay cached for returning players after an update.
+
+**Code on demand**: Kestrel the ki hero with all his powers, the world editor, the character customizer, the flat
+worlds, the garage and the map screen are not part of the first download. They arrive by themselves in idle moments a
+few seconds after the title, or at once when you pick one first (a short sparkle, "on the way…"). Everything stays
+listed and usable from the first second.
+
+**Tap while it loads**: most shaders now compile while the rest of the game is still being built, and as soon as only
+they are missing the loading screen says "Tap to start": the tap counts, the game opens in the menu the moment it is
+ready (at most about 6 s later).
+
 **Attract mode**: while the title is up, a scripted crash plays in front of the camera on a loop (a doomed airliner
 falls on the spot, a bomber run sweeps over, a jumbo formation thunders past). The first tap ends the show, removes
 what it spawned and repairs the world, so the drive starts in an intact city. Settings → Gameplay → "Attract mode"
 (on). It never runs with `?autostart`, `?agent`, `?rec` or `?noattract`, nor in film mode.
 
-No commands: nothing changes for the recorder (`?agent` skips attract mode).
+For recordings nothing changes: with `?agent` (what the recorder opens) everything loads during boot, before
+`gca.ready()` is true, so every command answers at once and a take is the same as before. Only if a file could not be
+downloaded at boot does `gca.do(…)` fetch it again: it then returns a Promise of the reply (the recorder awaits it, in
+your own script write `await gca.do(…)`). `fstate lazy` (or `gca.json().features.lazy`) lists each part: idle, loading,
+ready or failed.
 
 Filmable scene: open the game without `?autostart` and record the title screen for ~30 s (live play in Chrome):
 the first crash starts ~2.5 s after the title appears.
@@ -16034,6 +16047,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1228 · 2026-12-23:** The game starts with a smaller download: the ki hero, world editor, character customizer, flat worlds, garage and map now load in idle moments after the title, or the moment you pick one (Tab → Become → Kestrel). The loading screen takes your start tap while the last shaders compile. Recordings (?agent) still load everything at boot.
 
 - **v1227 · 2026-12-23:** No gameplay change. Behind the scenes: a referee that can check every merge, find the one that broke the game, take it back and file the repair. It is switched off for now and has not run yet; the recorder and all commands are unchanged.
 

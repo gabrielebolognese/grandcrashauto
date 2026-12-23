@@ -56,6 +56,8 @@ export interface PlayableDef {
   air?: boolean;
   /** Minimum height above ground when becoming it in the air. */
   minAgl?: number;
+  /** Z12: other lazy features it hands over to ('hero' for "Hero: my character"); its own feature loads anyway. */
+  needs?: readonly string[];
   /** Cruise speed m/s (Become from a standstill in the air). */
   cruise?: number;
   get(ctx: GameContext): Playable;

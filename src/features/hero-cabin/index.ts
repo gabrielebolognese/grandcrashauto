@@ -7,7 +7,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex } from '../../game/registry';
-import { HeroCabinSystem } from './HeroCabin';
+import type { HeroCabinSystem } from './HeroCabin';
 import './types';
 
 const NAME = 'heroCabin';
@@ -19,9 +19,16 @@ registerFeature({
   // before the vehicle / planes: the jammed nosedive's flight path is written each step before the plane steps
   // (after the agent clears it), and the walker (after the rig) reads this frame's decisions
   slot: 'preVehicle',
-  create: (ctx: GameContext) => {
-    sys = new HeroCabinSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { HeroCabinSystem } = await import('./HeroCabin');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new HeroCabinSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

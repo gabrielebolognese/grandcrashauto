@@ -1,3 +1,4 @@
+import { LAYER_IDS, type MapLayers } from './layers';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import type { Nav } from '../../nav/Nav';
@@ -13,16 +14,7 @@ import { mapOverlays } from './overlays';
 import { ISLAND_ICONS } from '../../terrain/gen/islands';
 import '../../world/env/api';
 
-/** U02 slice C · the map's layer switches (keys 1–6, chips along the top; saved). */
-export interface MapLayers {
-  places: boolean;
-  wonders: boolean;
-  roads: boolean;
-  air: boolean;
-  sea: boolean;
-  chaos: boolean;
-}
-export const LAYER_IDS: readonly (keyof MapLayers)[] = ['places', 'wonders', 'roads', 'air', 'sea', 'chaos'];
+export { LAYER_IDS, type MapLayers };
 
 /** Wonders layer = these place categories (the rest of the pins are the Places layer). */
 const WONDER_CATS = new Set(['wonder', 'tower', 'site', 'island', 'megastructure', 'landmark']);

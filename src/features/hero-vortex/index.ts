@@ -6,7 +6,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
-import { VortexSystem } from './VortexSystem';
+import type { VortexSystem } from './VortexSystem';
 import './config';
 
 const NAME = 'heroVortex';
@@ -26,10 +26,17 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2), forms (−1.6), Atlas (−1.55), beams (−1.5), Groundbreaker (−1.45): the hero has stepped
   order: -1.42,
-  create: (ctx: GameContext) => {
-    sys = new VortexSystem(ctx);
-    ctx.features.heroVortex = sys;
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { VortexSystem } = await import('./VortexSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new VortexSystem(ctx);
+        ctx.features.heroVortex = sys;
+        return sys;
+      },
+    };
   },
 });
 

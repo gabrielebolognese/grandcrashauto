@@ -7,7 +7,9 @@
  * Profile: 4 Mbps down / 1.5 Mbps up / 150 ms RTT (CDP Network.emulateNetworkConditions), CPU throttled ×4, a 390×844
  * touch viewport, cold cache; the local server gzips text assets like Netlify does. `--fast` = no throttling (desktop
  * Wi-Fi baseline). Records: first paint (the boot screen), title (state leaves 'boot' and the settle ends), first
- * drivable frame after a tap, bytes transferred + requests per type, and which lazy chunks were fetched.
+ * drivable frame after a tap, bytes transferred + requests per type, which on-demand chunks were fetched before / after the
+ * title, when the loading screen took the first tap (armMs), where the boot time went (`boot`: Game.bootStats, e.g.
+ * compileWaitMs) and how long the first Become of an on-demand feature takes (firstUseMs, `hero`).
  * Targets (SPEC Z12): boot paint ≤ 1.5 s · title ≤ 8 s · drivable ≤ 1 s after the tap · initial transfer ≤ 8 MB.
  * Appends a "load" line to perf/history.jsonl and writes .smoke/<tag>/load.json.
  */
@@ -141,7 +143,7 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e).slice(0, 400)));
   const t0 = Date.now();
-  await page.goto(`http://127.0.0.1:${port}/?quality=medium&debug`, { waitUntil: 'commit', timeout: 300000 });
+  await page.goto(`http://127.0.0.1:${port}/?quality=medium&debug&lazy`, { waitUntil: 'commit', timeout: 300000 });
   await page.waitForFunction(() => performance.getEntriesByType('paint').length > 0, null, { timeout: 120000 }).catch(() => null);
   const paint = await page.evaluate(() => {
     const p = performance.getEntriesByType('paint');
@@ -155,6 +157,9 @@ try {
     errors.push('title not detected within 240 s');
   }
   const atTitle = { bytes, requests: reqs.size };
+  const js = () => [...reqs.values()].filter((r) => /assets\/.*\.js/.test(r.url)).map((r) => r.url.split('/').pop());
+  const jsAtTitle = js();
+  const boot = await page.evaluate(() => JSON.parse(document.documentElement.dataset.gcaBoot || '{}')).catch(() => ({}));
   // first drivable frame after the tap: tap → state 'driving' (play) → two rAFs
   let driveMs = -1;
   if (titleMs > 0) {
@@ -166,18 +171,35 @@ try {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     driveMs = Date.now() - t1;
   }
+  // first use of an on-demand feature (?lazy keeps it out of the boot; the idle prefetch starts 3 s after the title)
+  let firstUse = null;
+  if (driveMs > 0) {
+    firstUse = await page
+      .evaluate(async () => {
+        const { ctx } = window.__game;
+        const before = ctx.lazy.json().hero;
+        const t = performance.now();
+        const reply = await ctx.control.become('hero');
+        return { before, ms: Math.round(performance.now() - t), reply, mode: ctx.game.mode };
+      })
+      .catch((e) => ({ error: String(e).slice(0, 200) }));
+  }
   const lazy = [...reqs.values()].filter((r) => /assets\/.*\.js$/.test(r.url)).map((r) => ({ file: r.url.split('/').pop(), kB: Math.round((r.bytes ?? 0) / 1024) }));
   Object.assign(result, {
     paintMs: paint,
     titleMs,
     driveAfterTapMs: driveMs,
+    armMs: boot.armMs ?? -1,
+    boot,
+    firstUse,
+    chunksAfterTitle: js().filter((f) => !jsAtTitle.includes(f)),
     initialMB: +(atTitle.bytes / 1048576).toFixed(2),
     requestsAtTitle: atTitle.requests,
     totalMB: +(bytes / 1048576).toFixed(2),
     byType: Object.fromEntries(Object.entries(byType).map(([k, v]) => [k, { requests: v.requests, kB: Math.round(v.bytes / 1024) }])),
     scripts: lazy,
     errors,
-    targets: { paint: paint >= 0 && paint <= 1500, title: titleMs > 0 && titleMs <= 8000, drive: driveMs >= 0 && driveMs <= 1000, transfer: atTitle.bytes <= 8 * 1048576 },
+    targets: { paint: paint >= 0 && paint <= 1500, title: titleMs > 0 && titleMs <= 8000, drive: driveMs >= 0 && driveMs <= 1000, transfer: atTitle.bytes <= 8 * 1048576, firstUse: fast ? (firstUse?.ms ?? 1e9) <= 500 : null },
   });
   result.ok = errors.length === 0;
 } catch (err) {
@@ -193,6 +215,6 @@ try {
   commit = spawnSync('git', ['rev-parse', '--short=8', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
 } catch {}
 await writeFile(join(outDir, 'load.json'), JSON.stringify(result, null, 1));
-appendFileSync(join(root, 'perf', 'history.jsonl'), JSON.stringify({ date: new Date().toISOString(), commit, profile: fast ? 'desktop' : 'phone-4g', scenario: 'load', metrics: { paintMs: result.paintMs, titleMs: result.titleMs, driveMs: result.driveAfterTapMs, initialMB: result.initialMB, totalMB: result.totalMB } }) + '\n');
+appendFileSync(join(root, 'perf', 'history.jsonl'), JSON.stringify({ date: new Date().toISOString(), commit, profile: fast ? 'desktop' : 'phone-4g', scenario: 'load', metrics: { paintMs: result.paintMs, titleMs: result.titleMs, driveMs: result.driveAfterTapMs, armMs: result.armMs, compileWaitMs: result.boot?.compileWaitMs, firstUseMs: result.firstUse?.ms, initialMB: result.initialMB, totalMB: result.totalMB } }) + '\n');
 console.log(JSON.stringify(result, null, 1));
 process.exit(result.ok ? 0 : 1);

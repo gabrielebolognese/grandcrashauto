@@ -21,9 +21,10 @@ import { installDebugOverlay, reportError } from '../core/debugOverlay';
 import type { CarBuild } from '../vehicle/CarBuild';
 import type { Pose } from '../world/types';
 import type { PlaneTypeId } from '../plane/types';
-import type { GameActions, GameContext, GameSystem, PlayerMode } from './contracts';
+import type { CarVisual, GameActions, GameContext, GameSystem, PlayerMode } from './contracts';
 import './loadFeatures'; // part 4: discovers src/features/*/index.ts (registerFeature at import time)
-import { featureFilter, featureList, type FeatureDef, type FeatureSlot, type FeatureSystem } from './features';
+import { LazyFeatures } from './lazy';
+import { compareFeatures, featureFilter, featureList, type FeatureDef, type FeatureSlot, type FeatureSystem } from './features';
 import { ControlManager } from './control/ControlManager';
 import { installCoreCommands } from './coreCommands';
 import { installCoreContent } from './coreContent';
@@ -50,7 +51,7 @@ import { PlayerVehicle } from '../vehicle/PlayerVehicle';
 import { CameraRig } from '../camera/CameraRig';
 import { Fx } from '../fx/Fx';
 import { Audio } from '../audio/Audio';
-import { Garage } from '../ui/garage/Garage';
+import { LazyGarage } from '../ui/garage/LazyGarage';
 import { UI } from '../ui/UI';
 import { PlaneFactory } from '../plane/models/PlaneFactory';
 import { PlaneSystem } from '../plane/PlaneSystem';
@@ -68,6 +69,13 @@ const PH_POST = 1;
 const PH_UPDATE = 2;
 const PH_UI = 3;
 const PHASE_NAMES = ['fixedUpdate', 'postStep', 'update', 'uiUpdate'];
+
+/** Z12: programs the driver is still compiling (KHR_parallel_shader_compile; 0 without it). */
+function pendingPrograms(renderer: THREE.WebGLRenderer): number {
+  let n = 0;
+  for (const p of renderer.info.programs ?? []) if ((p as unknown as { isReady?: () => boolean }).isReady?.() === false) n++;
+  return n;
+}
 
 /**
  * Orchestrator: owns the context, the state machine and the system update order. Owner: core.
@@ -187,7 +195,7 @@ export class Game implements GameActions {
     if (agent) ctx.agent = agent;
     ctx.fx = own('fx', () => new Fx(ctx));
     ctx.audio = own('audio', () => new Audio(ctx));
-    ctx.garage = own('garage', () => new Garage(ctx));
+    ctx.garage = own('garage', () => new LazyGarage(ctx));
     // Part 4 (Z00): the command language is always there (headless without ?agent), the control manager, the
     // core playables + commands, then every feature folder (?only= / ?no= kill switches).
     ctx.commands = agent ?? own('agent', () => new Agent(ctx, { headless: true }));
@@ -239,6 +247,8 @@ export class Game implements GameActions {
       throw err;
     }
     ctx.quality.init();
+    ctx.ui.setLoading(0.08, 'Unpacking');
+    await this.lazy.finishBoot(); // Z12: recordings and share links: their chunks run from the start
     const order: [GameSystem, string][] = [
       [ctx.env, 'Painting the sky'],
       [ctx.world, 'Building the city'],
@@ -268,7 +278,16 @@ export class Game implements GameActions {
       ctx.ui.setLoading(0.1 + (0.85 * i) / order.length, label);
       await new Promise((r) => setTimeout(r, 0)); // let the progress bar paint
       await this.safeInit(sys);
+      if (sys === ctx.fx) this.compileEarly(); // Z12: every light exists now, the features still have to init
     }
+    const urlp = new URLSearchParams(location.search);
+    if (!this.lazy.eager && !urlp.has('autostart')) {
+      // Z12: the game is built, only the shaders are missing: take the first tap now, start by itself when it is ready
+      this.readyBy = performance.now() + CONFIG.perf.bootReadyCapS * 1000;
+      this.bootStats.armMs = Math.round(performance.now());
+      ctx.ui.armStart?.();
+    }
+    this.lazy.gateRegistry(); // Z12: Spawn cards + god items of a missing chunk fetch it first
     await this.warmUp();
     prepareCityDataShift(ctx.world?.data); // Z02-b: the deduped CityData point list, so the first origin shift is cheap
     ctx.origin.warm(); // Z02-b: every originShift listener runs once (delta 0): the first real shift is not a cold one
@@ -295,7 +314,7 @@ export class Game implements GameActions {
     }
     window.addEventListener('pagehide', () => ctx.save.flush());
     await this.settle();
-    this.prefetchLazy(); // Z12: firstUse feature chunks in idle time
+    this.lazy.prefetch(); // Z12: the chunks nobody asked for yet, in idle time
     this.attract.start(); // Z12: scripted crashes behind the title
   }
 
@@ -315,7 +334,8 @@ export class Game implements GameActions {
     const { ctx } = this;
     const S = CONFIG.perf.bootSettle;
     const software = /swiftshader|llvmpipe|software/i.test(ctx.quality.gpuName);
-    const cap = performance.now() + (software ? S.maxSoftwareS : S.maxS) * 1000;
+    let cap = performance.now() + (software ? S.maxSoftwareS : S.maxS) * 1000;
+    if (this.readyBy && !software) cap = Math.min(cap, Math.max(performance.now() + 1000, this.readyBy)); // Z12
     const f0 = ctx.engine.frame;
     try {
       while (performance.now() < cap) {
@@ -325,6 +345,9 @@ export class Game implements GameActions {
       console.info(`[boot] settled after ${ctx.engine.frame - f0} frames`);
     } finally {
       this.settling = false;
+      this.bootStats.readyMs = Math.round(performance.now());
+      document.documentElement.dataset.gcaBoot = JSON.stringify(this.bootStats);
+      console.info(`[boot] ${document.documentElement.dataset.gcaBoot}`);
       document.documentElement.dataset.gcaReady = '1'; // Z12: scripts/perf/load.mjs (title ready, no ?debug needed)
       this.blockInput('boot.settle', false);
       ctx.ui.setLoading(1, 'Ready');
@@ -341,6 +364,7 @@ export class Game implements GameActions {
     const { ctx } = this;
     const { renderer, scene, camera } = ctx.engine;
     const t0 = performance.now();
+    this.bootStats.initMs = Math.round(t0);
     ctx.ui.setLoading(0.95, 'Warming up');
     for (const sys of [ctx.env, ctx.world, ctx.terrain, ctx.highways, ctx.props, ctx.cars, ctx.planeModels, ctx.npcs, ctx.vehicle, ctx.planes, ctx.breakup, ctx.nav, ctx.fx, ctx.audio, ...this.features.map((f) => f.sys)]) {
       if (!sys?.warmup) continue;
@@ -353,14 +377,7 @@ export class Game implements GameActions {
       this.perf.owner = '';
     }
     // Temporary player car far below the world: compiles the car materials before the first spawn.
-    let tmpCar: ReturnType<typeof ctx.cars.create> | null = null;
-    try {
-      tmpCar = ctx.cars.create(ctx.save.data.garage.current);
-      tmpCar.root.position.set(0, -500, 0);
-      scene.add(tmpCar.root);
-    } catch (err) {
-      reportError('[warmup] temp car failed', err);
-    }
+    const tmpCar = this.warmCar();
     // Compile only what is VISIBLE now (forcing hidden pools/LODs visible made phones and SwiftShader boot take minutes).
     // Hidden effects compile in their own warmup() hooks or on first use. Hard cap: never hold the loading screen long.
     const software = /swiftshader|llvmpipe|software/i.test(ctx.quality.gpuName);
@@ -380,17 +397,24 @@ export class Game implements GameActions {
       // Z02: bind the render target the real frames use (the bloom chain renders the scene into its own target:
       // tone mapping + output colour space differ from the screen variant, so compiling for the screen compiled the
       // WRONG programs on High and every hidden effect still compiled on first use).
-      const prevTarget = renderer.getRenderTarget();
-      try {
-        const comp = (renderer as unknown as { compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<unknown> }).compileAsync;
-        renderer.setRenderTarget(compileTarget(ctx));
-        const p = comp ? comp.call(renderer, scene, camera) : null;
-        renderer.setRenderTarget(prevTarget);
-        if (p) await Promise.race([p, new Promise((r) => setTimeout(r, ctx.quality.isMobile ? 4000 : 6000))]);
-      } catch (err) {
-        renderer.setRenderTarget(prevTarget);
-        reportError('[warmup] shader compile failed', err);
+      // Z12: most of them started right after the core systems (compileEarly): this pass adds what came later
+      const tc = performance.now();
+      const early = this.bootStats.earlyPrograms ?? 0;
+      const p = this.compileScene();
+      let cap = ctx.quality.isMobile ? 4000 : 6000;
+      if (this.readyBy) cap = Math.max(500, Math.min(cap, this.readyBy - tc - 1000)); // leave a second for the settle
+      if (p) {
+        const total = renderer.info.programs?.length ?? 0;
+        let open = true;
+        const tick = window.setInterval(() => {
+          const left = pendingPrograms(renderer);
+          if (open && left) ctx.ui.setLoading(0.97, `Compiling shaders ${Math.max(0, total - left)} / ${total}`);
+        }, 200);
+        await Promise.race([p, new Promise((r) => setTimeout(r, cap))]);
+        open = false;
+        window.clearInterval(tick);
       }
+      Object.assign(this.bootStats, { programs: renderer.info.programs?.length ?? 0, latePrograms: (renderer.info.programs?.length ?? 0) - early, compileWaitMs: Math.round(performance.now() - tc), notReady: pendingPrograms(renderer) });
     }
     // Z02: on real GPUs the opt-in objects stay visible for the warm frames (behind the loading screen) and shadow
     // casters among them skip frustum culling, so the real render path also compiles their shadow-depth programs
@@ -447,6 +471,59 @@ export class Game implements GameActions {
     console.info(`[warmup] done in ${Math.round(performance.now() - t0)} ms`);
   }
 
+  /** Z12: the first tap was accepted (armStart) and the game must be up by then (performance.now ms; 0 = no cap). */
+  private readyBy = 0;
+  /** Z12: where the boot time goes (ms since navigation / counts): <html data-gca-boot>, scripts/perf/load.mjs reads it. */
+  private bootStats: Record<string, number> = {};
+  private tmpCar: CarVisual | null = null;
+
+  /** A temporary player car far below the world: its paint / glass programs compile before the first spawn. */
+  private warmCar(): CarVisual | null {
+    if (this.tmpCar) return this.tmpCar;
+    const { ctx } = this;
+    try {
+      const car = ctx.cars.create(ctx.save.data.garage.current);
+      car.root.position.set(0, -500, 0);
+      ctx.engine.scene.add(car.root);
+      this.tmpCar = car;
+    } catch (err) {
+      reportError('[warmup] temp car failed', err);
+    }
+    return this.tmpCar;
+  }
+
+  /** Compile everything in the scene for the real frames' render target; resolves when the driver is done. */
+  private compileScene(): Promise<unknown> | null {
+    const { ctx } = this;
+    const { renderer, scene, camera } = ctx.engine;
+    const comp = (renderer as unknown as { compileAsync?: (s: THREE.Object3D, c: THREE.Camera) => Promise<unknown> }).compileAsync;
+    if (!comp) return null;
+    const prev = renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(compileTarget(ctx));
+      return comp.call(renderer, scene, camera);
+    } catch (err) {
+      reportError('[warmup] shader compile failed', err);
+      return null;
+    } finally {
+      renderer.setRenderTarget(prev);
+    }
+  }
+
+  /**
+   * Z12: the driver compiles on its own threads, so hand it the core systems' programs (city, terrain, cars, sky, effects)
+   * while the features still init on the main thread; warmUp() then only waits for the rest. All of the scene's lights,
+   * the fog and the environment map exist from here on, so the programs are the final ones (same cache keys).
+   */
+  private compileEarly(): void {
+    if (/swiftshader|llvmpipe|software/i.test(this.ctx.quality.gpuName)) return;
+    const t0 = performance.now();
+    this.warmCar();
+    this.compileScene()?.catch(() => {});
+    this.bootStats.earlyMs = Math.round(performance.now() - t0);
+    this.bootStats.earlyPrograms = this.ctx.engine.renderer.info.programs?.length ?? 0;
+  }
+
   private async safeInit(sys: GameSystem): Promise<void> {
     this.perf.owner = this.perfNames.get(sys) ?? sys.name; // Z01: what init adds to the scene is this system's
     try {
@@ -465,33 +542,26 @@ export class Game implements GameActions {
     const core = new Set<string>(['ui', 'garage', 'input', 'focus', 'quality', 'physics', 'tasks', 'control']);
     for (const s of [c.ui, c.env, c.world, c.terrain, c.highways, c.props, c.npcs, c.cars, c.vehicle, c.planeModels, c.planes, c.breakup, c.nav, c.cameraRig, c.walker, c.replay, c.missiles, c.towers, c.fx, c.audio, c.garage, c.commands as unknown as GameSystem]) if (s) core.add(s.name);
     this.coreNames = core;
-    this.ctx.loadFeature = (name) => this.loadFeature(name);
+    this.lazy = new LazyFeatures(this.ctx, {
+      create: (def, make) => this.makeFeature(def, make),
+      init: (sys) => this.initLate(sys),
+      insert: (def, sys) => this.insertFeature(def, sys),
+    });
+    this.ctx.lazy = this.lazy;
+    this.ctx.loadFeature = (name) => this.lazy.load(name);
     this.attract = new Attract(this.ctx);
     for (const def of featureList()) {
       if (!allow(def.name)) continue;
-      // Z12: a firstUse feature's chunk is imported on its first use (ctx.loadFeature) or by the idle prefetch
+      // Z12: a firstUse feature's chunk is imported on its first use, in idle time, or during boot (lazy.ts)
       if (def.load === 'firstUse' && def.module) {
-        this.lazyDefs.push(def);
+        this.lazy.add(def);
         continue;
       }
       if (!def.create) continue;
-      const perfName = core.has(def.name) ? `feature:${def.name}` : def.name;
-      this.perf.owner = perfName; // Z02: what create() subscribes to is timed under the feature
-      try {
-        const sys = def.create(this.ctx);
-        if (!sys || typeof sys.init !== 'function') {
-          reportError(`[feature ${def.name}] create() must return a FeatureSystem ({ name, init(), … })`);
-          continue;
-        }
-        this.features.push({ def, sys });
-        this.perfNames.set(sys, perfName);
-        (this.ctx.features as Record<string, unknown>)[def.name] = sys;
-      } catch (err) {
-        reportError(`[feature ${def.name}] create failed`, err);
-      } finally {
-        this.perf.owner = '';
-      }
+      const sys = this.makeFeature(def, def.create.bind(def));
+      if (sys) this.features.push({ def, sys });
     }
+    this.lazy.beginBoot();
   }
 
   /** Splice the features into the sim order: preVehicle after the npcs, postVehicle after the towers, postCamera
@@ -512,84 +582,60 @@ export class Game implements GameActions {
     return slot === 'preVehicle' ? [ctx.npcs] : slot === 'postVehicle' ? [ctx.towers, ctx.nav] : slot === 'postCamera' ? [ctx.missiles, ctx.walker] : [ctx.fx];
   }
 
-  // ── Z12: lazy ('firstUse') features ──
+  // ── Z12: lazy ('firstUse') features, src/game/lazy.ts ──
   private coreNames = new Set<string>();
-  private lazyDefs: FeatureDef[] = [];
-  private lazyLoads = new Map<string, Promise<FeatureSystem | null>>();
-  private prefetchStarted = false;
+  private lazy!: LazyFeatures;
 
-  /** Import + create + init a firstUse feature (once; concurrent callers share the promise). */
-  private loadFeature(name: string): Promise<FeatureSystem | null> {
-    const have = this.features.find((f) => f.def.name === name);
-    if (have) return Promise.resolve(have.sys);
-    const pending = this.lazyLoads.get(name);
-    if (pending) return pending;
-    const def = this.lazyDefs.find((d) => d.name === name);
-    if (!def?.module) return Promise.resolve(null);
-    const p = (async (): Promise<FeatureSystem | null> => {
-      const t0 = performance.now();
-      try {
-        const mod = await def.module!();
-        const perfName = this.coreNames.has(def.name) ? `feature:${def.name}` : def.name;
-        this.perf.owner = perfName;
-        let sys: FeatureSystem;
-        try {
-          sys = mod.default(this.ctx);
-        } finally {
-          this.perf.owner = '';
-        }
-        if (!sys || typeof sys.init !== 'function') throw new Error('module default must return a FeatureSystem');
-        const f = { def, sys };
-        this.perfNames.set(sys, perfName);
-        (this.ctx.features as Record<string, unknown>)[def.name] = sys;
-        await this.safeInit(sys);
-        // join the update order after the last feature of its slot (or the slot's anchor)
-        this.features.push(f);
-        const list = this.simSystems;
-        let at = -1;
-        for (const o of this.features) if (o !== f && o.def.slot === def.slot) at = Math.max(at, list.indexOf(o.sys));
-        if (at < 0) {
-          const anchor = this.slotAnchors(def.slot).find((a) => a && list.includes(a));
-          at = anchor ? list.indexOf(anchor) : list.length - 2;
-        }
-        list.splice(at + 1, 0, sys);
-        console.info(`[features] ${def.name} loaded on first use in ${Math.round(performance.now() - t0)} ms`);
-        return sys;
-      } catch (err) {
-        reportError(`[feature ${def.name}] lazy load failed`, err);
-        this.lazyLoads.delete(name);
+  /** One feature from its factory (boot, or a chunk that just arrived); null = it failed (reported). */
+  private makeFeature(def: FeatureDef, make: (ctx: GameContext) => FeatureSystem): FeatureSystem | null {
+    const perfName = this.coreNames.has(def.name) ? `feature:${def.name}` : def.name;
+    this.perf.owner = perfName; // Z02: what create() subscribes to is timed under the feature
+    try {
+      const sys = make(this.ctx);
+      if (!sys || typeof sys.init !== 'function') {
+        reportError(`[feature ${def.name}] create() must return a FeatureSystem ({ name, init(), … })`);
         return null;
       }
-    })();
-    this.lazyLoads.set(name, p);
-    return p;
+      this.perfNames.set(sys, perfName);
+      (this.ctx.features as Record<string, unknown>)[def.name] = sys;
+      return sys;
+    } catch (err) {
+      reportError(`[feature ${def.name}] create failed`, err);
+      return null;
+    } finally {
+      this.perf.owner = '';
+    }
   }
 
-  /** Z12: 3 s after the title, import the firstUse chunks one by one in idle time (not on slow / save-data links,
-   * never in a frame without ~4 ms of headroom). */
-  private prefetchLazy(): void {
-    if (this.prefetchStarted || !this.lazyDefs.length) return;
-    this.prefetchStarted = true;
-    const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-    if (conn?.saveData || /(^|-)(2g|3g)$/.test(conn?.effectiveType ?? '')) return;
-    const queue = this.lazyDefs.slice();
-    const idle = (fn: () => void) => {
-      const ric = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-      if (ric) ric(fn, { timeout: 4000 });
-      else window.setTimeout(fn, 200);
-    };
-    const next = () => {
-      const def = queue[0];
-      if (!def) return;
-      const budget = 1000 / Math.max(20, this.ctx.quality.current.targetFps);
-      if (this.ctx.engine.stats.frameMs > budget - 4) {
-        window.setTimeout(() => idle(next), 1000);
-        return;
-      }
-      queue.shift();
-      void this.loadFeature(def.name).then(() => idle(next));
-    };
-    window.setTimeout(() => idle(next), 3000);
+  /** A feature that joins after the constructor: the same place in the update order as if it had been there. */
+  private insertFeature(def: FeatureDef, sys: FeatureSystem): void {
+    const list = this.features;
+    let i = list.findIndex((f) => compareFeatures(def, f.def) < 0);
+    if (i < 0) i = list.length;
+    list.splice(i, 0, { def, sys });
+    const sim = this.simSystems;
+    const next = list[i + 1];
+    const prev = list[i - 1];
+    let at = next && next.def.slot === def.slot ? sim.indexOf(next.sys) : -1;
+    if (at < 0 && prev && prev.def.slot === def.slot) at = sim.indexOf(prev.sys) + 1 || -1;
+    if (at < 0) {
+      const anchor = this.slotAnchors(def.slot).find((a) => a && sim.includes(a));
+      at = anchor ? sim.indexOf(anchor) + 1 : sim.length - 1;
+    }
+    sim.splice(at, 0, sys);
+  }
+
+  /** init + warmup of a feature whose chunk arrived during play (boot runs both for everybody else). */
+  private async initLate(sys: FeatureSystem): Promise<void> {
+    await this.safeInit(sys);
+    if (!sys.warmup) return;
+    this.perf.owner = this.perfNames.get(sys) ?? sys.name;
+    try {
+      await sys.warmup();
+    } catch (err) {
+      reportError(`[${sys.name}] warmup failed`, err);
+    }
+    this.perf.owner = '';
   }
 
   /** Rare paths (replay, agent freeze): a closure per call. The per-frame phases use call() (no allocation). */
@@ -1109,6 +1155,16 @@ export class Game implements GameActions {
   openGarage(): void {
     const { ctx } = this;
     if (this.state === 'garage') return;
+    if (!ctx.garage.ready) {
+      // Z12: the garage is its own chunk (usually prefetched): fetch it, then open if you are still where you asked
+      if (!this.lazy.pending('garage')) return void ctx.events.emit('toast', { text: 'The garage could not load: check the connection or reload the page', ms: 3000 });
+      const from = this.state;
+      ctx.events.emit('toast', { text: '🔧 Opening the garage…', ms: 1200 });
+      void this.lazy.load('garage', () => {
+        if (this.state === from && ctx.garage.ready) this.openGarage();
+      });
+      return;
+    }
     this.leavePlane();
     this.endSlowMo();
     this.autoResetT = -1;

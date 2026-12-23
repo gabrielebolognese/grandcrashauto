@@ -7,7 +7,7 @@
 import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
-import { BulwarkSystem } from './BulwarkSystem';
+import type { BulwarkSystem } from './BulwarkSystem';
 import './config';
 import './types';
 
@@ -21,10 +21,17 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2), forms (−1.6), Atlas (−1.55), beams (−1.5), Groundbreaker (−1.45), Maelstrom (−1.42)
   order: -1.4,
-  create: (ctx: GameContext) => {
-    sys = new BulwarkSystem(ctx);
-    ctx.features.heroBulwark = sys;
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { BulwarkSystem } = await import('./BulwarkSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new BulwarkSystem(ctx);
+        ctx.features.heroBulwark = sys;
+        return sys;
+      },
+    };
   },
 });
 

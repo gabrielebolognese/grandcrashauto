@@ -10,7 +10,7 @@ import type { GameContext } from '../../game/contracts';
 import { registerFeature } from '../../game/features';
 import { registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import './config';
-import { OrbSystem } from './OrbSystem';
+import type { OrbSystem } from './OrbSystem';
 import './types';
 
 const NAME = 'heroOrb';
@@ -22,9 +22,16 @@ registerFeature({
   slot: 'postCamera',
   // after the hero (−2), H04 (−1.6) and H02 (−1.5): the hands of this frame are written; before the C01 pool (0)
   order: -1.45,
-  create: (ctx: GameContext) => {
-    sys = new OrbSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { OrbSystem } = await import('./OrbSystem');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new OrbSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

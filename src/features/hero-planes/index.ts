@@ -11,7 +11,7 @@ import { registerAgentCommand, registerAgentState, registerCodex, registerGodIte
 import { registerMapAction, type MapTarget } from '../../ui/map/actions';
 import { gatherMarkers } from '../../ui/map/live';
 import { HP } from './config';
-import { PuppetSystem } from './Puppet';
+import type { PuppetSystem } from './Puppet';
 import { shipsOf } from './shipLink';
 import type { PuppetTargetSpec } from './types';
 import './types';
@@ -23,9 +23,16 @@ registerFeature({
   name: NAME,
   ids: ['H05'],
   slot: 'fx',
-  create: (ctx) => {
-    sys = new PuppetSystem(ctx);
-    return sys;
+  load: 'firstUse', // T1 hook (Z12): the heavy code is its own chunk, fetched on first use / in idle time
+  group: 'hero',
+  module: async () => {
+    const { PuppetSystem } = await import('./Puppet');
+    return {
+      default: (ctx: GameContext) => {
+        sys = new PuppetSystem(ctx);
+        return sys;
+      },
+    };
   },
 });
 

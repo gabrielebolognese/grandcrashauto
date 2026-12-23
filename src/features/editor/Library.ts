@@ -5,6 +5,7 @@ import { codeOf, decode, decodeSync, encode, encodeSync } from './Codec';
 import { ED } from './config';
 import type { Editor } from './Editor';
 import { cloneLayout, type Layout } from './Layout';
+import { parts, registerLayoutPart } from './parts';
 
 /** A saved layout (stored as its share code: compact, versioned, the same thing a friend would paste). */
 export interface SavedLayout {
@@ -19,27 +20,6 @@ export interface SavedLayout {
 
 export interface EditorSave {
   layouts: SavedLayout[];
-}
-
-/** Other features' state inside a layout (G05 crowd strokes…): save → string, load ← string (ABSOLUTE content). */
-interface LayoutPart {
-  key: string;
-  save: (ctx: GameContext) => string;
-  load: (ctx: GameContext, data: string) => void;
-}
-
-const parts = new Map<string, LayoutPart>();
-
-/**
- * G06: join the editor's layouts. `save` returns a string ('' = nothing), `load` gets it back after the layout's world
- * is ready (flat world entered / teleported to the anchor) and its objects queued. Keep it ABSOLUTE.
- */
-export function registerLayoutPart(key: string, save: (ctx: GameContext) => string, load: (ctx: GameContext, data: string) => void): void {
-  if (parts.has(key)) {
-    console.error(`[editor] duplicate layout part "${key}": the second one is ignored`);
-    return;
-  }
-  parts.set(key, { key, save, load });
 }
 
 // G05's painted crowds ride along through their bookmark lines (crowd clear now; crowd stroke …), replayed as commands

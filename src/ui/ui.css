@@ -140,6 +140,15 @@ html body #boot .label {
   color: var(--c-ink);
   opacity: 0.75;
 }
+/* Z12: the start tap on the loading screen */
+#boot .boot-prompt {
+  margin-top: 18px;
+  cursor: pointer;
+}
+#boot .boot-prompt.taken {
+  animation: none;
+  opacity: 0.75;
+}
 #boot .boot-tip {
   position: absolute;
   left: 50%;

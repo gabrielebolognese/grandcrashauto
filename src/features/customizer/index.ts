@@ -9,8 +9,7 @@ import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerPlayable, registry } from '../../game/registry';
 import { lookToCode, lookHeight, randomLook, type Appearance } from '../../npc/appearance';
 import './config';
-import { CustomizerSystem, rollRng, type CustomizerApi, type LookTarget } from './CustomizerSystem';
-import { Editor } from './Editor';
+import type { CustomizerApi, CustomizerSystem, CzSave, LookTarget } from './CustomizerSystem';
 
 const NAME = 'customizer';
 
@@ -21,17 +20,31 @@ declare module '../../game/features' {
 }
 
 let sys: CustomizerSystem | null = null;
+let roll: typeof import('./CustomizerSystem').rollRng | null = null; // comes with the chunk
 
 registerFeature({
   name: NAME,
   ids: ['C02'],
   slot: 'postCamera',
   order: 2,
-  create(ctx: GameContext) {
-    sys = new CustomizerSystem(ctx);
-    sys.editorHost = new Editor(ctx, sys);
-    ctx.features.customizer = sys;
-    return sys;
+  load: 'firstUse', // Z12: the editor, its preview and the crash test are their own chunk …
+  // … but a character you wear (saved, or a ?char= link) is on from the first frame
+  bootIf: (params, ctx) => {
+    if (params.has('char')) return true;
+    const d = ctx.save.feature<CzSave>('customizer', { slots: [], current: null, player: null, hero: null }).data;
+    return !!(d.player || d.hero);
+  },
+  module: async () => {
+    const [{ CustomizerSystem, rollRng }, { Editor }] = await Promise.all([import('./CustomizerSystem'), import('./Editor')]);
+    roll = rollRng;
+    return {
+      default: (ctx: GameContext) => {
+        sys = new CustomizerSystem(ctx);
+        sys.editorHost = new Editor(ctx, sys);
+        ctx.features.customizer = sys;
+        return sys;
+      },
+    };
   },
 });
 
@@ -57,6 +70,7 @@ registerPlayable({
   group: 'Characters',
   mode: 'hero',
   feature: NAME,
+  needs: ['hero'],
   air: true,
   get: (ctx) => {
     if (sys) sys.use(sys.current(), 'hero');
@@ -119,7 +133,7 @@ function lookCommand(args: string[], raw: string, ctx: GameContext): string {
       return 'editor closed';
     case 'random': {
       const seed = rest[0] !== undefined && Number.isFinite(Number(rest[0])) ? Number(rest[0]) : undefined;
-      const l = randomLook(rollRng(seed));
+      const l = randomLook(roll!(seed));
       s.use(l, whoOf(rest[seed !== undefined ? 1 : 0]?.toLowerCase()) ?? 'both');
       return `wearing ${describe(l)}`;
     }

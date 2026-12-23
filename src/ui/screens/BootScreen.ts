@@ -66,6 +66,23 @@ export class BootScreen {
     if (this.label) this.label.textContent = p >= 1 ? label : `${label}…`;
   }
 
+  private prompt: HTMLElement | null = null;
+
+  /** Z12: the game is built, the shaders still compile: take the start tap on the loading screen already. */
+  arm(text: string, onTap: () => void): void {
+    if (!this.el || this.hidden || this.prompt) return;
+    this.prompt = h('div', { class: 'title-prompt boot-prompt' }, h('span', { class: 'tp-text', text }));
+    this.el.insertBefore(this.prompt, this.tip);
+    this.el.addEventListener('pointerup', () => onTap());
+  }
+
+  /** The tap was taken. */
+  armed(text: string): void {
+    const t = this.prompt?.querySelector('.tp-text');
+    if (t) t.textContent = text;
+    this.prompt?.classList.add('taken');
+  }
+
   hide(): void {
     if (this.hidden || !this.el) return;
     this.hidden = true;

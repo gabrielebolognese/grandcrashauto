@@ -1,6 +1,6 @@
 # TODO · Grand Crash Auto
 
-Where the build stopped on 17 Dec 2026 at 14:45, when the lanes were shut down with the usage limit almost gone (endpoint v1210). 178 of the 182 part-4 feature specs were built then.
+Where the build stopped on 17 Dec 2026 at 14:45, when the lanes were shut down with the usage limit almost gone (endpoint v1210). 178 of the 182 part-4 feature specs were built then; the last four followed on 23 Dec.
 Each line below is still to do. Specs live in `docs/part4/` and the lane system can pick them up again
 (`docs/LANES.md`). Before adding one back to a lane queue, check
 `public/endpoint.md`'s changelog in case it landed after this list was written.
@@ -29,7 +29,23 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   run `scripts/lanes/setup.ps1` (adds the worktree `C:/gca/ref`), open `node scripts/lanes/referee.mjs`, and set
   `"referee": { "on": true }` in `C:/gca/control/config.json` (docs/LANES.md). Checked by typecheck and reading only.
 
+- **Z12 Load time & bundle** (v1112, v1228). The vendor chunks, the bundle and load scripts and attract mode were in; no
+  feature used the on-demand loading yet. Added: the hero with his 13 power packs, the editor, the customizer, the flat worlds,
+  the garage, the map screen and the debug panel are now on-demand chunks (2.4 MB of source out of the first load, no static
+  import left: `scripts/perf/graph.mjs`), fetched in idle time or on first use; commands, Become, Spawn cards and god items
+  wait for them, and recordings (`?agent`) still load everything at boot. Shaders start compiling while the features still
+  init, and the loading screen takes the start tap (at most ~6 s to the menu). The command runner (agent) stays in the main
+  chunk on purpose: the menus, Codex and bookmarks use it all the time. Checked by typecheck and reading only. The spec's 2.5 MB
+  gzip for the game code is still far off (it was 6.1 MB on 17 Dec): the next big step would be the biomes and big set pieces.
+
 ## Checks for later
+
+- **Z12**: `node scripts/perf/bundle.mjs` (one build: new first-load size, change per folder), then
+  `node scripts/perf/load.mjs --fast` and without `--fast` (4G phone: title ≤ 8 s, ≤ 8 MB, `armMs`, `boot.compileWaitMs`,
+  `firstUse`). `node scripts/smoke.mjs --tag T1-z12 --scenario garage`. By hand in a normal tab (no ?agent), right after
+  the title and with DevTools set to "Slow 4G": Become → Kestrel, World → Editor, N (map), Garage, `flat ice`,
+  `become hero; wait 1; hero punch` in this order; tap while the loading screen still compiles (sound and full screen on a
+  phone). One recorder take with a hero scene.
 
 - **Z11**: when the PC has a quiet hour, in this order: `node scripts/health.mjs --quick`, then `--full` (never run yet:
   phone tour, scenarios, leak loops, hitch tour, audit, load, fuzz; expect small fixes). Then the referee:
@@ -40,12 +56,6 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   (about a minute after boot: GPU-like load, CPU load, recovery, spectacle, film, recording mode; never run yet). Then on a
   real 60 Hz screen: `apocalypse` on High, `quality governor` should show steps down and, a minute after it ends, step 0;
   `perf hitches` should name no shader compile at a step. The phone tour (Z07) with Auto quality on.
-
-## Missing part-4 features (1)
-
-| ID | Feature | Priority | What it is |
-|---|---|---|---|
-| Z12 | Load time & bundle | P2 | Faster first start on phones: measure load on a throttled 4G profile, attribute bundle bytes per folder, split rarely used systems (agent, garage, map, editor, customizer, hero, flat worlds…) into on-demand chunks, and cut the boot shader-compile wait. |
 
 ## Bonus features the lanes specced but did not build
 

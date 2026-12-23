@@ -208,8 +208,10 @@ export class Agent implements IAgent, ICommands {
     });
     // JS entry point for agents
     const api = {
-      do: (cmds: string) => this.runScene(cmds),
-      run: (cmds: string) => this.runScene(cmds),
+      // Z12: a string, or a Promise of it when a command needs code that is still on its way (never with ?agent, which
+      // loads everything at boot, unless a chunk failed): film.mjs awaits it, so no frame is taken before it ran
+      do: (cmds: string) => this.runLoaded(cmds),
+      run: (cmds: string) => this.runLoaded(cmds),
       state: () => this.text(),
       text: () => this.text(),
       json: () => this.json(),
@@ -329,16 +331,9 @@ export class Agent implements IAgent, ICommands {
     // T2 hook (ASK-T1-mxpyacyr): "wait N" after a teleport counts from the arrival: the queue holds while the warp covers
     // the screen (Z02-b's calm-frame gate makes arrivals 0.6–3 s; "teleport X; wait 2; blast … ahead" stays right)
     const tp = this.ctx.features.teleport;
-    if (this.queue.length && tp && (tp.phase === 'cover' || tp.phase === 'stream')) for (const q of this.queue) q.at += dt;
-    // queued commands (exact game time)
-    while (this.queue.length && this.queue[0].at <= this.simT + 1e-6) {
-      const q = this.queue.shift()!;
-      if (q.scene) this.ctx.features.filming?.noteCommand(q.cmd); // Z13: the cause of what it sets off
-      const r = this.exec(q.cmd);
-      if (q.scene) this.ctx.features.filming?.onCommand(q.cmd, r, true); // Z13: the take's command log
-      this.log(`▶ ${q.cmd}${r.startsWith('error') ? ` (${r})` : ''}`);
-      this.fcDirty = true;
-    }
+    // Z12: … and while a command waits for its code (nothing runs then, runDue)
+    if (this.queue.length && ((tp && (tp.phase === 'cover' || tp.phase === 'stream')) || this.ctx.lazy?.busy)) for (const q of this.queue) q.at += dt;
+    this.runDue();
     // holds count down
     if (this.holds.size) {
       for (const [axis, h] of this.holds) {
@@ -598,27 +593,108 @@ export class Agent implements IAgent, ICommands {
     }
   }
 
+  /** Z12: replies of the commands that waited for a chunk since the last runLoaded() (null = nobody listens). */
+  private late: string[] | null = null;
+  private runLoaded(cmds: string): string | Promise<string> {
+    const lazy = this.ctx.lazy;
+    const missing = new Set<string>();
+    for (const p of String(cmds ?? '').split(/[;\n]+/)) {
+      const f = this.missingCode(p);
+      if (f) missing.add(f);
+    }
+    // the whole scene's code first (its later commands too), then the scene: it runs exactly as if it had been there
+    if (lazy && missing.size) return Promise.all([...missing].map((f) => lazy.load(f))).then(() => this.runLoaded(cmds));
+    const out = this.runScene(cmds);
+    if (!lazy?.busy) return out;
+    const late: string[] = (this.late = []);
+    return (async () => {
+      do {
+        await lazy.whenIdle();
+        this.runDue(); // may start the next chunk
+      } while (lazy.busy);
+      if (this.late === late) this.late = null;
+      return late.length ? `${out}\n${late.join('\n')}` : out;
+    })();
+  }
+
+  /** Z12: the feature whose code this command still waits for (src/game/lazy.ts), null = run it now. */
+  private missingCode(raw: string): string | null {
+    const lazy = this.ctx.lazy;
+    if (!lazy) return null;
+    const word = String(raw ?? '').trim().toLowerCase().split(/\s+/)[0] ?? '';
+    const reg = registry.command(word);
+    if (!reg || (!reg.override && BUILTIN_COMMANDS.has(word)) || !lazy.pending(reg.feature)) return null;
+    return reg.feature;
+  }
+
+  /** Z12: it needs a chunk: start the download and queue it for now; the queue holds until the chunk runs. Returns the
+   * reply, null = nothing to wait for. */
+  private waitForCode(raw: string, scene: boolean): string | null {
+    const feature = this.missingCode(raw);
+    if (!feature) return null;
+    this.queue.push({ at: this.simT, cmd: raw, scene });
+    this.queue.sort((a, b) => a.at - b.at);
+    void this.ctx.lazy!.load(feature);
+    this.runWhenIdle();
+    return `loading ${feature}: runs the moment it is ready`;
+  }
+
+  /** Paused, on a menu or in the garage no fixed step comes: run what waited right after the load. */
+  private runWhenIdle(): void {
+    void this.ctx.lazy?.whenIdle().then(() => this.runDue());
+  }
+
+  /** The commands whose time has come (exact game time); holds while a chunk is on its way. */
+  private runDue(): void {
+    while (this.queue.length && this.queue[0].at <= this.simT + 1e-6 && !this.ctx.lazy?.busy) {
+      const missing = this.missingCode(this.queue[0].cmd);
+      if (missing) {
+        void this.ctx.lazy!.load(missing); // it stays first in the queue
+        this.runWhenIdle();
+        break;
+      }
+      const q = this.queue.shift()!;
+      if (q.scene) this.ctx.features.filming?.noteCommand(q.cmd); // Z13: the cause of what it sets off
+      const r = this.exec(q.cmd);
+      if (q.scene) this.ctx.features.filming?.onCommand(q.cmd, r, true); // Z13: the take's command log
+      this.late?.push(`${q.cmd} → ${r}`);
+      this.log(`▶ ${q.cmd}${r.startsWith('error') ? ` (${r})` : ''}`);
+      this.fcDirty = true;
+    }
+  }
+
   run(cmds: string): string {
     const scene = this.sceneTop;
     this.sceneTop = false;
     const parts = String(cmds ?? '').split(/[;\n]+/).map((s) => s.trim()).filter(Boolean);
     const out: string[] = [];
     let offset = 0;
+    let held = false; // Z12: a command before this one waits for its code: the rest keeps its order behind it
     for (const p of parts) {
       const m = /^(wait|sleep|after)\s+([\d.]+)\s*s?$/i.exec(p);
       if (m) {
         offset += Math.max(0, Number(m[2]) || 0);
         continue;
       }
-      if (offset > 0) {
+      if (offset > 0 || held) {
         this.queue.push({ at: this.simT + offset, cmd: p, scene });
         this.queue.sort((a, b) => a.at - b.at);
         out.push(`queued at +${t1(offset)} s: ${p}`);
       } else {
+        const wait = this.waitForCode(p, scene);
+        if (wait) {
+          held = true;
+          out.push(`${p} → ${wait}`);
+          continue;
+        }
         if (scene) this.ctx.features.filming?.noteCommand(p);
         const r = this.exec(p);
         if (scene) this.ctx.features.filming?.onCommand(p, r, false);
         out.push(`${p} → ${r}`);
+        if (this.ctx.lazy?.busy) {
+          held = true;
+          this.runWhenIdle();
+        } // Z12: `become hero`, `teleport flat-ice`: what follows waits for the code
       }
     }
     if (this.headless) return out.join('\n');
@@ -651,6 +727,8 @@ export class Agent implements IAgent, ICommands {
   /** ICommands: run ONE command now. Registered commands with override win over the built-ins; unknown words go to
    * the registry (part-4 features). */
   exec(raw: string): string {
+    const wait = this.waitForCode(raw, false); // Z12
+    if (wait) return wait;
     // Z01: what a built-in command adds to the scene is owned by "cmd:<word>" (registered ones: their feature, below);
     // Z02: its time too (exclusive), and every command leaves a perf mark ("cmd:become plane.jumbo") for hitch records
     const perf = this.ctx.perf;
