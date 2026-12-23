@@ -1219,3 +1219,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `quality.setRecording(on)` from UI.setRecMode. Settings changed while filming no longer lower the film's render scale.
   - Known limit: a display / OS cap below the target (iOS Low Power Mode, 30 Hz rAF on Medium) reads as slow frames, so the
     ladder runs down for nothing: detect an unmovable frame interval (steps that gain < 4 %) and undo them.
+
+- **TODO-Z11** (2026-12-23): the merge referee `scripts/lanes/referee.mjs` (how it works: its header + docs/LANES.md). OFF by default
+  (`referee` block of DEFAULT_CONFIG in paths.mjs), NEVER RUN: only typechecked (project + the scripts with `tsc --checkJs`) and read.
+  - Own detached worktree `C:/gca/ref` (setup.ps1 creates it; lane sessions may not run `git worktree`). Its `checkout()` is `--force`: it
+    refuses to work when that worktree is on a branch. Per-step `good` / `at` / `open` commits in control/referee/state.json.
+  - Reverting needs: failed twice, bisected, the merge before it passes on this machine now, the revert itself passes. main's version of
+    endpoint.md / docs / TODO / health / perf always wins in a revert (KEEP). Merges touching scripts/lanes or scripts/lib are never reverted.
+  - `scripts/lanes/mainline.mjs` = endpoint bump + fast-forward + push, shared by land.mjs and the referee. `pushQueueTop` in paths.mjs.
+  - healthRun.mjs: one build per run for every browser step (`GCA_SMOKE_BUILD_TAG`, also in leak / hitch / audit / perf / load), one retry,
+    `ok: null` = no verdict (only timeouts + other programs ≥ 80 % CPU after the browser closed), `args` / `repro` per step, `--out`,
+    `--scenarios`, `--leak`, `--perf-baseline`; `GCA_HEALTH_DIR` moves the output. smoke.mjs leaves `crashgame-smoke-wait-<pid>.txt` in
+    the temp dir while it waits for the slot: a health run lets a waiter > 10 min go first.
+  - The perf step uses control/referee/perf-main.json, not perf/baseline.json (from 16 Dec, every merge would fail against it).
+  - Limits: while the film pipeline records all day, browser steps wait (alert after 6 h) and merges only get typecheck + static. A
+    running runner / referee keeps its old code until restarted.

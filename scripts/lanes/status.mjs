@@ -2,7 +2,7 @@
 /** Overview of the 8 terminals: node scripts/lanes/status.mjs [--watch] */
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { CTRL, LANES, LANE_NAMES, laneState, queueFile, config } from './paths.mjs';
+import { CTRL, LANES, LANE_NAMES, laneState, queueFile, config, readJson, refereeAlive, refereeDir } from './paths.mjs';
 
 function show() {
   const cfg = config();
@@ -21,6 +21,11 @@ function show() {
   console.log(`Grand Crash Auto · 8 terminals · ${new Date().toLocaleString()}${existsSync(join(CTRL, 'STOP')) ? ' · STOP file present' : ''}`);
   console.log(`model ${cfg.model} · effort ${cfg.effort} · perms ${cfg.permissionMode} · smoke slots ${cfg.smokeSlots} · freeze ${cfg.freezeAt || '—'}\n`);
   console.table(rows);
+  const ref = refereeAlive();
+  const rs = readJson(join(refereeDir, 'state.json'), {});
+  const red = Object.entries(rs.steps ?? {}).filter(([, x]) => x.open).map(([k, x]) => `${k} (${x.open.task})`);
+  console.log(`\nMerge referee: ${!cfg.referee.on ? 'off (config.json "referee": { "on": true })' : ref ? ref.doing : 'ON but not running: node scripts/lanes/referee.mjs'}`
+    + `${red.length ? ` · RED: ${red.join(', ')}` : ''}${rs.reverts?.length ? ` · merges taken back: ${rs.reverts.length}` : ''}`);
   const log = join(CTRL, 'landed.log');
   if (existsSync(log)) {
     const lines = readFileSync(log, 'utf8').trim().split('\n').filter(Boolean);

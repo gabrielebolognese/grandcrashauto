@@ -21,11 +21,12 @@
  * Exit 0 = landed (or nothing to land).
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, readdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   MAIN, CTRL, config, git, laneFromBranch, acquireLock, setLaneState, laneState, appendLine, readJson, writeJson,
 } from './paths.mjs';
+import { bumpEndpoint, fastForwardMain, pushMain } from './mainline.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => {
@@ -226,35 +227,10 @@ try {
 
   // 5: one commit with the endpoint bump
   git(['reset', '-q', '--soft', 'main'], cwd);
-  const epPath = join(cwd, 'public', 'endpoint.md');
-  let ep = readFileSync(epPath, 'utf8');
-  const mainEp = readFileSync(join(MAIN, 'public', 'endpoint.md'), 'utf8');
-  const ver = (s) => Number((/^Endpoint version:\s*(\d+)/m.exec(s) || [])[1] || 0);
-  const N = Math.max(ver(ep), ver(mainEp)) + 1;
-  const d = new Date();
-  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  ep = ep.replace(/^Endpoint version:.*$/m, `Endpoint version: ${N} · ${date}`);
-  const clHead = /^## Changelog.*$/m.exec(ep);
-  if (!clHead) bail(1, 'public/endpoint.md has no "## Changelog" heading.');
-  const at = clHead.index + clHead[0].length;
-  const entry = `\n\n- **v${N} · ${date}:** ${changelog.replace(/^\s+/, '')}`;
-  ep = ep.slice(0, at) + entry + ep.slice(at).replace(/^\n+/, '\n\n');
-  // generated part-4 features section
-  const fragDir = join(cwd, 'public', 'endpoint', 'features');
-  if (existsSync(fragDir)) {
-    const frags = readdirSync(fragDir).filter((f) => f.endsWith('.md')).sort()
-      .map((f) => readFileSync(join(fragDir, f), 'utf8').trim()).filter(Boolean);
-    const body = frags.length ? frags.join('\n\n') : '_Nothing yet._';
-    const B = '<!-- features:begin -->';
-    const E = '<!-- features:end -->';
-    if (ep.includes(B) && ep.includes(E)) {
-      ep = ep.slice(0, ep.indexOf(B) + B.length) + '\n\n' + body + '\n\n' + ep.slice(ep.indexOf(E));
-    }
-  }
-  writeFileSync(epPath, ep);
+  const N = bumpEndpoint(cwd, changelog);
   git(['add', '-A'], cwd);
   const swept = sweep?.files.length ? `nogc sweep: ${sweep.hypot} Math.hypot → len2/len3, ${sweep.ranges} update ranges → core/nogc (${sweep.files.length} files)\n\n` : '';
-  const msg = `${title}\n\n${changelog}\n\n${swept}Lane ${lane} · ${id} · endpoint v${N}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n`;
+  const msg = `${title}\n\n${changelog}\n\n${swept}Lane ${lane} · ${id} · endpoint v${N}\n\nCo-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>\n`;
   const msgFile = join(CTRL, 'locks', `msg-${lane}.txt`);
   writeFileSync(msgFile, msg);
   const c = git(['commit', '-q', '-F', msgFile], cwd);
@@ -262,30 +238,12 @@ try {
   const hash = git(['rev-parse', '--short', 'HEAD'], cwd).out;
 
   // fast-forward main (the main checkout is what the live preview serves)
-  const dirty = git(['status', '--porcelain', '-uno'], MAIN).out;
-  if (dirty) bail(5, `the main checkout (${MAIN}) has local changes: nobody may edit it. Tell the control room. Your commit ${hash} is safe on lane/${lane}.`, dirty);
-  let ff = null;
-  for (let i = 0; i < 4; i++) {
-    ff = git(['merge', '--ff-only', '-q', `lane/${lane}`], MAIN);
-    if (ff.code === 0) break;
-    await new Promise((res) => setTimeout(res, 4000)); // OneDrive may hold a file briefly
-  }
-  if (ff.code !== 0) bail(1, 'fast-forward of main failed', ff.out + ff.err);
+  const ff = await fastForwardMain(`lane/${lane}`);
+  if (ff?.dirty) bail(5, `the main checkout (${MAIN}) has local changes: nobody may edit it. Tell the control room. Your commit ${hash} is safe on lane/${lane}.`, ff.dirty);
+  if (ff) bail(1, 'fast-forward of main failed', ff.error);
 
   // 6: push (throttled), record
-  const lastPush = readJson(join(CTRL, 'last-push.json'), { at: 0 });
-  const every = cfg.pushEveryMin;
-  let pushed = false;
-  if (every === 0 || (every > 0 && Date.now() - lastPush.at > every * 60_000)) {
-    const branch = cfg.pushBranch && cfg.pushBranch !== 'main' ? cfg.pushBranch : 'part4'; // never the live app
-    const p = git(['push', '-q', 'origin', `main:refs/heads/${branch}`], MAIN, { timeout: 180_000 });
-    if (p.code === 0) {
-      pushed = true;
-      writeJson(join(CTRL, 'last-push.json'), { at: Date.now(), hash });
-    } else {
-      appendLine(join(CTRL, 'alerts.md'), `- ${new Date().toISOString()} push failed: ${(p.err || p.out).slice(0, 300)}`);
-    }
-  }
+  const pushed = pushMain(cfg, hash);
   const s = laneState(lane);
   setLaneState(lane, { lands: [...(s.lands || []), { hash, version: N, id, title, at: new Date().toISOString() }].slice(-50), lastLand: hash });
   appendLine(join(CTRL, 'landed.log'), `${new Date().toISOString()}\t${lane}\t${id}\t${hash}\tv${N}\t${title}`);

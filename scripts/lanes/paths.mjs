@@ -35,12 +35,25 @@ const DEFAULT_CONFIG = {
   healthEveryLands: 4,
   maxResumes: 2,
   paused: [], // lanes listed here wait (e.g. ["T3"])
+  // the merge referee (scripts/lanes/referee.mjs, docs/LANES.md): checks every merge on main, reverts a breaking one
+  referee: {
+    on: false, // OFF until the owner wants checks again: config.json "referee": { "on": true } (live, no restart)
+    revert: true, // false = only file tasks and alerts, never touch main
+    revertOn: ['typecheck', 'smoke', 'mobile'], // a merge that breaks one of these is taken back; the others file a task
+    maxRevertsPerDay: 3, // then only tasks and alerts: more than that means the referee itself is wrong
+    fullEveryMerges: 6, // the full run (phone tour, scenarios, leak loops, hitch tour, draw audit, bundle, load, fuzz)
+    fullEveryHours: 12, // … or this long after the last one, when anything was merged since
+    quietHours: [1, 7], // full runs prefer these local hours; they stop waiting for them at twice the limits above
+    maxCpu: 75, // browser steps wait while other programs keep the CPU busier than this (%)
+    waitForFilming: true, // … and while film.mjs records from the live preview
+  },
 };
 
 export function config() {
   const f = join(CTRL, 'config.json');
   try {
-    return { ...DEFAULT_CONFIG, ...JSON.parse(readFileSync(f, 'utf8')) };
+    const c = JSON.parse(readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+    return { ...DEFAULT_CONFIG, ...c, referee: { ...DEFAULT_CONFIG.referee, ...(c.referee ?? {}) } };
   } catch {
     return { ...DEFAULT_CONFIG };
   }
@@ -133,6 +146,28 @@ export async function acquireLock(name, who, { log = console.log, pollMs = 3000 
 export function appendLine(f, line) {
   ensureDir(dirname(f));
   appendFileSync(f, line + '\n');
+}
+
+/** Put a task line at the top of a lane's queue (its runner takes it next). */
+export async function pushQueueTop(targetLane, line, who) {
+  const release = await acquireLock(`queue-${targetLane}`, who, { log: () => {}, pollMs: 200 });
+  try {
+    const f = queueFile(targetLane);
+    const q = existsSync(f) ? readFileSync(f, 'utf8') : `# ${targetLane} queue\n\n`;
+    const lines = q.split('\n');
+    const first = lines.findIndex((l) => /^- \[[ ~x!]\]/.test(l));
+    lines.splice(first >= 0 ? first : lines.length, 0, line);
+    writeFileSync(f, lines.join('\n'));
+  } finally {
+    release();
+  }
+}
+
+/** The merge referee's heartbeat: { at, pid, doing } while its process runs, else null. */
+export const refereeDir = join(CTRL, 'referee');
+export function refereeAlive() {
+  const a = readJson(join(refereeDir, 'alive.json'));
+  return a && Date.now() - Date.parse(a.at) < 5 * 60_000 && pidAlive(a.pid) ? a : null;
 }
 
 export const exists = existsSync;

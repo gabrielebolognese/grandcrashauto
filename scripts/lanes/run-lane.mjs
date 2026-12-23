@@ -16,7 +16,7 @@ import { readFileSync, writeFileSync, existsSync, createWriteStream } from 'node
 import { join } from 'node:path';
 import {
   CTRL, LANES, LANE_NAMES, config, worktree, queueFile, logDir, laneState, setLaneState, ensureDir, appendLine, git,
-  readJson, writeJson, acquireLock,
+  readJson, writeJson, acquireLock, refereeAlive,
 } from './paths.mjs';
 
 const lane = process.argv[2];
@@ -174,6 +174,11 @@ async function maybeHealth(cfg) {
   const log = join(CTRL, 'landed.log');
   const n = existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter(Boolean).length : 0;
   const h = readJson(join(CTRL, 'health.json'), { last: 0 });
+  // Z11: while the merge referee runs it checks every merge itself and files FIX- tasks: no periodic check session
+  if (cfg.referee.on && refereeAlive()) {
+    if (h.last !== n) writeJson(join(CTRL, 'health.json'), { last: n });
+    return;
+  }
   if (n - h.last >= cfg.healthEveryLands) {
     await pushTop('T1', `- [ ] HEALTH-${n} integration health check after ${n} lands (see docs/part4/Z11.md)`);
     writeJson(join(CTRL, 'health.json'), { last: n });

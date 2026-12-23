@@ -9,6 +9,8 @@
  *   options: --mobile (phone profile: 844×390 touch, quality medium; default desktop = quality high)
  *            --gpu (real GPU: timings are judged too) · --seconds N (override every window) · --no-build
  *            --accept (rewrite perf/baseline.json from this run: Z11 only) · --no-compare
+ *            --baseline <file> (compare with this file instead; created from this run when it does not exist yet:
+ *            the merge referee's baseline of main, scripts/lanes/referee.mjs)
  *
  * Writes perf/last.json (local, git-ignored), appends one line per scenario to perf/history.jsonl
  * ({date, commit, profile, gpu, scenario, metrics}; merge=union, so lanes never conflict on it), prints the table and
@@ -113,4 +115,5 @@ const lines = Object.entries(res.scenarios)
 if (lines.length) appendFileSync(join(perfDir, 'history.jsonl'), lines.join('\n') + '\n');
 console.log(`[perf] ${Object.keys(res.scenarios).length} scenario(s) in ${last.wallS} s wall → perf/last.json${lines.length ? ` + ${lines.length} line(s) in perf/history.jsonl` : ''}`);
 if (flag('no-compare')) process.exit(0);
-process.exit(compare({ accept: flag('accept') }));
+const baselinePath = opt('baseline') ? resolve(opt('baseline')) : undefined;
+process.exit(compare({ accept: flag('accept') || (!!baselinePath && !existsSync(baselinePath)), ...(baselinePath ? { baselinePath } : {}) }));

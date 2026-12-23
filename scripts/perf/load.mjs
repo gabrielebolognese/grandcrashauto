@@ -28,7 +28,7 @@ const opt = (n, d) => (args.indexOf('--' + n) >= 0 ? args[args.indexOf('--' + n)
 const tag = opt('tag', 'load');
 const fast = flag('fast');
 const outDir = join(root, '.smoke', tag);
-const buildDir = join(tmpdir(), `crashgame-smoke-${tag}`);
+const buildDir = join(tmpdir(), `crashgame-smoke-${process.env.GCA_SMOKE_BUILD_TAG || tag}`); // Z11: one build per health run
 await mkdir(outDir, { recursive: true });
 
 // one headless browser machine-wide (the smoke slot lock, same files as smoke.mjs)

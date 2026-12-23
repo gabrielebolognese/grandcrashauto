@@ -19,6 +19,8 @@ conventions, ownership and how to verify your work.
   `health/last.json` + `health/history.jsonl`. Feature CSS must be scoped (FAIL); a feature changed since <rev> without
   its Codex / command / fragment FAILs. Fuzz alone: `node scripts/smoke.mjs --tag health --script scripts/fuzz.mjs`
   (GCA_FUZZ_SEED=N reproduces a soak; `node scripts/fuzz.mjs --plan N health/fuzz.json` prints its commands).
+  The merge referee `node scripts/lanes/referee.mjs` (docs/LANES.md; off unless control/config.json `referee.on`) runs these
+  steps on every merge, bisects a failure, reverts the culprit (typecheck / smoke / mobile) and files a FIX- task.
 - **Load (Z12)**: `node scripts/perf/bundle.mjs` (one build, no browser: bytes per chunk + per source dir →
   perf/bundle.json) · `node scripts/perf/load.mjs [--fast]` (throttled 4G phone, = a smoke run). Vendor chunks
   `rapier` + `three` (vite.config). Lazy features: `registerFeature({ …, load: 'firstUse', module: () => import('./Heavy') })`

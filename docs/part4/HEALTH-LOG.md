@@ -15,7 +15,7 @@ Entry format:
 ```
 
 GREEN = nothing to do. YELLOW = works, but a budget or doc drifts (noted under Watch). RED = broken (fixed or
-reverted in the same run). Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
+reverted in the same run). `referee` entries are written by `scripts/lanes/referee.mjs` with the revert they describe. Baseline: `C:/gca/control/perf/baseline.json` (pre-part-4, desktop medium: 115 calls,
 383k triangles, 197 bodies, 177 MB, 64 programs). Rule: one smoke run per health task (desktop + `--mobile`).
 Z11 runs: `node scripts/health.mjs --quick` (≤ 8 min) / `--full` (≤ 25 min) print a ≤ 15-line table and write
 `health/last.json` + `health/history.jsonl`; paste its step lines into the entry's Checks. Static checks are one command: `node scripts/health.mjs --static --since <previous run's main hash>` (it also runs

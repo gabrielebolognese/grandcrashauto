@@ -21,18 +21,30 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   resolution alone; model detail and the post effects joined the ladder; steps no longer drop flying debris or trigger
   unrelated rebuilds; recording mode pauses it. Checked by typecheck and reading only.
 
+- **Z11 Integration health** (v1118, v1227). The quick / full runs, the static checks and the fuzz soak were in, but
+  nothing started them. Added the merge referee (`scripts/lanes/referee.mjs`): it checks every merge on main (typecheck,
+  static, boot smoke, HUD overlap, perf compare against main as last accepted), does the full run every 6 merges or 12 h,
+  finds the merge that broke something, takes it back and files a FIX- task with the repro. Health runs now build once,
+  retry a failed step, and tell "the PC was busy" from "broken". **It is switched off and has never run**: to start it,
+  run `scripts/lanes/setup.ps1` (adds the worktree `C:/gca/ref`), open `node scripts/lanes/referee.mjs`, and set
+  `"referee": { "on": true }` in `C:/gca/control/config.json` (docs/LANES.md). Checked by typecheck and reading only.
+
 ## Checks for later
+
+- **Z11**: when the PC has a quiet hour, in this order: `node scripts/health.mjs --quick`, then `--full` (never run yet:
+  phone tour, scenarios, leak loops, hitch tour, audit, load, fuzz; expect small fixes). Then the referee:
+  `referee.mjs --once --dry` on a green main, and once on a main with a deliberately broken merge: it must name that merge
+  and prepare the revert without publishing it. Only then `"on": true`; keep `"revert": false` for the first day.
 
 - **Z10**: `node scripts/smoke.mjs --tag T1-z10 --quality high --params agent --script scripts/scenarios/z10.mjs --scenario none`
   (about a minute after boot: GPU-like load, CPU load, recovery, spectacle, film, recording mode; never run yet). Then on a
   real 60 Hz screen: `apocalypse` on High, `quality governor` should show steps down and, a minute after it ends, step 0;
   `perf hitches` should name no shader compile at a step. The phone tour (Z07) with Auto quality on.
 
-## Missing part-4 features (2)
+## Missing part-4 features (1)
 
 | ID | Feature | Priority | What it is |
 |---|---|---|---|
-| Z11 | Integration health | P1 | The full referee for 8 lanes merging. The quick health runs exist (`scripts/health.mjs`, the HEALTH-n tasks). Still missing: the full runs every few merges (phone tour, leak loops, hitch tour, draw audit, fuzz soak), automatic revert of a breaking merge with a filed repro task, and a perf compare on every merge. |
 | Z12 | Load time & bundle | P2 | Faster first start on phones: measure load on a throttled 4G profile, attribute bundle bytes per folder, split rarely used systems (agent, garage, map, editor, customizer, hero, flat worlds…) into on-demand chunks, and cut the boot shader-compile wait. |
 
 ## Bonus features the lanes specced but did not build

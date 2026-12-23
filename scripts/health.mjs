@@ -4,6 +4,7 @@
  *
  *   node scripts/health.mjs --static [--since <rev>]     (rev = the previous health run's main hash, e.g. e17a28f)
  *   node scripts/health.mjs --quick | --full | --step smoke,fuzz [--seed N]   (scripts/lib/healthRun.mjs: steps,
+ *        more options, a repro line per failure, "no verdict" when the PC was too busy: see there;
  *        health/last.json + health/history.jsonl, docs/part4/OWNERS.json, the fuzz soak strip health/soak-strip.png)
  *
  * Checks (exit 1 when one FAILs; WARN lines are drift to note in docs/part4/HEALTH-LOG.md):

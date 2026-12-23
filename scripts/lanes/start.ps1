@@ -21,6 +21,10 @@ if (-not $NoPreview) {
   $preview = '$env:LIVE_PREVIEW=1\; npx vite --host --port 5999 --strictPort'  # single quotes: no $ expansion here
   $wt += " ; new-tab --title `"preview 5999`" -d `"$main`" powershell -NoExit -Command `"$preview`""
 }
+# the merge referee (Z11): its own worktree C:\gca\ref; idles while config.json "referee": { "on": false }
+if (Test-Path 'C:\gca\ref\node_modules') {
+  $wt += " ; new-tab --title referee -d `"$main`" node `"$(Join-Path $main 'scripts\lanes\referee.mjs')`""
+}
 foreach ($l in $Lanes) {
   $wt += " ; new-tab --title `"$l`" -d `"C:\gca\$l`" node `"$runner`" $l"
 }

@@ -15,6 +15,8 @@ import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+/** Where the report and the strip go (the merge referee keeps them in the control room). */
+const HEALTH_DIR = process.env.GCA_HEALTH_DIR || join(root, 'health');
 
 /** mulberry32: tiny seeded PRNG (same seed → same sequence everywhere). */
 function rng(seed) {
@@ -63,7 +65,7 @@ export default async function (page, h) {
   page.on('pageerror', (e) => pageErrors.push(String(e).slice(0, 300)));
   const log = [];
   const shots = [];
-  const outDir = join(root, 'health');
+  const outDir = HEALTH_DIR;
   mkdirSync(outDir, { recursive: true });
   let nextShot = 0;
   const t0 = Date.now();

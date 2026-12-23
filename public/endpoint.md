@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1226 · 2026-12-23
+Endpoint version: 1227 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -16034,6 +16034,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1227 · 2026-12-23:** No gameplay change. Behind the scenes: a referee that can check every merge, find the one that broke the game, take it back and file the repair. It is switched off for now and has not run yet; the recorder and all commands are unchanged.
 
 - **v1226 · 2026-12-23:** Auto quality (Settings → Graphics) now really thins far traffic and crowds under load, brings every detail back on 60 Hz screens, never drops flying debris, and pauses in recording mode (F8). Type 'quality governor' to see its steps.
 

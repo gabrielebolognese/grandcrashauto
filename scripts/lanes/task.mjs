@@ -7,8 +7,7 @@
  *   node scripts/lanes/task.mjs ask T5 "request"        ask another lane for something (goes to its queue, top)
  *   node scripts/lanes/task.mjs status                  print the lane state
  */
-import { readFileSync, writeFileSync } from 'node:fs';
-import { laneFromBranch, laneState, setLaneState, queueFile, appendLine, CTRL, exists, acquireLock } from './paths.mjs';
+import { laneFromBranch, laneState, setLaneState, appendLine, CTRL, pushQueueTop } from './paths.mjs';
 import { join } from 'node:path';
 
 const [cmd, a, b] = process.argv.slice(2);
@@ -19,17 +18,7 @@ if (!lane) {
 }
 const st = laneState(lane);
 
-async function pushTop(targetLane, line) {
-  const release = await acquireLock(`queue-${targetLane}`, lane, { log: () => {}, pollMs: 200 });
-  const f = queueFile(targetLane);
-  let q = exists(f) ? readFileSync(f, 'utf8') : `# ${targetLane} queue\n\n`;
-  const lines = q.split('\n');
-  const first = lines.findIndex((l) => /^- \[[ ~x!]\]/.test(l));
-  const at = first >= 0 ? first : lines.length;
-  lines.splice(at, 0, line);
-  writeFileSync(f, lines.join('\n'));
-  release();
-}
+const pushTop = (targetLane, line) => pushQueueTop(targetLane, line, lane);
 
 switch (cmd) {
   case 'done': {

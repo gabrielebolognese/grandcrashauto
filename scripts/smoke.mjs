@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { readFile, mkdir, writeFile, rm, stat } from 'node:fs/promises';
-import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, statSync, utimesSync } from 'node:fs';
+import { existsSync, openSync, writeSync, closeSync, unlinkSync, readFileSync, writeFileSync, statSync, utimesSync } from 'node:fs';
 import { tmpdir, cpus, freemem, totalmem } from 'node:os';
 import { join, extname, resolve, dirname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -29,7 +29,8 @@ const opt = (n, d) => {
 
 const tag = opt('tag', 'default');
 const outDir = join(root, '.smoke', tag);
-const buildDir = join(tmpdir(), `crashgame-smoke-${tag}`);
+// Z11: a health run builds once and every browser step (own --tag, own screenshots) reuses that build
+const buildDir = join(tmpdir(), `crashgame-smoke-${process.env.GCA_SMOKE_BUILD_TAG || tag}`);
 const scenario = opt('scenario', 'default');
 const seconds = Number(opt('seconds', '3'));
 const quality = opt('quality', 'medium');
@@ -41,6 +42,15 @@ await mkdir(outDir, { recursive: true });
 //    runs at once; others wait. Lock files carry the owner PID so locks of killed processes are reclaimed.
 const SLOTS = Number(process.env.SMOKE_SLOTS || 1); // user: keep headless Chrome to ONE instance machine-wide
 let lockPath = null;
+// Z11: a run that waits for the slot says so (mtime = since when): a long health run lets it go first (healthRun.mjs)
+const waitPath = join(tmpdir(), `crashgame-smoke-wait-${process.pid}.txt`);
+const stopWaiting = () => {
+  try {
+    unlinkSync(waitPath);
+  } catch {
+    /* was not waiting */
+  }
+};
 function pidAlive(pid) {
   try {
     process.kill(pid, 0);
@@ -60,6 +70,7 @@ async function acquireSlot() {
         writeSync(fd, `${process.pid} ${tag}`);
         closeSync(fd);
         lockPath = p;
+        stopWaiting();
         return;
       } catch {
         try {
@@ -74,6 +85,11 @@ async function acquireSlot() {
     if (!warned) {
       console.error(`[smoke] waiting for a free smoke slot (max ${SLOTS} concurrent runs on this machine)…`);
       warned = true;
+      try {
+        writeFileSync(waitPath, `${process.pid} ${tag}`);
+      } catch {
+        /* only a courtesy marker */
+      }
     }
     if (Date.now() - t0 > 40 * 60 * 1000) throw new Error('timed out waiting for a smoke slot');
     await new Promise((r) => setTimeout(r, 1500 + Math.random() * 2000));
@@ -89,6 +105,7 @@ function releaseSlot() {
   lockPath = null;
 }
 process.on('exit', releaseSlot);
+process.on('exit', stopWaiting);
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) process.on(sig, () => process.exit(130));
 // Part-4 rule (user): BUILD, don't test. A lane session gets at most control/config.json smokePerTask (default 1)
 // smoke runs per task; more are skipped (exit 0) so nobody loops on screenshots.
