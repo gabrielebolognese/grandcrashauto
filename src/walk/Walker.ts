@@ -12,6 +12,7 @@ import { playerStockLook, type Appearance } from '../npc/appearance';
 import { Rng } from '../core/rng';
 import type { PlaneCabin, PlaneTypeId, PlaneVisual, TrackedPlane } from '../plane/types';
 import { FpHand } from './FpHand';
+import { AutoWalk } from './AutoWalk';
 import { gravityDir, toppleAmount } from '../fx/gravityDir';
 import { CabinPeople } from './Cabin';
 import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
@@ -30,6 +31,10 @@ declare module '../game/contracts' {
     gesture?(name: GestureName, seconds?: number, aim?: GestureAim | null): number;
     stopGesture?(): void;
     readonly gesturing?: GestureName | null;
+    /** FR-0003: he walks somewhere by himself (start / stop / progress), world ground only. */
+    readonly auto?: AutoWalk;
+    /** FR-0003: why he can't walk off by himself right now (null = he can). */
+    readonly walkBlock?: string | null;
   }
   interface AvatarHandle {
     gesture?(name: GestureName, seconds?: number): number;
@@ -338,8 +343,20 @@ export class Walker implements IWalker {
     return false; // first fast thing is enough
   };
 
+  /** FR-0003: `walk to …` (src/features/walkto): a heading + speed instead of the keys. */
+  readonly auto: AutoWalk;
+  get walkBlock(): string | null {
+    if (this.mode === 'off') return 'only on foot (become foot first)';
+    if (this.mode === 'cabin') return 'only outside: in the cabin use hold moveY';
+    if (this.upOn) return 'not on a pocket planet: use hold moveY';
+    if (this.ragId >= 0 || this.landStage > 0) return 'he is on the ground, wait until he is up';
+    if (this.mode === 'fall') return 'he is in the air, wait until he has landed';
+    return null;
+  }
+
   constructor(private ctx: GameContext) {
     this.people = new CabinPeople(ctx);
+    this.auto = new AutoWalk(ctx);
   }
 
   // ───────────────────────────── ASK-T2: rewind (T2-N05) ─────────────────────────────
@@ -843,6 +860,7 @@ export class Walker implements IWalker {
     const { ctx } = this;
     if (!this.active) return;
     this.endRagdoll();
+    this.auto.stop('moved');
     if (this.gest) {
       this.avatar?.stopGesture?.(true);
       this.gest = this.gestAim = null;
@@ -1127,6 +1145,7 @@ export class Walker implements IWalker {
   enterWorld(pos: THREE.Vector3, vel: THREE.Vector3, yaw: number): void {
     if (this.mode === 'cabin') this.stop(false);
     this.endRagdoll();
+    this.auto.stop('moved');
     this.visual = this.cabin = this.tracked = null;
     this.yaw = this.bodyYaw = yaw;
     this.pitch = -0.12;
@@ -1269,6 +1288,7 @@ export class Walker implements IWalker {
     const W = CONFIG.walk;
     this.yaw -= inp.lookX * W.lookSens;
     this.pitch = clamp(this.pitch - inp.lookY * W.lookSens, -1.45, 1.45);
+    if (this.auto.active) this.yaw = this.auto.look(this.yaw, inp, dt, this.firstPerson);
     if (this.mode === 'cabin') this.updateCabin(dt, inp);
     if (this.mode === 'fall' || this.mode === 'ground') this.updateWorld(dt, inp);
     if ((this.mode as Mode) === 'off') return;
@@ -1648,6 +1668,7 @@ export class Walker implements IWalker {
       return;
     }
     if (this.upOn) {
+      this.auto.stop('moved');
       this.updatePlanet(dt, inp);
       return;
     }
@@ -1696,10 +1717,19 @@ export class Walker implements IWalker {
       // T7 hook (X03): a heavy gun firing on foot (the minigun) slows the walker (ctx.weapons.moveK, 1 = none)
       const gunK = this.ctx.weapons?.moveK ?? 1;
       const sz = this.sz;
-      const speed = (inp.run ? W.run : W.walk) * W.outsideMul * (this.inWater ? 0.5 : 1) * gunK * Math.pow(sz, 0.75);
+      const slow = (this.inWater ? 0.5 : 1) * gunK * Math.pow(sz, 0.75);
+      let speed = (inp.run ? W.run : W.walk) * W.outsideMul * slow;
+      let acc = W.accel * Math.max(1, Math.sqrt(sz)) * dt;
+      // FR-0003: he walks by himself
+      if (this.landStage === 0 && this.auto.step(dt, wp.x, wp.y, wp.z, sz, slow, inp)) {
+        mx = Math.sin(this.auto.yaw);
+        mz = Math.cos(this.auto.yaw);
+        speed = this.auto.speed;
+        acc = this.auto.accel * dt;
+      }
       if (this.landStage === 0) {
-        wv.x = approach(wv.x, mx * speed, W.accel * Math.max(1, Math.sqrt(sz)) * dt);
-        wv.z = approach(wv.z, mz * speed, W.accel * Math.max(1, Math.sqrt(sz)) * dt);
+        wv.x = approach(wv.x, mx * speed, acc);
+        wv.z = approach(wv.z, mz * speed, acc);
       }
       // buildings / props in the way (knee-high ray)
       const hs = len2(wv.x, wv.z);
@@ -1822,6 +1852,7 @@ export class Walker implements IWalker {
     if (id < 0) return false;
     ref.id = id;
     this.ragId = id;
+    this.auto.stop('knocked');
     this.ragT = 0;
     this.landStage = 0;
     this.ragShift = 0;

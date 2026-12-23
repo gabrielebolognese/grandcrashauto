@@ -4,6 +4,12 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **FR-0003 walk to** (2026-12-23, task IN-mxzrzh9816). `src/walk/AutoWalk.ts` (`ctx.walker.auto`: start / stop / step; ABSOLUTE
+  goals, 10 Hz body-wide feelers, follows an obstacle's edge until the goal is nearer and free; `ended` polled by the
+  feature) + hooks in Walker (updateWorld takes yaw / speed / accel from it, look yaw swings after him, `walkBlock`).
+  `src/features/walkto/`: `walk` overrides the built-in word (alone = still the cabin walk), God → World → Walk by himself,
+  event `walkto.end`. The walker's own blocking ray only sees G.WORLD; the feelers also see parked cars / props / the car.
+  Giants (≥ 2.5×) go straight. Not on pocket planets. Not seen on screen (build rule): tune `CONFIG.features.walkto`.
 - **FR-0002 gestures on foot** (2026-12-23, task IN-mxzrfdeg15). Clips `lookUp waveHi shrug duckCover point facepalm`
   (end of src/npc/clips.ts, ids 59–64, procedural `armTo` / `armToHead`; `gestureAim` = live aim, NaN while baking).
   `src/npc/gestures.ts` GestureLayer: base clip + gesture on the CPU → ONE live skin row (`Avatar.gesture`), legs keep

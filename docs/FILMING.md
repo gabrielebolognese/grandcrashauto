@@ -158,6 +158,9 @@ camera cuts the wings of a close jet.
 - A walking character: `become foot; wait 1; freecam track me side dist 5; hold moveY 0.2 12` (angles `side` / `left` /
   `behind` / `front` / `low`, `up`, `smooth`, `over S` to swing between them; time runs at 100 % by itself; endpoint
   "G15 · Free camera & photo mode"). `freecam move` / `look` work on top of it, `freecam track off` leaves him.
+- Send him somewhere without held keys: `walk to <X Z | ahead N | car | camera | place> [run]` (1.5 m/s, `run` 5 m/s; he goes
+  round obstacles and stops; the reply says how many seconds: put that in `wait`; `walk stop`; `walk to car enter` gets in;
+  endpoint "FR-0003 · Walk to"). Works under `freecam track me …` and with gestures.
 - His reactions: `gesture lookup|wave|shrug|flinch|point|facepalm` (1.4–2 s each, once, then he stands or walks on;
   `for S` holds one up to 20 s; `at blast` / `at camera` / `at car` / `at <X Z> up H` turns him to it; endpoint
   "FR-0002 · Gestures"). Leave `wait` ≥ the seconds in the reply before the next one, or let the next one cut in (it blends).

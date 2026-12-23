@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1220 · 2026-12-23
+Endpoint version: 1221 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -283,7 +283,7 @@ The text view's AUTO line shows `HOMING on <target> (distance, seconds left)`, a
 
 | Command | Effect |
 |---|---|
-| `walk` | leave the seat and walk in the cabin. Walking is about 3.6 m/s inside (5.4 running) and twice that outside the plane. In first person the view bobs with each step and your hand swings in the lower right, Minecraft-style, and shows in the footage. To walk with commands, use `hold moveY 1 3` (forward 3 s; −1 = back) and `hold moveX 1 2` (right; −1 = left), plus `hold run 1 3` to run and `hold jump 1 0.2` to jump. Outside, `hold moveY 0.2 8` is a natural stroll. To film him in one shot: `freecam track me side` (G15) |
+| `walk` | leave the seat and walk in the cabin. Walking is about 3.6 m/s inside (5.4 running) and twice that outside the plane. In first person the view bobs with each step and your hand swings in the lower right, Minecraft-style, and shows in the footage. To walk with commands, use `hold moveY 1 3` (forward 3 s; −1 = back) and `hold moveX 1 2` (right; −1 = left), plus `hold run 1 3` to run and `hold jump 1 0.2` to jump. Outside, `hold moveY 0.2 8` is a natural stroll. On foot outside, `walk to ahead 20` / `walk to <X Z>` sends him by himself (FR-0003). To film him in one shot: `freecam track me side` (G15) |
 | `window` | look out of the window |
 | `view` | switch between first and third person |
 | `pilot` | interact or sit |
@@ -356,6 +356,7 @@ Hits go through the destruction core: anything that can break, breaks.
 | `registry` | lists everything registered (features, Become / Spawn / Teleport entries, Codex pages, commands, keys, HUD buttons), each with the feature that owns it |
 | `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
 | `gesture lookup\|wave\|shrug\|flinch\|point\|facepalm [at camera\|car\|blast\|<X Z>\|<place>] [up H] [for S]` | the character on foot (`become foot` first) plays one gesture once (1.4–2 s), then goes back to standing or walking; see "FR-0002 · Gestures" in section 13 |
+| `walk to <X Z>\|ahead N\|car\|camera\|<place> [run] [enter]` · `walk stop` | the character on foot walks there by himself (1.5 m/s, `run` 5), goes round obstacles and stops; the reply gives the seconds; see "FR-0003 · Walk to" in section 13 |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
 | `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
 | `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
@@ -5094,6 +5095,41 @@ Pooled people can play the same moves: `char spawn 5 idle; char play shrug` (als
 points at it, then turns round to the camera and shrugs:
 `director off; autoslowmo off; day; become foot; wait 1; freecam track me behind dist 5 fov 45; hold moveY 0.2 7; wait 6.5; blast medium ahead 60; gesture flinch; wait 2; gesture point at blast; wait 1.9; freecam track me front over 1.5; wait 1.6; gesture shrug at camera; wait 1.6; gesture facepalm`
 Keep blasts 60 m or more away: a closer one throws him, and a gesture then replies with an error (`--strict` stops the take).
+
+### FR-0003 · Walk to
+
+The character on foot goes somewhere **by himself** and stops there: no held keys, no timing by hand. He starts and
+stops softly, walks round buildings, walls and parked cars, and keeps going while the camera, gestures and blasts do
+their thing. On foot only (`become foot; wait 1` first), outside.
+
+| Command | What he does |
+|---|---|
+| `walk to ahead 20` | 20 m straight ahead of where he looks (the way `hold moveY 1` goes). Also `back N`, `left N`, `right N`, and pairs: `walk to ahead 10 left 4` |
+| `walk to 120 -340` | to X Z (absolute, as in `gca.json()`) |
+| `walk to <place>` | any place name `target` / `teleport` knows, up to 2000 m away |
+| `walk to car` | beside the nearest side of your car. `walk to car enter` = and gets in |
+| `walk to camera` | up to the lens as it stands now, stops 2 m short of it |
+| `… run` · `… speed 2.5` | walking is 1.5 m/s (a natural stroll), `run` 5 m/s, `speed` = m/s (0.4–10.8) |
+| `walk stop` | stops now, wherever he is |
+
+The reply gives the distance, the time and the goal: `walk to ahead 20: 20.0 m, about 13.7 s (X 31.2 Z -88.0)`. The
+time is for the straight line in game seconds: a detour takes longer, slow motion stretches it. A new `walk to`
+replaces the running one.
+
+- `gesture wave`, `gesture point at blast` … work while he walks (arm and head only) and once he stands.
+- `freecam track me side` films him going; the free cam's own keys do not stop him.
+- The walk ends early when he is knocked down (he gets up and stays there), when you take the stick or W A S D, or when
+  there is no way through (about 3 s stuck, or once round the obstacle). A goal inside a building or a parked car = he
+  stops in front of it. He does not wait for traffic.
+- State: `gca.json().features.walkto` = `{ walking, to, left (m), goal: [X, Z], ended, why }`, `ended` = `arrived |
+  stopped | blocked | keys | knocked | moved`.
+- `walk` alone is still "leave the pilot seat and walk the cabin".
+
+Without commands: Tab / GOD / ☰ → World → Walk by himself (20 m ahead · run 40 m · to my car and get in · stop).
+
+**Filmable scene** (vertical, 16 s, `--preroll 3`): he walks away down the street, a blast goes off ahead, he looks,
+then runs back to his car and gets in:
+`director off; autoslowmo off; day; become foot; wait 1; freecam track me behind dist 5 fov 45; walk to ahead 9; wait 7.5; blast medium ahead 70; gesture flinch; wait 2; gesture point at blast; wait 1.8; walk to car run; freecam track me front over 1.5; wait 4; freecam off; walk to car enter`
 
 ### G01 · God menu
 
@@ -15938,6 +15974,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1221 · 2026-12-23:** The character on foot walks or runs to a spot by himself, goes round what is in the way and stops there, no held keys. On foot: Tab → World → Walk by himself (20 m ahead, run 40 m, to my car and in), or 'walk to <X Z | ahead N | car | camera | place> [run]; walk stop'.
 
 - **v1220 · 2026-12-23:** The character on foot reacts: look up at the sky, wave, shrug, flinch and cover his head, point, facepalm, each once and also while he walks; people nearby look where he looks. On foot press T (pad L3, phone REACT chip), Tab → World → Gestures, or 'gesture lookup|wave|shrug|flinch|point|facepalm [at camera|car|blast|X Z] [for S]'.
 
