@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1222 · 2026-12-23
+Endpoint version: 1223 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -12315,7 +12315,7 @@ ground cam) · X scuttle · R fresh one · F swim. Pad: left stick throttle + tu
 SPECIAL1 salvo, SPECIAL2 beach, CAM. Phone: move stick, CLIMB / DIVE / BLOW (hold), SALVO, BEACH ⤴, FIRE / ALT / weapon.
 
 Commands:
-- `leviathan [here|base|<place words>|x z]` · Become her on the nearest sea (base = open water off the airport).
+- `leviathan [here|base|<place words>|x z]` · Become her on the nearest sea (base = open water off the airport); aliases `wig`, `ekranoplan`.
 - `leviathan throttle 0..1` · `leviathan blow on|off` · `leviathan height m` (2–600 autopilot) ·
   `leviathan heading <deg>|<place words>`.
 - `leviathan beach [<place words>]` · fly at the coast (or toward that place) at 3 m, full power, and slide ashore.
@@ -16022,6 +16022,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1223 · 2026-12-23:** The Leviathan sea-skimmer's shortcut command `ekranoplan` (same as `leviathan` / `wig`) is now documented; the project's static health check runs faster.
 
 - **v1222 · 2026-12-23:** On foot your character climbs into a parked car, truck, jet or airliner for real: the door opens, or a ladder drops and the canopy lifts, he sits down, it shuts, and you have the controls. Walk up to one and press F (phone: GET IN), Tab → World → Get in, or 'board parked <nearest|car|truck|jet|plane> [run]'.
 

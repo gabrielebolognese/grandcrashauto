@@ -22,7 +22,7 @@
  *    the landing lane's files) + since <rev>: added lines with Math.hypot / addUpdateRange / a target-less Rapier getter
  * The smoke run (one per task) stays separate: node scripts/smoke.mjs --tag T1-healthN --mobile --seconds 3
  */
-import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { readFileSync as readRaw, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
@@ -46,13 +46,28 @@ const ok = (m) => console.log('  ok    ' + m);
 const warn = (m) => console.log('  WARN  ' + m);
 const fail = (m) => (fails++, console.log('  FAIL  ' + m));
 const rel = (p) => relative(root, p).replace(/\\/g, '/');
+// HEALTH-1207: every rule walks the same tree: list each directory and read each file once per run
+const dirCache = new Map();
+const listDir = (d) => {
+  let l = dirCache.get(d);
+  if (!l) dirCache.set(d, (l = readdirSync(d, { withFileTypes: true }).map((e) => {
+    const p = join(d, e.name);
+    return { name: e.name, p, dir: e.isSymbolicLink() ? statSync(p).isDirectory() : e.isDirectory() };
+  })));
+  return l;
+};
 const walk = (d, re, out = []) => {
-  for (const f of readdirSync(d)) {
-    const p = join(d, f);
-    if (statSync(p).isDirectory()) walk(p, re, out);
-    else if (re.test(f)) out.push(p);
+  for (const e of listDir(d)) {
+    if (e.dir) walk(e.p, re, out);
+    else if (re.test(e.name)) out.push(e.p);
   }
   return out;
+};
+const fileCache = new Map();
+const readFileSync = (p, enc) => {
+  let t = fileCache.get(p);
+  if (t === undefined) fileCache.set(p, (t = readRaw(p, enc)));
+  return t;
 };
 const git = (a) => spawnSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 }).stdout || '';
 
@@ -132,9 +147,14 @@ const builtins = new Set(builtinBlock ? [...builtinBlock[1].matchAll(/'([^']+)'/
 if (!builtins.size) warn('built-in agent words not found in src/agent/Agent.ts (BUILTIN_COMMANDS): shadow check skipped');
 const shadowed = [...names].filter(([n, { f, override }]) => builtins.has(n) && !override && !f.includes('featureTest'));
 for (const [n, { f }] of shadowed) fail(`command "${n}" (${f}) is a built-in agent word without override: true (boot error on every load)`);
-const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const docs = ep + '\n' + body; // fragments count: land.mjs compiles them into §13
-const undoc = [...names].filter(([n, { f }]) => !/featureTest|z03Test/.test(f) && !new RegExp('(^|[^\\w.-])' + esc(n) + '([^\\w-]|$)', 'm').test(docs));
+// indexOf + a look at the neighbours (= /(^|[^\w.-])name([^\w-]|$)/m; ~900 regex scans of a 2 MB doc were the slow part)
+const inDocs = (n) => {
+  for (let i = docs.indexOf(n); i >= 0; i = docs.indexOf(n, i + 1))
+    if ((i === 0 || /[^\w.-]/.test(docs[i - 1])) && (i + n.length >= docs.length || /[^\w-]/.test(docs[i + n.length]))) return true;
+  return false;
+};
+const undoc = [...names].filter(([n, { f }]) => !/featureTest|z03Test/.test(f) && !inDocs(n));
 if (!undoc.length) ok(`${names.size} registered command names / aliases all in endpoint.md`);
 else for (const [n, { f }] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
 
@@ -232,6 +252,15 @@ if (!handleHits) ok('no Rapier handle stored in an int / float32 typed array (bi
 {
   const text = new Map(walk(join(root, 'src'), /\.ts$/).filter((p) => !p.includes('_template')).map((p) => [p, readFileSync(p, 'utf8')]));
   const orphans = [];
+  // one pass over the tree: which files contain a class name / module base name as a whole word (HEALTH-1207)
+  const baseOf = (p) => p.replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
+  const inFiles = new Map();
+  for (const [p, t] of text) {
+    inFiles.set(baseOf(p), new Set());
+    for (const m of t.matchAll(/\bclass\s+(\w+)/g)) inFiles.set(m[1], new Set());
+  }
+  for (const [q, u] of text) for (const m of u.matchAll(/\w+/g)) inFiles.get(m[0])?.add(q);
+  const has = (w, q, u) => (/^\w+$/.test(w) ? !!inFiles.get(w)?.has(q) : u.includes(w));
   for (const [p, t] of text) {
     for (const m of t.matchAll(/(?:^|\n)(?:export\s+)?(abstract\s+)?class\s+(\w+)[^{\n]*\{/g)) {
       const name = m[2];
@@ -245,12 +274,12 @@ if (!handleHits) ok('no Rapier handle stored in an int / float32 typed array (bi
       // class member (an object-literal override built inside a method) is not the class's own
       if (/\n\s+(?:public\s+)?shift\s*\([^)]*\)\s*(?::\s*void\s*)?\{\s*\}/.test(body)) continue;
       const impl = /\bimplements\s+([^{]+)/.exec(m[0]);
-      if (impl && impl[1].split(',').map((x) => x.trim().replace(/<.*$/, '')).some((n) => [...text.values()].some((u) => new RegExp('interface\\s+' + n + '\\b[^{]*\\{[^}]*\\bshift\\??\\s*\\(').test(u)))) continue;
+      if (impl && impl[1].split(',').map((x) => x.trim().replace(/<.*$/, '')).some((n) => [...text.values()].some((u) => u.includes(n) && new RegExp('interface\\s+' + n + '\\b[^{]*\\{[^}]*\\bshift\\??\\s*\\(').test(u)))) continue;
       const base = p.replace(/^.*[\\/]/, '').replace(/\.ts$/, '');
       const impName = new RegExp('import[^;]*\\b' + name + '\\b[^;]*from');
       const impMod = new RegExp('from\\s+[\'"][^\'"]*/' + base + '[\'"]');
       const holderRe = new RegExp('(\\w+)\\s*(?:\\??:\\s*[^=;\\n]*\\b' + name + '\\b|=\\s*new\\s+(?:' + name + '\\s*[(<]|\\w+<[^;\\n]*\\b' + name + '\\b))', 'g');
-      const users = [...text].filter(([q, u]) => q === p || (u.includes(name) && impName.test(u)) || (base !== 'index' && impMod.test(u)));
+      const users = [...text].filter(([q, u]) => q === p || (has(name, q, u) && impName.test(u)) || (base !== 'index' && has(base, q, u) && impMod.test(u)));
       const hs = [...new Set(users.flatMap(([, u]) => [...u.matchAll(holderRe)].map((h) => h[1])))].map((h) => new RegExp('\\b' + h + '\\b'));
       if (!hs.length) continue;
       let called = false;

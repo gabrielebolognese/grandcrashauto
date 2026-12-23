@@ -1166,3 +1166,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   defensive rename (field `slip`) stayed. Calls 158 / 156, tris 678k / 581k (flat). `airraid` alias documented.
 - HEALTH-1155 (v1170): GREEN desktop + phone, 0 page / overlay errors (machine 89–94 % CPU). Calls 164 / 157, tris
   701k / 576k (flat). Only fix: aliases `seatube` (T5-N07) / `oilfield` (T7-N08) documented in their fragments.
+- HEALTH-1207 (v1222): build OK, static no FAIL after documenting alias `ekranoplan` (T7-N07). Smoke INCONCLUSIVE: both runs
+  reached `driving`, no overlay / script errors, but no screenshot (desktop boot timeout, phone page not responding) at
+  99-100 % CPU. Follow-up HEALTH-1207-b reruns it. Lesson: run nothing CPU-heavy (health --static) beside a smoke run.
+  Speed: `npm run build`, then copy `dist` to `<tmp>/crashgame-smoke-<tag>` and pass `--no-build` = no second build (only
+  OUT_DIR differs). health.mjs reads each file once + a word index: 90 s -> 35 s before the index step, same output.
