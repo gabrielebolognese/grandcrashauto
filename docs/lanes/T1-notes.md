@@ -1171,3 +1171,27 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   99-100 % CPU. Follow-up HEALTH-1207-b reruns it. Lesson: run nothing CPU-heavy (health --static) beside a smoke run.
   Speed: `npm run build`, then copy `dist` to `<tmp>/crashgame-smoke-<tag>` and pass `--no-build` = no second build (only
   OUT_DIR differs). health.mjs reads each file once + a word index: 90 s -> 35 s before the index step, same output.
+- HEALTH-1207-b (v1223): BLOCKED, smoke NOT run (budget unspent). From 14:57 to 15:43 a heavy job was always running (CPU 33-94 %): the film pipeline
+  (instagramReels, film.mjs shot after shot on :5999) and the 3dGame lookCompare benches ran back to back. So a boot regression since
+  v1188 is neither shown nor excluded. Boot time (smoke loadMs desktop / phone): ~42 / 22 s (health103, load not recorded),
+  67-83 / 33-36 s (health694-739), 170 / 122 s (v1188, 93 % CPU), 210 / 186 s (v1222, 99-100 %): it was growing before v1188 too, so
+  compare against a quiet run. The film recorder boots the live preview fine (100-290 s under load; it reports v1218, baked at server start).
+  First `?no=` suspects: zenith, leviathan, deepfreeze, god-lens, biome-swamp (nothing heavy seen in their init by reading).
+  Rerun: scripts/quiet.ps1 waits for no heavy job + CPU < 78 %, then chain smoke.mjs (usage in its header).
+  Build OK, static no FAIL, typecheck clean, endpoint v1-v1223 contiguous. Fixed, committed on lane/T1, NOT landed (a land updates the
+  :5999 checkout and would reload the page mid-shot): 4 damage.restored / onRestore listeners (maw, saltflats strip + shatter,
+  capvillage) ignored `near`, so restoring one far chain site closed an open Maw / stood the gates up. The next T1 land carries it.
+
+- **TODO-Z04** (v1224, 2026-12-23): Z04 closed. No far pass (why: top of docs/part4/Z04.md). New on T7's `ctx.lod`:
+  - `src/features/lod/farTowns.ts`: known S05 towns that aren't built, as walls + gable roofs (14 tris), ONE instanced draw,
+    exact layout positions. Data from `towns.loaded`, or ahead: route in the network worker (`Highways.farRoutes`, cache only)
+    → `layoutTown` in a 'lod.towns' task slice, one town at a time. Hidden (and not fetched) where a JS copy of `hazeAmount`
+    says ≥ 0.96: from the ground nothing is drawn. Keep `hazeAt` in step with terrain/horizon.ts. Ruins: `towns.unloaded.down`.
+  - `ships/Far.ts card()`: small far ships = impostor cards (`cardShare` × view cell px), else the LOD 2 mesh as before. OFF by default
+    (`SHIPS_CFG.cards`, `lod ships on`): NOTHING of this task was seen on screen, the one smoke run died in page.goto (30 s,
+    PC starved). The look script is below; compare card / mesh, then switch it on.
+  - Look: `lod ships on; CONFIG.features.ships.cardShare = 50` (every far ship a card), `CONFIG.features.lod.towns.maxHaze = 2`
+    (far towns from the ground), render from a cloned camera near `ctx.features.lod.towns.shown[0]` / a far ship, day + night.
+  - Atlas: mips generated only on a kind's last view (`mipmapsAutoUpdate`), night glow in the normal target's alpha,
+    `material.userData.z04Bake: BakeHook` for patched materials (ships: windows). `LodEntry.maxDist` overrides farViewKm.
+  - Not done, on purpose: the fantasy towers (src/towers) still clip at camera far; the haze hides most of that.

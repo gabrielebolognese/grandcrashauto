@@ -47,7 +47,8 @@ declare module '../../core/events' {
   interface GameEvents {
     /** S05: a town / village was built around the player. */
     'towns.loaded': { key: string; name: string };
-    'towns.unloaded': { key: string };
+    /** `down` = lots that lay in ruins when it unloaded (T1 hook, TODO-Z04: the far silhouette keeps the gaps). */
+    'towns.unloaded': { key: string; down?: number[] };
     /** S05: a water tower burst; the flood runs down the main street (position LOCAL). */
     'towns.flood': { key: string; name: string; position: THREE.Vector3 };
   }

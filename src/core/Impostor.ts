@@ -20,8 +20,21 @@ import { warmMaterials } from './warm';
  * frame, cross-fades the two nearest azimuths and the two elevations, alpha-tests (no sorting), lights the baked normal
  * with the live sun (uSunDir) and sits in the same air as the terrain (W04 far squash + aerial haze): no far plane
  * clips a card, whatever its distance. The card mesh is `noOriginShift`: its LOCAL anchors are rewritten on shifts.
- * Owner: T7 (Z04).
+ * The atlas has mip levels (≤ 3, picked from the card's size on screen): a card a few pixels wide doesn't shimmer.
+ * Glow: the bake stores a night glow (0..1) in the normal target's alpha: warm window light after dark. A material whose
+ * look isn't just colour × vertex colour (ship windows…) describes itself with `material.userData.z04Bake: BakeHook`.
+ * Owner: T7 (Z04), T1.
  */
+
+/** How a patched material bakes: GLSL that may change `c` (albedo, linear) and `glow` (0..1, lit at night). */
+export interface BakeHook {
+  key: string;
+  vertPars: string;
+  vertMain: string;
+  fragPars: string;
+  fragMain: string;
+  uniforms?: Record<string, { value: unknown }>;
+}
 
 export const IMPOSTOR_GRID = 16;
 const VIEWS = 16;
@@ -44,8 +57,10 @@ const BAKE_VERT = /* glsl */ `
 #include <common>
 #include <color_pars_vertex>
 varying vec3 vW;
+//HOOK_PARS
 void main() {
   #include <color_vertex>
+  //HOOK_MAIN
   vec4 p = vec4(position, 1.0);
   #ifdef USE_INSTANCING
   p = instanceMatrix * p;
@@ -65,15 +80,18 @@ uniform vec3 uViewDir;
 varying vec3 vW;
 layout(location = 0) out vec4 gAlbedo;
 layout(location = 1) out vec4 gNormal;
+//HOOK_PARS
 void main() {
   vec3 c = uColor;
+  float glow = 0.0;
   #if defined(USE_COLOR) || defined(USE_INSTANCING_COLOR)
   c *= vColor.rgb;
   #endif
+  //HOOK_MAIN
   vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
   if (dot(n, uViewDir) < 0.0) n = -n;
   gAlbedo = vec4(c, 1.0);
-  gNormal = vec4(n * 0.5 + 0.5, 1.0);
+  gNormal = vec4(n * 0.5 + 0.5, clamp(glow, 0.0, 1.0));
 }
 `;
 
@@ -83,6 +101,7 @@ attribute vec3 iPos;
 attribute vec4 iCard;
 uniform float uNow;
 uniform float uCellPx;
+uniform float uViewH;
 uniform vec4 uTHaze;
 ${FAR_SQUASH_PARS}
 varying vec4 vUvA;
@@ -92,6 +111,7 @@ varying vec2 vCS;
 varying vec3 vWorld;
 varying float vDist;
 varying float vFade;
+varying float vLod;
 vec2 cellUv(float col, float row, vec2 q) {
   return vec2(col + 0.5 + q.x, row + 0.5 + q.y) / ${IMPOSTOR_GRID.toFixed(1)};
 }
@@ -124,6 +144,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(P, 1.0);
   vDist = length(mv.xyz);
   vWorld = P;
+  vLod = clamp(log2(uCellPx * vDist / max(1.0, R * projectionMatrix[1][1] * uViewH)), 0.0, 3.0);
   if (uTHaze.z > 0.5 && vDist > uTSquash.x) mv = farSquash(mv);
   gl_Position = projectionMatrix * mv;
   vFade = clamp((uNow - iCard.w) / 0.45, 0.0, 1.0);
@@ -149,21 +170,26 @@ varying vec2 vCS;
 varying vec3 vWorld;
 varying float vDist;
 varying float vFade;
+varying float vLod;
+vec4 views(sampler2D t) {
+  return mix(mix(textureLod(t, vUvA.xy, vLod), textureLod(t, vUvA.zw, vLod), vWt.x), mix(textureLod(t, vUvB.xy, vLod), textureLod(t, vUvB.zw, vLod), vWt.x), vWt.y);
+}
 const float I_BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
 void main() {
-  vec4 a = mix(mix(texture2D(tAlb, vUvA.xy), texture2D(tAlb, vUvA.zw), vWt.x), mix(texture2D(tAlb, vUvB.xy), texture2D(tAlb, vUvB.zw), vWt.x), vWt.y);
-  if (a.a < 0.5) discard;
+  vec4 a = views(tAlb);
+  if (a.a < 0.5 - vLod * 0.05) discard;
   if (vFade < 0.999) {
     vec2 bq = mod(floor(gl_FragCoord.xy), 4.0);
     if ((I_BAYER[int(bq.x) + int(bq.y) * 4] + 0.5) / 16.0 >= vFade) discard;
   }
-  vec3 no = mix(mix(texture2D(tNrm, vUvA.xy).xyz, texture2D(tNrm, vUvA.zw).xyz, vWt.x), mix(texture2D(tNrm, vUvB.xy).xyz, texture2D(tNrm, vUvB.zw).xyz, vWt.x), vWt.y) / a.a;
-  no = no * 2.0 - 1.0;
+  vec4 ng = views(tNrm) / a.a;
+  vec3 no = ng.xyz * 2.0 - 1.0;
   vec3 n = normalize(vec3(no.x * vCS.x + no.z * vCS.y, no.y, -no.x * vCS.y + no.z * vCS.x) + vec3(0.0, 1e-4, 0.0));
   vec3 alb = a.rgb / a.a;
   float ndl = max(dot(n, uSunDir), 0.0);
   vec3 amb = mix(vec3(0.33, 0.31, 0.46), uFogColor, n.y * 0.5 + 0.5) * uLight.y;
   vec3 col = alb * (amb + uSunColor * ndl * uLight.x) * uTint;
+  col += vec3(1.0, 0.76, 0.46) * ng.w * smoothstep(0.12, 0.55, uNight) * 1.15;
   float hz = hazeAmount(vDist, cameraPosition.y, vWorld.y, uFogFar);
   vec3 Vd = normalize(vWorld - cameraPosition);
   vec3 hazeCol = uFogColor + uSunColor * pow(max(dot(Vd, uSunDir), 0.0), 6.0) * (1.0 - uNight) * 0.2;
@@ -191,10 +217,13 @@ class Page {
 
   constructor(readonly index: number, readonly size: number, readonly cap: number, tint: THREE.Vector3) {
     this.rt = new THREE.WebGLRenderTarget(size, size, {
-      count: 2, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter, generateMipmaps: false, depthBuffer: true, stencilBuffer: false,
+      count: 2, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, minFilter: THREE.LinearMipmapLinearFilter,
+      magFilter: THREE.LinearFilter, generateMipmaps: true, depthBuffer: true, stencilBuffer: false,
     });
-    for (const t of this.rt.textures) t.colorSpace = THREE.NoColorSpace;
+    for (const t of this.rt.textures) {
+      t.colorSpace = THREE.NoColorSpace;
+      t.mipmapsAutoUpdate = false; // only after the last view of a kind (bakeSlice)
+    }
     const geo = (this.geo = new THREE.InstancedBufferGeometry());
     geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     geo.setIndex([0, 1, 2, 0, 2, 3]);
@@ -219,6 +248,7 @@ class Page {
         tNrm: { value: this.rt.textures[1] },
         uNow: SHARED.uNow,
         uCellPx: { value: size / IMPOSTOR_GRID },
+        uViewH: SHARED.uViewH,
         uTint: { value: tint },
         uLight: SHARED.uLight,
         uTSquash: HORIZON_UNIFORMS.uTSquash,
@@ -252,6 +282,8 @@ class Page {
 /** Uniform objects shared by every page (written once per frame). */
 const SHARED = {
   uNow: { value: 0 },
+  /** Drawing-buffer height (px): the cards' mip level. */
+  uViewH: { value: 720 },
   /** x = sun, y = ambient (live: CONFIG.features.lod.card) */
   uLight: { value: new THREE.Vector2(1.1, 0.55) },
 };
@@ -376,16 +408,16 @@ export class ImpostorAtlas {
     o.updateMatrixWorld(true);
   }
 
-  private bakeMaterial(vc: boolean, color: THREE.Color): THREE.ShaderMaterial {
-    const key = `${vc ? 1 : 0}|${color.getHexString()}`;
+  private bakeMaterial(vc: boolean, color: THREE.Color, hook?: BakeHook): THREE.ShaderMaterial {
+    const key = `${vc ? 1 : 0}|${color.getHexString()}|${hook?.key ?? ''}`;
     let m = this.bakeMats.get(key);
     if (!m) {
       m = new THREE.ShaderMaterial({
         name: 'z04.bake',
         glslVersion: THREE.GLSL3,
-        vertexShader: BAKE_VERT,
-        fragmentShader: BAKE_FRAG,
-        uniforms: { uColor: { value: color.clone() }, uViewDir: { value: new THREE.Vector3() } },
+        vertexShader: BAKE_VERT.replace('//HOOK_PARS', hook?.vertPars ?? '').replace('//HOOK_MAIN', hook?.vertMain ?? ''),
+        fragmentShader: BAKE_FRAG.replace('//HOOK_PARS', hook?.fragPars ?? '').replace('//HOOK_MAIN', hook?.fragMain ?? ''),
+        uniforms: { ...hook?.uniforms, uColor: { value: color.clone() }, uViewDir: { value: new THREE.Vector3() } },
         vertexColors: vc,
         side: THREE.DoubleSide,
       });
@@ -425,7 +457,7 @@ export class ImpostorAtlas {
       const col = (src as THREE.MeshStandardMaterial | undefined)?.color;
       const vc = !!(m.geometry?.getAttribute('color') && (src as THREE.Material | undefined)?.vertexColors);
       swaps.push([m, m.material, m.visible]);
-      m.material = this.bakeMaterial(vc, col instanceof THREE.Color ? col : _clear.setRGB(1, 1, 1));
+      m.material = this.bakeMaterial(vc, col instanceof THREE.Color ? col : _clear.setRGB(1, 1, 1), (src as THREE.Material | undefined)?.userData.z04Bake as BakeHook | undefined);
     });
     o.updateMatrixWorld(true);
     // renderer state
@@ -467,11 +499,13 @@ export class ImpostorAtlas {
         rt.scissor.set(x, y, cell, cell);
         r.setRenderTarget(rt);
         r.clear(true, true, false);
+        if (v === VIEWS - 1) for (const t of rt.textures) t.mipmapsAutoUpdate = true;
         r.render(this.scene, _cam);
         k.views++;
         done++;
       }
     } finally {
+      for (const t of rt.textures) t.mipmapsAutoUpdate = false;
       rt.viewport.set(0, 0, page.size, page.size);
       rt.scissor.set(0, 0, page.size, page.size);
       rt.scissorTest = false;
@@ -602,6 +636,7 @@ export class ImpostorAtlas {
   /** Per frame: the fade clock + light tunables; a page becomes visible once its first kind is baked. */
   update(now: number, sun: number, amb: number): void {
     SHARED.uNow.value = now;
+    SHARED.uViewH.value = this.ctx.engine.renderer.domElement.height || 720;
     SHARED.uLight.value.set(sun, amb);
   }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import type { ShipFactory } from './models/ShipFactory';
 import type { ShipTypeId } from './types';
+import { SHIPS_CFG } from './config';
 
 const _m = new THREE.Matrix4();
 const _q = new THREE.Quaternion();
@@ -14,6 +15,14 @@ interface ImpRt {
   n: number;
   cap: number;
   range: { start: number; count: number };
+}
+
+/** T1 hook (TODO-Z04): a far ship drawn as a ctx.lod impostor card. */
+interface ShipCard {
+  lod: number;
+  /** real time (ms) it appeared: the mesh stays under it while the card dithers in */
+  born: number;
+  seen: number;
 }
 
 /** Upload only the first `count` items: reuses one range object (three's addUpdateRange allocates per call). */
@@ -37,6 +46,11 @@ export class FarShips {
   private wakeAttr: THREE.InstancedBufferAttribute;
   private wakeN = 0;
   private readonly wakeCap = 64;
+  private cards = new Map<string, ShipCard>();
+  private baking = new Set<ShipTypeId>();
+  private frame = 0;
+  private kpx = 1000;
+  private cardPx = 0;
   private wRange = { start: 0, count: 0 };
   private aRange = { start: 0, count: 0 };
 
@@ -84,6 +98,38 @@ export class FarShips {
   begin(): void {
     for (const r of this.imp.values()) r.n = 0;
     this.wakeN = 0;
+    this.frame++;
+    const { engine, quality } = this.ctx;
+    const share = quality.isMobile ? SHIPS_CFG.cardSharePhone : SHIPS_CFG.cardShare;
+    this.kpx = engine.renderer.domElement.height / Math.tan((engine.camera.fov * Math.PI) / 360);
+    this.cardPx = (share * (quality.current.impostorAtlasSize || 2048)) / 16;
+  }
+
+  /**
+   * T1 hook (TODO-Z04): draw a far ship (ABSOLUTE root position) as an impostor card when it is small on screen: all
+   * types share one draw call. False = draw the LOD 2 mesh (too big, still baking, or the card is dithering in).
+   */
+  card(id: string, type: ShipTypeId, ax: number, y: number, az: number, yaw: number, dist: number): boolean {
+    const lod = this.ctx.lod;
+    if (!SHIPS_CFG.cards || !lod || !lod.enabled || !this.factory.has(type)) return false;
+    let c = this.cards.get(id);
+    const tpl = this.factory.template(type);
+    if ((tpl.radius / Math.max(1, dist)) * this.kpx > this.cardPx * (c ? 1.15 : 1)) return false;
+    const kind = 'ships.' + type;
+    if (!lod.impostorReady(kind)) {
+      if (!this.baking.has(type)) {
+        this.baking.add(type);
+        void lod.bakeImpostor(kind, new THREE.Mesh(tpl.geo[2], this.factory.impostorMat));
+      }
+      return false;
+    }
+    const now = performance.now();
+    if (!c) {
+      c = { lod: lod.add({ owner: 'ships', ax, ay: y, az, yaw, radius: tpl.radius, impostor: kind, force: 3, maxDist: 40000 }), born: now, seen: 0 };
+      this.cards.set(id, c);
+    } else lod.update(c.lod, ax, y, az, yaw);
+    c.seen = this.frame;
+    return lod.levelOf(c.lod) === 3 && now - c.born > 500;
   }
 
   /** One far ship at a LOCAL root position (y = water level − waterline) facing yaw. */
@@ -119,6 +165,11 @@ export class FarShips {
   }
 
   end(): void {
+    for (const [id, c] of this.cards)
+      if (c.seen !== this.frame) {
+        this.ctx.lod?.remove(c.lod);
+        this.cards.delete(id);
+      }
     for (const r of this.imp.values()) {
       const m = r.mesh;
       m.count = r.n;
@@ -134,8 +185,8 @@ export class FarShips {
     }
   }
 
-  /** Far instances drawn (per type), wakes drawn. */
-  counts(): { far: number; wakes: number; draws: number; tris: number } {
+  /** Far instances drawn (per type), impostor cards, wakes drawn. */
+  counts(): { cards: number; far: number; wakes: number; draws: number; tris: number } {
     let far = 0;
     let draws = 0;
     let tris = 0;
@@ -147,7 +198,7 @@ export class FarShips {
       }
     }
     if (this.wakeN > 0) draws++;
-    return { far, wakes: this.wakeN, draws, tris };
+    return { cards: this.cards.size, far, wakes: this.wakeN, draws, tris };
   }
 
   dispose(): void {

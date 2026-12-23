@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLOBAL_UNIFORMS } from '../../../core/uniforms';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../../terrain/horizon';
+import type { BakeHook } from '../../../core/Impostor';
 
 /**
  * SH01 · the ship material: ONE MeshStandardMaterial program for every ship, every LOD (all parts of a ship are
@@ -194,6 +195,25 @@ const FRAG_EMISSIVE = /* glsl */ `
 }
 `;
 
+// T1 hook (TODO-Z04): how a ship bakes into an impostor card: windows averaged to their share of the wall + night glow
+const SHIP_BAKE: BakeHook = {
+  key: 'ship',
+  vertPars: 'attribute vec2 aWin;\nattribute vec4 aFx;\nvarying vec2 vBWin;\nvarying vec2 vBFx;',
+  vertMain: 'vBWin = aWin;\nvBFx = aFx.yz;',
+  fragPars: `varying vec2 vBWin;\nvarying vec2 vBFx;\nuniform vec4 uWinA[${NSTYLE}];\nuniform vec4 uWinB[${NSTYLE}];`,
+  fragMain: /* glsl */ `
+if (vBWin.y < 90.0 && vBFx.x > 0.5) {
+  int st = int(vBFx.x + 0.5);
+  vec4 A = uWinA[st];
+  float avg = min(1.0, 3.6 * A.z * A.w / (A.x * A.y));
+  c = mix(c, vec3(0.078, 0.11, 0.158), avg);
+  glow = avg * uWinB[st].x;
+}
+if (vBFx.y > 0.5) glow = max(glow, 0.5);
+`,
+  uniforms: { uWinA: { value: WIN_A }, uWinB: { value: WIN_B } },
+};
+
 function patchVertex(src: string): string {
   return src
     .replace('#include <common>', '#include <common>\n' + VERT_PARS)
@@ -237,6 +257,7 @@ export function createShipMaterial(U: ShipUniforms, name = 'ships.hull'): THREE.
     shader.fragmentShader = patchFragment(shader.fragmentShader);
   };
   m.customProgramCacheKey = () => 'gca-ship-v1';
+  m.userData.z04Bake = SHIP_BAKE;
   return m;
 }
 

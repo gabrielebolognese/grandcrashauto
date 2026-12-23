@@ -96,7 +96,7 @@ export class SaltShatter {
       }),
     );
     this.unsub.push(ctx.events.on('originShift', () => (this.dirty = true)));
-    this.unsub.push(ctx.events.on('damage.restored', () => this.clear()));
+    this.unsub.push(ctx.events.on('damage.restored', (e) => !e.near && this.clear())); // T1 hook (HEALTH-1207-b): a partial restore (one chain site) is not ours
     this.unsub.push(ctx.events.on('physicsBudget.cleanup', () => this.clear()));
   }
 

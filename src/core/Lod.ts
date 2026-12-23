@@ -49,6 +49,8 @@ export interface LodEntry {
   nearMax?: number;
   /** Always this level (inside farViewKm): skylines that are their own LOD. */
   force?: LodLevel;
+  /** Culled beyond this distance (m, to the bounding sphere) instead of quality.farViewKm. */
+  maxDist?: number;
   /** Centre of the projected-size test above the anchor (m, before scale; default 0). */
   centerY?: number;
   /** The drawn level changed (what is on screen: the level after fall-backs). */
@@ -314,7 +316,7 @@ export class LodService implements ILod {
     const rad = e.radius * r.scale;
     let L: number;
     // giants reach farther: farViewKm for things ≤ 250 m radius, up to × 2 for ≥ 500 m (wonders, skylines)
-    if (d - rad > this.farView * Math.min(2, Math.max(1, rad / 250))) L = 4;
+    if (d - rad > (e.maxDist ?? this.farView * Math.min(2, Math.max(1, rad / 250)))) L = 4;
     else if (e.force !== undefined) L = e.force;
     else if (this.forceAll >= 0) L = this.forceAll;
     else if (!this.enabled) L = 0;

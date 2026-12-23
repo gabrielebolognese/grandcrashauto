@@ -218,7 +218,7 @@ export class MawSystem implements FeatureSystem {
     ctx.events.on('carReset', () => {
       if (this.caught || this.diveT > 0) this.endNow();
     });
-    ctx.events.on('damage.restored', () => this.endNow());
+    ctx.events.on('damage.restored', (e) => !e.near && this.endNow()); // T1 hook (HEALTH-1207-b): a partial restore (one chain site) is not ours
     ctx.events.on('physicsBudget.cleanup', () => this.endNow());
     ctx.events.on('explosion', ({ position, radius }) => this.onBlast(position, radius));
   }

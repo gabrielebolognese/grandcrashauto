@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1223 · 2026-12-23
+Endpoint version: 1224 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -15803,6 +15803,11 @@ plane, so the horizon reaches tens of kilometres.
   used to vanish at the camera's far plane). At night their windows glow as a warm band from 20 km out.
 - **The skyline remembers**: bring a city building down (crash, guns, meteor, nuke) and its silhouette drops to a stump
   on the far skyline too, under the dust plume; `Restore destruction` puts it back.
+- **Far towns**: every town you have not reached yet, or have left behind, stands on the land as its real houses (walls,
+  roofs, water tower), exactly where the full town takes over at 2-3 km, with warm windows at night. Level one and fly
+  off: the ruins stay visible from the air; a town with its power line down stays dark. From the ground the haze hides them.
+- **Far ships** (off by default, `lod ships on`): a ship that is only a few pixels wide becomes an impostor card with lit windows at night, so a whole
+  sea of different ships costs one draw call. Closer ships look as before.
 - **The Lantern Spire** (test landmark): `lod demo [km]` stands a 720 m stone needle with glowing rings km ahead of the
   camera (default 25; `lod demo <x> <z>` = absolute spot; 4 at most; `lod demo clear`). It has a real collider: crash
   into it. `fly jet target spire` homes on the nearest one.
@@ -15815,7 +15820,11 @@ Commands (debug):
   (or full / mid / far) in the URL: tint on + a spire 3 km ahead 1 s after the drive starts, forced to that level.
 - On the ground the air past ~3 km is thick haze (as for the terrain): film the horizon from altitude.
 - `lod skyline [on|off|fell [lot]]`: the far skyline switch, fell one lot on it (testing).
-- `gca.json().features.lod`: `{ entries, levels [full, mid, far, impostor, culled], impostors, skyline, spires }`.
+- `lod towns [on|off]`: the far towns switch; without an argument: towns / buildings drawn now.
+- `lod ships [on|off]`: far ships as impostor cards.
+- `gca.json().features.lod`: `{ entries, levels [full, mid, far, impostor, culled], impostors, skyline, towns, spires }`.
+
+Filmable scene (towns on the land): `night; fly jet agl 900 heading n; wait 15` over open country.
 
 Filmable scene: `fly jet agl 3000 heading e; wait 2; lod demo 25; wait 20` (the spire stands 25 km ahead and
 resolves from a card into the full needle as you close in; `fly jet target spire` homes on it).
@@ -16022,6 +16031,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1224 · 2026-12-23:** Towns you have not reached yet, or left behind, now stand on the land as their real houses out to 14 km when you fly above the haze, with warm windows at night, and ruins stay ruins. Try 'sunset; weather clear; fly jet agl 900 heading n' ('lod towns off' hides them). Optional: 'lod ships on' draws tiny far ships as impostor cards.
 
 - **v1223 · 2026-12-23:** The Leviathan sea-skimmer's shortcut command `ekranoplan` (same as `leviathan` / `wig`) is now documented; the project's static health check runs faster.
 

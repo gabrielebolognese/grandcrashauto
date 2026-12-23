@@ -431,6 +431,18 @@ export class Highways implements IHighways {
     if (!this.task || this.task.done || this.task.cancelled) this.task = this.ctx.tasks.enqueue('highways', this.taskFn, 0);
   }
 
+  /**
+   * T1 hook (TODO-Z04): route the edges meeting an ABSOLUTE rect in the network worker, cache only (far town
+   * silhouettes, beyond the streamer's radius). The request id for `farRoutesPending`, 0 = no worker.
+   */
+  farRoutes(minX: number, minZ: number, maxX: number, maxZ: number): number {
+    return this.ready && !this.suspended ? this.netClient.requestRoutes(minX, minZ, maxX, maxZ) : 0;
+  }
+
+  farRoutesPending(id: number): boolean {
+    return this.netClient.routesPending(id);
+  }
+
   private *earlyIter(self: Job, minX: number, minZ: number, maxX: number, maxZ: number, workerId: number): Generator<unknown, void> {
     try {
       // the airport cells its country junctions look at (the worker places them), then those junctions, one per step

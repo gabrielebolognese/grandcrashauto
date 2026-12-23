@@ -69,7 +69,7 @@ class CapVillage implements FeatureSystem {
       ctx.events.on('giantFall', (e) => this.onFall(e.id, e.dirX, e.dirZ)),
       ctx.events.on('physicsBudget.cleanup', () => this.village?.cleanup()),
     );
-    const off = ctx.damage?.onRestore(() => (this.restoreReq = true));
+    const off = ctx.damage?.onRestore((o) => !o?.near && (this.restoreReq = true)); // T1 hook (HEALTH-1207-b): a partial restore (one chain site) is not ours
     if (off) this.offs.push(off);
   }
 

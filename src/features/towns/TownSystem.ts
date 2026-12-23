@@ -930,6 +930,8 @@ export class TownSystem implements FeatureSystem {
 
   drop(t: Town): void {
     const ctx = this.ctx;
+    const down: number[] = []; // T1 hook (TODO-Z04): ruins, for the far silhouette
+    if (t.stats.hiddenLots > 0) for (let i = 0; i < t.L.lots.length; i++) if (this.pool.isLotHidden(t.lotBase + i)) down.push(i);
     try {
       t.tower?.dispose();
       t.tower = null;
@@ -961,7 +963,7 @@ export class TownSystem implements FeatureSystem {
     const k = this.list.indexOf(t);
     if (k >= 0) this.list.splice(k, 1);
     this.stats.drops++;
-    ctx.events.emit('towns.unloaded', { key: t.key });
+    ctx.events.emit('towns.unloaded', { key: t.key, down });
   }
 
   /** Dispose every town (flat worlds, feature dispose). */

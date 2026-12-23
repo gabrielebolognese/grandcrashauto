@@ -10,11 +10,13 @@
  */
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerTargetProvider } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerTargetProvider } from '../../game/registry';
 import { LOD_NAMES, LodService, type LodLevel } from '../../core/Lod';
 import { LOD } from './config';
 import { homeCitySkyline, Skyline, type SkylineBox, type SkylineHandle, type SkylineOpts } from './skyline';
 import { SpireDemo } from './demo';
+import { FarTowns } from './farTowns';
+import { SHIPS_CFG } from '../ships/config';
 
 const NAME = 'lod';
 
@@ -41,6 +43,7 @@ class LodFeature implements FeatureSystem, LodApi {
   readonly home: Skyline;
   private skylines: Skyline[] = [];
   readonly demo: SpireDemo;
+  readonly towns: FarTowns;
   private offs: (() => void)[] = [];
   /** ?lod=<level>: a spire 3 km ahead once driving (+ 1 s), forced to that level (the one-look check). */
   private bootDemo: LodLevel | -1 | null = null;
@@ -52,11 +55,15 @@ class LodFeature implements FeatureSystem, LodApi {
     this.home = homeCitySkyline(ctx);
     this.skylines.push(this.home);
     this.demo = new SpireDemo(ctx);
+    this.towns = new FarTowns(ctx);
   }
 
   init(): void {
     const { ctx } = this;
-    this.offs.push(ctx.events.on('originShift', () => this.service.onOriginShift()));
+    this.offs.push(ctx.events.on('originShift', () => {
+      this.service.onOriginShift();
+      this.towns.onOriginShift();
+    }));
     try {
       const q = typeof location !== 'undefined' ? new URLSearchParams(location.search) : null;
       if (q?.has('lod')) {
@@ -68,6 +75,7 @@ class LodFeature implements FeatureSystem, LodApi {
       /* no location */
     }
     this.home.init();
+    this.towns.init();
   }
 
   skyline(owner: string, boxes: readonly SkylineBox[], opts?: SkylineOpts): SkylineHandle {
@@ -110,12 +118,14 @@ class LodFeature implements FeatureSystem, LodApi {
     }
     this.service.tick(performance.now() / 1000);
     for (let i = 0; i < this.skylines.length; i++) this.skylines[i].tick(realDt);
+    this.towns.tick(realDt);
   }
 
   dispose(): void {
     for (const f of this.offs) f();
     this.offs.length = 0;
     this.demo.dispose();
+    this.towns.dispose();
     for (const s of this.skylines) s.dispose();
     this.skylines.length = 0;
     this.service.dispose();
@@ -141,6 +151,12 @@ function skyLine(): string {
   return `skylines ${k.cities} (${k.boxes} boxes, ${k.shown} drawn now, ${k.felled} felled)`;
 }
 
+function townLine(): string {
+  if (!sys) return '';
+  const t = sys.towns.stats;
+  return `far towns ${LOD.towns.on ? t.towns : 'OFF'} (${t.buildings} buildings, ${t.known} towns remembered)`;
+}
+
 function statsLine(): string {
   if (!sys) return 'lod: off';
   const s = sys.service.stats;
@@ -149,7 +165,7 @@ function statsLine(): string {
   return (
     `lod ${sys.service.enabled ? 'on' : 'OFF'}${sys.service.tint ? ' (tint)' : ''}: ${s.entries} entries (${lv}), ${s.pools} pools, ` +
     `eval ${s.evalMs.toFixed(3)} ms · impostors ${im.baked}/${im.kinds} kinds baked, ${im.cards} cards, ${im.pages} atlas page(s), bake ${im.bakeMs.toFixed(0)} ms total · ` +
-    `${skyLine()} · demo spires ${sys.demo.count}` +
+    `${skyLine()} · ${townLine()} · demo spires ${sys.demo.count}` +
     (sys.demo.count ? ` (levels ${sys.demo.levels().map((l) => LOD_NAMES[+l] ?? l).join(', ')})` : '')
   );
 }
@@ -186,6 +202,16 @@ registerAgentCommand(
         const km = v ? parseFloat(v) : undefined;
         return sys.demo.place(Number.isFinite(km as number) ? km : undefined);
       }
+      case 'towns': {
+        const v = (args[1] ?? '').toLowerCase();
+        if (v === 'on' || v === 'off') LOD.towns.on = v === 'on';
+        return townLine();
+      }
+      case 'ships': {
+        const v = (args[1] ?? '').toLowerCase();
+        if (v === 'on' || v === 'off') SHIPS_CFG.cards = v === 'on';
+        return `far ships as impostor cards: ${SHIPS_CFG.cards ? 'on' : 'off (LOD meshes)'}`;
+      }
       case 'skyline': {
         const v = (args[1] ?? '').toLowerCase();
         if (v === 'on' || v === 'off') LOD.skyline.on = v === 'on';
@@ -197,13 +223,27 @@ registerAgentCommand(
         return `skyline ${LOD.skyline.on ? 'on' : 'off'}: home city ${sys.home.count} boxes, ${sys.home.shown ? 'drawn now' : 'nothing past the far plane'}, ${sys.home.felled} felled · ${skyLine()}`;
       }
       default:
-        return 'usage: lod [stats|on|off|force <full|mid|far|impostor|off>|tint [on|off]|demo [km | x z | clear]|skyline [on|off|fell [lot]]]';
+        return 'usage: lod [stats|on|off|force <full|mid|far|impostor|off>|tint [on|off]|demo [km | x z | clear]|skyline [on|off|fell [lot]]|towns [on|off]|ships [on|off]]';
     }
   },
-  'lod [stats|on|off|tint|demo [km|x z|clear]|skyline [on|off|fell]] · Z04 LOD + impostors: stats per level, freeze LOD (off = finest), ' +
-    'tint levels, place the Lantern Spire test landmark km ahead (default 25), the home city far skyline',
+  'lod [stats|on|off|tint|demo [km|x z|clear]|skyline [on|off|fell]|towns [on|off]|ships [on|off]] · Z04 LOD + impostors: stats per level, freeze LOD (off = finest), ' +
+    'tint levels, place the Lantern Spire test landmark km ahead (default 25), the home city far skyline, the far towns',
   { feature: NAME },
 );
+
+registerCodex({
+  id: 'Z04',
+  title: 'Towns on the horizon',
+  pitch: 'Climb: far towns and the city skyline stand on the land for miles, ruins included.',
+  category: 'World',
+  feature: NAME,
+  controls: {
+    pc: 'Automatic: fly up out of the haze and look around. Pick a far town, fly there and it becomes the real one. Wreck it and the gaps stay visible from the air.',
+    pad: 'Automatic: climb and look around.',
+    phone: 'Automatic: climb and look around.',
+  },
+  tryIt: 'sunset; weather clear; fly jet agl 900 heading n',
+});
 
 registerAgentState(NAME, () => {
   if (!sys) return null;
@@ -212,6 +252,7 @@ registerAgentState(NAME, () => {
     on: sys.service.enabled, entries: s.entries, levels: s.levels.slice(), pools: s.pools, evalMs: +s.evalMs.toFixed(3),
     impostors: { kinds: s.impostor.kinds, baked: s.impostor.baked, cards: s.impostor.cards, pages: s.impostor.pages },
     skyline: sys.skylineStats(),
+    towns: { ...sys.towns.stats },
     spires: sys.demo.levels().map((l) => LOD_NAMES[+l] ?? l),
   };
 });

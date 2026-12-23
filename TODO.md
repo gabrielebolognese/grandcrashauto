@@ -1,15 +1,23 @@
 # TODO · Grand Crash Auto
 
-Where the build stopped on 17 Dec 2026 at 14:45, when the lanes were shut down with the usage limit almost gone (endpoint v1210). 178 of the 182 part-4 feature specs are built.
+Where the build stopped on 17 Dec 2026 at 14:45, when the lanes were shut down with the usage limit almost gone (endpoint v1210). 178 of the 182 part-4 feature specs were built then.
 Each line below is still to do. Specs live in `docs/part4/` and the lane system can pick them up again
 (`docs/LANES.md`). Before adding one back to a lane queue, check
 `public/endpoint.md`'s changelog in case it landed after this list was written.
 
-## Missing part-4 features (4)
+## Done since 23 Dec
+
+- **Z04 Impostors & giant LOD** (v1093, v1102, v1224). The service, the 16-view atlas and the home skyline were in.
+  Added: far towns, far ships as impostor cards (off: `lod ships on`), mip levels + night glow in the atlas. Checked by
+  typecheck and reading only: the smoke run timed out loading the page (PC at full load). Still to do: look at the far
+  towns and the ship cards once, then switch the cards on (`cards` in src/features/ships/config.ts). There is no second far render
+  pass on purpose: W04's far squash already draws the horizon unclipped in the normal pass, and a second pass would
+  only add a scene traversal per frame (reasons at the top of `docs/part4/Z04.md`).
+
+## Missing part-4 features (3)
 
 | ID | Feature | Priority | What it is |
 |---|---|---|---|
-| Z04 | Impostors & giant LOD | P1 | A far render pass for the 30 km horizon (titan trees, megastructures, mountain ranges, whole cities) with its own near/far planes. One LOD service swaps full → mid → far mesh → impostor card by screen size, and an impostor baker turns any object into a 16-view billboard atlas. |
 | Z10 | Auto quality governor | P1 | Watches frame time and JS time, decides CPU-bound vs GPU-bound, and lowers the cheapest knob first (render scale, particles, crowds/traffic, far view, shadows, pooled lights, post fx, active bodies), one step at a time. It raises them back when there's headroom and never toggles anything that recompiles shaders. |
 | Z11 | Integration health | P1 | The full referee for 8 lanes merging. The quick health runs exist (`scripts/health.mjs`, the HEALTH-n tasks). Still missing: the full runs every few merges (phone tour, leak loops, hitch tour, draw audit, fuzz soak), automatic revert of a breaking merge with a filed repro task, and a perf compare on every merge. |
 | Z12 | Load time & bundle | P2 | Faster first start on phones: measure load on a throttled 4G profile, attribute bundle bytes per folder, split rarely used systems (agent, garage, map, editor, customizer, hero, flat worlds…) into on-demand chunks, and cut the boot shader-compile wait. |

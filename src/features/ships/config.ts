@@ -102,6 +102,11 @@ export const SHIPS_CFG = defineFeatureConfig('ships', {
   farDraw: 16000,
   /** SH04: Driftcity's skyline is drawn from this far (m) */
   farDrawCity: 22000,
+  /** T1 hook (TODO-Z04): a far ship becomes a ctx.lod impostor card (every type in ONE draw) once it is smaller on
+   *  screen than this share of a baked view (128 px views, 64 on phones). Off until someone has looked at them (`lod ships on`) */
+  cards: false,
+  cardShare: 0.25,
+  cardSharePhone: 0.4,
   /** lane ships sail at this share of the top speed (random in the range) */
   laneSpeedMin: 0.7,
   laneSpeedMax: 0.9,

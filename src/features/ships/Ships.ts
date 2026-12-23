@@ -1430,7 +1430,7 @@ export class ShipsSystem implements FeatureSystem, IShips {
       if (r.dist > (r.type === 'driftcity' ? C.farDrawCity : C.farDraw)) continue; // SH04: the floating city shows from 22 km
       const x = r.ax - off.x;
       const z = r.az - off.z;
-      far.put(r.type, x, r.level - tpl.waterlineY, z, r.yaw);
+      if (!far.card(r.id, r.type, r.ax, r.level - tpl.waterlineY, r.az, r.yaw, r.dist)) far.put(r.type, x, r.level - tpl.waterlineY, z, r.yaw);
       if (C.wakes) far.wakeAt(x + fx * tpl.sternZ, r.level + 0.3, z + fz * tpl.sternZ, r.yaw, spec.L, spec.B, r.v, r.n * 0.37);
     }
     far.end();
@@ -2346,8 +2346,8 @@ export class ShipsSystem implements FeatureSystem, IShips {
     return true;
   }
 
-  stats(): { recs: number; near: number; far: number; spawned: number; wakes: number; draws: number; farTris: number; lanes: number; ready: boolean; held: number; free: number; pieces: number; ramming: number } {
-    const c = this.far?.counts() ?? { far: 0, wakes: 0, draws: 0, tris: 0 };
+  stats(): { recs: number; near: number; far: number; cards: number; spawned: number; wakes: number; draws: number; farTris: number; lanes: number; ready: boolean; held: number; free: number; pieces: number; ramming: number } {
+    const c = this.far?.counts() ?? { cards: 0, far: 0, wakes: 0, draws: 0, tris: 0 };
     let near = 0;
     let spawned = 0;
     let held = 0;
@@ -2362,6 +2362,6 @@ export class ShipsSystem implements FeatureSystem, IShips {
       if (r.rail?.piece) pieces++;
       if (r.helm === 'ram') ramming++;
     }
-    return { recs: this.recs.length, near, far: c.far, spawned, wakes: c.wakes, draws: c.draws, farTris: c.tris, lanes: this.lanes.lanes.size, ready: this.ready, held, free, pieces, ramming };
+    return { recs: this.recs.length, near, far: c.far + c.cards, cards: c.cards, spawned, wakes: c.wakes, draws: c.draws, farTris: c.tris, lanes: this.lanes.lanes.size, ready: this.ready, held, free, pieces, ramming };
   }
 }

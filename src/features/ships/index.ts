@@ -380,7 +380,7 @@ function shipsCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (args[0] === 'stats') {
     const st = s.stats();
     const tris = s.factory?.stats().map((x) => `${x.type} ${x.tris.join('/')}${x.boxes ? ` +${x.boxes} boxes` : ''}`).join(' · ') ?? '';
-    return `ships: ${st.recs} (near ${st.near}, far drawn ${st.far}, spawned ${st.spawned}) · lanes ${st.lanes} · wakes ${st.wakes} · far draws ${st.draws} / ${st.farTris} tris · templates ${st.ready ? 'ready' : 'building'}\nLOD tris: ${tris}`;
+    return `ships: ${st.recs} (near ${st.near}, far drawn ${st.far} (${st.cards} as cards), spawned ${st.spawned}) · lanes ${st.lanes} · wakes ${st.wakes} · far draws ${st.draws} / ${st.farTris} tris · templates ${st.ready ? 'ready' : 'building'}\nLOD tris: ${tris}`;
   }
   const list = sortedRecs(ctx);
   if (!list.length) return `no ships near you (traffic ${['off', 'on', 'dense'][s.traffic]}) · ship spawn <type> or ship lineup`;

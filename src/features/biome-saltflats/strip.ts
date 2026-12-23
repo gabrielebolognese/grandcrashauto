@@ -140,7 +140,7 @@ export class SpeedStrip {
         if (Math.abs(du) > i.radius + 1.5 || i.position.y - this.heightAt(gateU(k)) > BEAM_Y + i.radius) return;
         this.topple(k, du >= 0 ? 1 : -1, 1 + i.radius / 30);
       }),
-      ctx.events.on('damage.restored', () => this.standAll()),
+      ctx.events.on('damage.restored', (e) => !e.near && this.standAll()), // T1 hook (HEALTH-1207-b): a partial restore (one chain site) is not ours
     );
     warmMaterials(ctx, [
       { material: this.roadMat },
