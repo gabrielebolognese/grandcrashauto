@@ -321,7 +321,8 @@ export class NeonForest implements FeatureSystem {
       ev.on('damage.restored', (e) => {
         if (!e.near) this.restoreAll();
       }),
-      ev.on('qualityChanged', () => {
+      ev.on('qualityChanged', ({ governed }) => {
+        if (governed) return; // T1 hook (Z10): keyed on the level, which governed steps keep
         this.scanX = NaN;
       }),
       ev.on('blast', (e) => this.onBlast(e.position, e.tier, e.radius)),

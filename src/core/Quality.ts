@@ -37,6 +37,13 @@ export class Quality {
   private slowT = 0;
   private fastT = 0;
   private dynScale = 1;
+  /** Z10: the display's frame interval (ms): the best smoothed frame seen, slowly relearned (another monitor). */
+  private refreshMs = 1000;
+  /** Z10: when the resolution was last raised (warmT) and × dynRes.upAfter after raises that did not hold. */
+  private dynUpAt = -1e9;
+  private dynWait = 1;
+  /** Z10: live recording mode (?rec / F8): the governor rests at step 0. */
+  recording = false;
   /** Seconds of simulated play seen so far: the probe and dynamic resolution ignore the warm-up period. */
   private warmT = 0;
   /**
@@ -81,8 +88,31 @@ export class Quality {
     events.on('damage.hit', (e) => blast(e.input.position, e.input.radius));
     engine.onFilming = (on) => {
       if (on) this.resetGovernor('film');
-      else this.governor.quiet(gcfg().quietS); // film frames are not the live pace
+      else {
+        this.governor.quiet(gcfg().quietS); // film frames are not the live pace
+        this.applyRenderScale(); // film ran at scale 1: back to the live one
+      }
     };
+  }
+
+  /** Z10: live recording mode (?rec, F8, `rec on`): every knob back to the preset, and none moves until it ends. */
+  setRecording(on: boolean): void {
+    if (on === this.recording) return;
+    this.recording = on;
+    if (on) this.resetGovernor('recording');
+    else this.governor.quiet(CONFIG.quality.governor.quietS);
+  }
+
+  /** Z10: governed ÷ ungoverned value of a knob (1 = untouched): for owners whose caps come from their own tables. */
+  share(field: 'crowdCap' | 'trafficCap' | 'debrisChunks' | 'trails'): number {
+    const b = this.base[field];
+    return b > 0 ? Math.min(1, this.current[field] / b) : 1;
+  }
+
+  /** Render scale now: film = 1, else the user's scale (ceiling) or the dynamic one. */
+  private applyRenderScale(): void {
+    const s = this.settings.values;
+    this.engine.setRenderScale(this.engine.filming ? 1 : s.dynamicResolution ? this.dynScale : s.renderScale);
   }
 
   /** Initial level before the renderer exists (decides antialias). */
@@ -187,7 +217,7 @@ export class Quality {
     this.engine.postLite = this.governor.postLite;
     this.engine.setPixelRatioCap(cap);
     this.dynScale = Math.min(this.dynScale, s.renderScale);
-    this.engine.setRenderScale(s.dynamicResolution ? this.dynScale : s.renderScale);
+    this.applyRenderScale();
     this.engine.renderer.shadowMap.enabled = this.current.shadows;
     void force; void prevLevel;
     this.events.emit('qualityChanged', { level: this.level });
@@ -225,15 +255,28 @@ export class Quality {
   private applyGoverned(): void {
     this.governor.write(this.base, this.current);
     this.engine.postLite = this.governor.postLite;
-    this.events.emit('qualityChanged', { level: this.level, governed: true });
+    this.events.emit('qualityChanged', { level: this.level, governed: true, knob: this.governor.lastGroup });
   }
 
   /** Z10: one governor tick (after dynamic resolution, which is its ladder step 1). */
-  private govern(realDt: number, budget: number): void {
-    if (!this.settings.values.autoQuality) return;
+  private govern(realDt: number, budget: number, pinned: boolean): void {
     const st = this.engine.stats;
     const dynLeft = this.settings.values.dynamicResolution && this.dynScale > this.current.renderScaleMin + 1e-3;
-    if (this.governor.update(realDt, st.frameMs, st.jsMs, budget, dynLeft, this.base)) this.applyGoverned();
+    if (this.governor.update(realDt, st.frameMs, st.jsMs, budget, dynLeft, this.base, pinned)) this.applyGoverned();
+  }
+
+  /**
+   * Z10: headroom under vsync. A frame never gets shorter than the display's refresh, so on a 60 Hz screen the High
+   * preset (budget 18.2 ms, fast below 13.6) could only go down. On budget, at the refresh interval (or the battery
+   * saver's cap) and with JS time to spare = worth trying one knob up; a raise that fails backs off.
+   */
+  private pinnedAtRefresh(realDt: number, budget: number): boolean {
+    const c = CONFIG.quality.governor;
+    const st = this.engine.stats;
+    if (st.frameMs < this.refreshMs) this.refreshMs = st.frameMs;
+    else this.refreshMs += (st.frameMs - this.refreshMs) * Math.min(1, realDt / 120);
+    const best = Math.max(this.refreshMs, this.engine.minFrameMs);
+    return st.frameMs <= budget && st.frameMs <= best * c.pinned && st.jsMs < c.pinnedJs * st.frameMs;
   }
 
   /** Per-frame: runs the first-launch probe, the dynamic resolution controller and the Z10 governor. */
@@ -259,15 +302,22 @@ export class Quality {
     // Z07: under the battery saver's frame cap every frame takes ≥ minFrameMs by design: judge against the cap
     const floor = this.engine.minFrameMs;
     const budget = Math.max(1000 / this.current.targetFps, floor * 1.2);
-    this.govern(realDt, budget);
+    const pinned = this.pinnedAtRefresh(realDt, budget);
+    const auto = s.autoQuality && !this.recording;
+    if (auto) this.govern(realDt, budget, pinned);
     if (!s.dynamicResolution) return;
+    // Z10: ladder step 1 ignores streaming spikes like the rest of the ladder
+    if (auto && this.governor.isQuiet) {
+      this.slowT = this.fastT = 0;
+      return;
+    }
     const fastBelow = floor > 0 ? floor * 1.06 : budget * CONFIG.quality.dynRes.hysteresis;
     const frameMs = this.engine.stats.frameMs;
     const dr = CONFIG.quality.dynRes;
     if (frameMs > budget) {
       this.slowT += realDt;
       this.fastT = 0;
-    } else if (frameMs < fastBelow) {
+    } else if (pinned || frameMs < fastBelow) {
       this.fastT += realDt;
       this.slowT = 0;
     } else {
@@ -275,14 +325,20 @@ export class Quality {
       this.fastT = Math.max(0, this.fastT - realDt);
     }
     if (this.slowT > dr.downAfter && this.dynScale > this.current.renderScaleMin) {
+      if (auto && this.governor.cpuFirst(this.base)) return; // CPU-bound: fewer pixels would not help
+      const gc = CONFIG.quality.governor;
+      this.dynWait = this.warmT - this.dynUpAt < gc.retryS ? Math.min(gc.upWaitMax, this.dynWait * 2) : 1;
       this.dynScale = Math.max(this.current.renderScaleMin, this.dynScale - dr.step);
       this.engine.setRenderScale(this.dynScale);
       this.slowT = 0;
-    } else if (this.fastT > dr.upAfter && this.dynScale < s.renderScale && this.governor.step === 0) {
+      if (auto) this.governor.noteResolution('down', frameMs, this.dynScale);
+    } else if (this.fastT > dr.upAfter * this.dynWait && this.dynScale < s.renderScale && this.governor.step === 0) {
       // Z10: reverse order: the governor's knobs come back before the resolution
       this.dynScale = Math.min(s.renderScale, this.dynScale + dr.step * 0.5);
       this.engine.setRenderScale(this.dynScale);
       this.fastT = 0;
+      this.dynUpAt = this.warmT;
+      if (auto) this.governor.noteResolution('up', frameMs, this.dynScale);
     }
   }
 

@@ -1573,6 +1573,7 @@ export class NpcSystem implements INpcSystem {
     // at C2.mobileBudget. Read every frame, so a quality / mobile-tier change applies on the next frame.
     let budget = (C2.budget as Record<string, number>)[lvl] ?? (C.budget as Record<string, number>)[lvl] ?? 100;
     if (this.ctx.quality.isMobile) budget = Math.round(Math.min(budget * (CONFIG.quality.mobileScale?.crowd ?? 1), C2.mobileBudget));
+    budget = Math.round(budget * this.ctx.quality.share('crowdCap')); // T1 hook (Z10): fewer far static crowds under load (nearest sites fill first)
     this.staticBudget = budget;
     const mob = this.ctx.quality.isMobile ? C.concert.mobile : 1;
     const big = Math.round(((C.concert.budget as Record<string, number>)[lvl] ?? 300) * mob);

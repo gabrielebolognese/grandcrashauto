@@ -55,7 +55,7 @@ export interface GameEvents extends Record<string, unknown> {
   /** Settings changed (core Settings). keys = changed keys. */
   settingsChanged: { settings: Settings; keys: (keyof Settings)[] };
   /** Effective quality changed (core Quality). */
-  qualityChanged: { level: QualityLevel; /** Z10: emitted by the auto quality governor (knob step, not a preset change): skip heavy rebuilds */ governed?: true };
+  qualityChanged: { level: QualityLevel; /** Z10: emitted by the auto quality governor (knob step, not a preset change): skip heavy rebuilds */ governed?: true; /** Z10: with governed: the ladder group that moved ('effects' | 'crowd' | 'far' | 'shadow' | 'lights' | 'post' | 'bodies'), 'all' = reset */ knob?: string };
   /** Show/hide a contextual prompt in the HUD, e.g. id 'flip' (vehicle → ui). */
   prompt: { id: string; show: boolean; text?: string };
   /** Short toast message (anyone → ui). */

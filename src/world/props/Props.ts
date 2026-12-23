@@ -91,7 +91,7 @@ export class Props implements IProps {
       ev.on('explosion', (e) => this.phys?.explode(e.position, e.radius, e.force ?? 1, this.focus)),
       ev.on('planeExplosion', (e) => !e.replay && this.phys?.explode(e.position, e.radius, Math.min(3, Math.max(1, e.radius / 18)), this.focus)),
       ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
-      ev.on('qualityChanged', () => this.applyDensity()),
+      ev.on('qualityChanged', ({ governed }) => !governed && this.applyDensity()) /* T1 hook (Z10): densities are not governed */,
     );
     if (ctx.debug) (window as unknown as { __props?: Props }).__props = this;
   }

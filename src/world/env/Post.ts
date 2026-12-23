@@ -135,11 +135,12 @@ export class BloomPost implements PostProcessor {
     this.turbo.uniforms.uAberr.value = aberr;
   }
 
-  /** T1 hook (Z10): the quality governor's post step skips the bloom pass (same target, no recompile). */
+  /** T1 hook (Z10): the quality governor's post step skips the bloom + god-ray passes (same target, no recompile). */
   lite = false;
 
   render(dt: number): void {
     this.bloom.enabled = !this.lite; // T1 hook (Z10)
+    this.rays.enabled = !this.lite && this.rays.uniforms.uStrength.value > 0.01;
     this.composer.render(dt);
   }
 

@@ -515,6 +515,9 @@ export class GpuDebris {
     return this.cap;
   }
 
+  /** T1 hook (Z10): share of every burst that is written (the quality governor's debrisChunks step), null = all. */
+  share: (() => number) | null = null;
+
   /** Quality change: reallocate (drops live fragments). */
   resize(cap: number): void {
     if (cap === this.cap) return;
@@ -530,7 +533,7 @@ export class GpuDebris {
   emit(o: DebrisOpts, now: number): number {
     const k = DEBRIS.kinds[o.kind] ?? DEBRIS.kinds.concrete;
     const buf = this.shapes[KIND_SHAPE[o.kind] ?? Shape.Chunk];
-    const n = Math.min(buf.capacity, Math.max(0, Math.floor(o.count)));
+    const n = Math.min(buf.capacity, Math.max(0, Math.ceil(Math.floor(o.count) * (this.share?.() ?? 1))));
     if (n <= 0) return 0;
     this.bursts++;
     _base.set(o.color ?? k.color);

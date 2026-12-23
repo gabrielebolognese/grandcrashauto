@@ -171,7 +171,8 @@ export class World implements IWorld {
     this.stats.chunkMs = performance.now() - tc;
     this.applyStreamingChanges();
 
-    this.ctx.events.on('qualityChanged', () => {
+    this.ctx.events.on('qualityChanged', ({ governed }) => {
+      if (governed) return; // T1 hook (Z10): viewDistance / chunkRadius are not governed
       this.focusChunk = '';
       this.hwCullX = NaN; // re-cull the highway cells with the new view distance
     });

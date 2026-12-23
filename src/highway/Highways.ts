@@ -259,7 +259,8 @@ export class Highways implements IHighways {
 
     events.on('originShift', ({ delta }) => this.onOriginShift(delta.x, delta.z));
     // traffic: R04 (src/features/traffic) reads the routed edges through trafficRoutes()
-    events.on('qualityChanged', () => {
+    events.on('qualityChanged', ({ governed, knob }) => {
+      if (governed && knob !== 'far' && knob !== 'all') return; // T1 hook (Z10): only the far view matters here
       this.farSig = -1;
       this.lastRefreshPos.set(1e9, 0, 1e9);
     });

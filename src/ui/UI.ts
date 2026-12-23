@@ -335,6 +335,7 @@ export class UI implements IUI, UIHost {
   setRecMode(on: boolean): void {
     if (!this.rec || on === this.rec.on) return;
     this.rec.set(on);
+    this.ctx.quality.setRecording(on); // T1 hook (Z10): no quality steps while someone records the screen
     this.toast(on ? '● Recording mode — F8 to exit' : 'Recording mode off', 1200);
   }
 

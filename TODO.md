@@ -15,11 +15,23 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   pass on purpose: W04's far squash already draws the horizon unclipped in the normal pass, and a second pass would
   only add a scene traversal per frame (reasons at the top of `docs/part4/Z04.md`).
 
-## Missing part-4 features (3)
+- **Z10 Auto quality governor** (v1097, v1226). The controller, ladder, setting, commands and film-mode reset were in.
+  Added: the crowd step now really thins traffic and static crowds (nothing read those two caps); knobs come back on
+  60 Hz screens (High could only go down there) and back off when a raise does not hold; CPU-bound frames leave the
+  resolution alone; model detail and the post effects joined the ladder; steps no longer drop flying debris or trigger
+  unrelated rebuilds; recording mode pauses it. Checked by typecheck and reading only.
+
+## Checks for later
+
+- **Z10**: `node scripts/smoke.mjs --tag T1-z10 --quality high --params agent --script scripts/scenarios/z10.mjs --scenario none`
+  (about a minute after boot: GPU-like load, CPU load, recovery, spectacle, film, recording mode; never run yet). Then on a
+  real 60 Hz screen: `apocalypse` on High, `quality governor` should show steps down and, a minute after it ends, step 0;
+  `perf hitches` should name no shader compile at a step. The phone tour (Z07) with Auto quality on.
+
+## Missing part-4 features (2)
 
 | ID | Feature | Priority | What it is |
 |---|---|---|---|
-| Z10 | Auto quality governor | P1 | Watches frame time and JS time, decides CPU-bound vs GPU-bound, and lowers the cheapest knob first (render scale, particles, crowds/traffic, far view, shadows, pooled lights, post fx, active bodies), one step at a time. It raises them back when there's headroom and never toggles anything that recompiles shaders. |
 | Z11 | Integration health | P1 | The full referee for 8 lanes merging. The quick health runs exist (`scripts/health.mjs`, the HEALTH-n tasks). Still missing: the full runs every few merges (phone tour, leak loops, hitch tour, draw audit, fuzz soak), automatic revert of a breaking merge with a filed repro task, and a perf compare on every merge. |
 | Z12 | Load time & bundle | P2 | Faster first start on phones: measure load on a throttled 4G profile, attribute bundle bytes per folder, split rarely used systems (agent, garage, map, editor, customizer, hero, flat worlds…) into on-demand chunks, and cut the boot shader-compile wait. |
 

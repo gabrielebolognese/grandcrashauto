@@ -1208,3 +1208,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - `node scripts/peek.mjs <smoke node pid> "return g.engine…"` evaluates in the page of a smoke that is running (Node inspector).
     "did not answer" + a busy GPU process = frames still run and the event loop is behind, not an infinite loop.
   - In Node, the routes + layouts of all 39 town sites within 15 km and the sea tiles there finish in seconds (23 sites give no town: normal, `skip`).
+
+- **TODO-Z10** (2026-12-23): audit of the governor (v1097) against the spec; NOTHING run, typecheck + reading only.
+  - `Quality.share('crowdCap' | 'trafficCap' | 'debrisChunks' | 'trails')` = governed ÷ base (1 = untouched): for owners with their own
+    cap tables (traffic, static crowds, GpuDebris.share, Ribbons.limit). A new preset field needs a reader: two caps had none.
+  - `qualityChanged` governed events carry `knob` (group id, 'all' = reset). Handlers keyed on `level` / densities return on
+    `governed` (World, Props, NeonCity, neon kit, NeonForest, Isles); Highways only reacts to 'far'. Size GPU buffers from `quality.base`.
+  - vsync: `Quality.pinnedAtRefresh` (best smoothed frame = the display's interval) counts as headroom; failed raises double the
+    wait (≤ 8×), same for dynamic resolution. Dynamic resolution = ladder step 1: waits in the quiet time, stays put when CPU-bound.
+  - `quality.setRecording(on)` from UI.setRecMode. Settings changed while filming no longer lower the film's render scale.
+  - Known limit: a display / OS cap below the target (iOS Low Power Mode, 30 Hz rAF on Medium) reads as slow frames, so the
+    ladder runs down for nothing: detect an unmovable frame interval (steps that gain < 4 %) and undo them.

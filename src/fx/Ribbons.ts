@@ -170,6 +170,8 @@ export class Ribbons implements RibbonApi {
   readonly mesh: THREE.Mesh;
   readonly material: THREE.ShaderMaterial;
   n = 0;
+  /** T1 hook (Z10): trails opened at once (≤ n): the quality governor's cap, no reallocation. */
+  limit = Infinity;
   private geo!: THREE.InstancedBufferGeometry;
   private buf!: THREE.InstancedInterleavedBuffer;
   private data!: Float32Array;
@@ -286,7 +288,8 @@ export class Ribbons implements RibbonApi {
     let id = -1;
     let oldest = -1;
     let oldT = Infinity;
-    for (let i = 0; i < this.n; i++) {
+    const lim = Math.min(this.n, this.limit);
+    for (let i = 0; i < lim; i++) {
       const s = this.state[i];
       if (s === 0 || (s === 2 && now > this.deadAt[i])) {
         id = i;

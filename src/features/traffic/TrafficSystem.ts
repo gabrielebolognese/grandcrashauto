@@ -286,13 +286,15 @@ export class TrafficSystem implements GameSystem, TrafficApi {
     // Z07 mobile tier: phones run the crowd multiplier (× 0.5) on every traffic cap (cars, bodies, detailed cars)
     const k = this.ctx.quality?.isMobile ? (CONFIG.quality.mobileScale?.crowd ?? 0.5) : 1;
     const sc = (v: number, min: number) => Math.max(min, Math.round(v * k));
-    this.sim.capCars = sc(caps.cars, 40);
+    // T1 hook (Z10): the auto quality governor's trafficCap share thins the far cars; physical wrecks keep their cap
+    const g = this.ctx.quality?.share('trafficCap') ?? 1;
+    this.sim.capCars = sc(caps.cars * g, 40);
     this.sim.radius = TRAFFIC.radius[lvl] ?? 800;
-    this.phys.capKin = sc(caps.kinematic, 4);
+    this.phys.capKin = sc(caps.kinematic * g, 4);
     this.phys.capPhys = sc(caps.physical, 4);
     this.phys.kinR = TRAFFIC.kinematicR[lvl] ?? 90;
     this.phys.hotCap = TRAFFIC.shoot.hotCap[lvl] ?? 16;
-    this.render.maxNear = Math.min(TRAFFIC.caps.high.near, sc(caps.near, 16));
+    this.render.maxNear = Math.min(TRAFFIC.caps.high.near, sc(caps.near * g, 16));
     const c = this.caps;
     c.cars = this.sim.capCars; c.kinematic = this.phys.capKin; c.physical = this.phys.capPhys; c.near = this.render.maxNear; c.phone = k !== 1;
     this.render.setShadows(this.ctx.quality?.current?.shadows !== false);

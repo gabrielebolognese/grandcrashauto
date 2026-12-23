@@ -181,7 +181,8 @@ export class NeonCity implements FeatureSystem {
     warmMaterials(this.ctx, warm);
     const ev = this.ctx.events;
     this.offs.push(
-      ev.on('qualityChanged', () => {
+      ev.on('qualityChanged', ({ governed }) => {
+        if (governed) return; // T1 hook (Z10): keyed on the level, which governed steps keep
         this.towers.setQuality(this.ctx.quality.level);
         this.skyline.markDirty();
         this.ways.setStreakCount(this.q().streaks);

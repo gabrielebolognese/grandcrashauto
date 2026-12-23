@@ -368,7 +368,8 @@ export class IslesSystem implements FeatureSystem {
         this.dirty = true;
         this.chainsDirty = true;
       }),
-      ev.on('qualityChanged', () => {
+      ev.on('qualityChanged', ({ governed }) => {
+        if (governed) return; // T1 hook (Z10): keyed on the level, which governed steps keep
         this.dirty = true;
       }),
     );

@@ -269,6 +269,8 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     try {
       this.gpuDebris = new GpuDebris(this.u, this.root, this.debrisCap(), (x, z) => this.ground(x, z));
       this.gpuDebris.warmup(4);
+      const q = this.ctx.quality; // T1 hook (Z10): fewer fragments per burst under load, all of them in a big near blast
+      this.gpuDebris.share = () => (q.governor.step < 0 && !q.governor.spectacle ? q.share('debrisChunks') : 1);
     } catch (err) {
       reportError('[fx] gpu debris init failed', err);
       this.gpuDebris = null;
@@ -367,19 +369,22 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
 
   /** Z06 caps: quality.current.debrisChunks / trails (phones already scaled by Z07's mobile tier). */
   private debrisCap(): number {
-    return Math.max(256, this.ctx.quality.current?.debrisChunks ?? 5000);
+    return Math.max(256, this.ctx.quality.base?.debrisChunks ?? 5000);
   }
 
   private trailCap(): number {
-    return Math.max(8, this.ctx.quality.current?.trails ?? 96);
+    return Math.max(8, this.ctx.quality.base?.trails ?? 96);
   }
 
   private onQuality(): void {
     this.kit?.onQuality();
     this.water?.onQuality();
     if (!this.ok || !this.main) return;
+    // T1 hook (Z10): buffers follow the ungoverned caps (a resize drops live fragments and trails mid-flight); the
+    // governor's steps limit what is emitted / opened instead
     this.gpuDebris?.resize(this.debrisCap());
     this.ribbons?.resize(this.trailCap());
+    if (this.ribbons) this.ribbons.limit = Math.max(4, Math.round(this.trailCap() * this.ctx.quality.share('trails')));
     const lvl = this.ctx.quality.level as Level;
     if (lvl === this.level) return;
     this.level = lvl;

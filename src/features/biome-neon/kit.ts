@@ -218,7 +218,8 @@ export class NeonKit {
           this.scanT = 0;
         }
       }),
-      ev.on('qualityChanged', () => {
+      ev.on('qualityChanged', ({ governed }) => {
+        if (governed) return; // T1 hook (Z10): keyed on the level, which governed steps keep
         this.sig = -1;
         this.scanT = 0;
       }),

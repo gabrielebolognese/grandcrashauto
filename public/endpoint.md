@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1225 · 2026-12-23
+Endpoint version: 1226 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -550,7 +550,7 @@ locked or sleeping Windows screen should not stall a long render.
   Right after loading, give them ~5 s (`wait 5`) before teleporting to one by id.
 - **Live play may lower detail under heavy load; recordings are always full quality.** The auto quality governor
   (Z10) trims far crowds, far view, effects, shadows and bloom one step at a time when the frame rate drops; film mode
-  (`gca.film.start()`) restores every knob. `quality auto off` turns it off for live Chrome play; `quality governor`
+  (`gca.film.start()`) restores every knob, recording mode (`rec on`) pauses it. `quality auto off` turns it off for live Chrome play; `quality governor`
   prints its step and log.
 - **Phone presets show fewer people and fragments** (crowds and traffic × 0.5, debris × 0.6, ragdolls × 0.75, a nearer
   far view): film on desktop `medium` (or `high`), never with a phone user agent. `phone` prints the tier in use.
@@ -15971,17 +15971,20 @@ become jet.viper; wait 8`.
 
 What it is: a quiet controller that keeps live play at the preset's target frame rate (30 / 40 / 55 fps). When the
 frame runs slow for 2 s it lowers one knob, the cheapest to lose first, and decides whether the frame is CPU-bound
-(people, traffic, physics bodies) or GPU-bound (resolution, effects, far view, shadow map, street lights, bloom). When
-there is headroom for 8 s it raises them back in reverse order (at most one step every 3 s). It never toggles
+(walkers, static crowds, traffic, physics bodies) or GPU-bound (resolution, effects, far view and model detail, shadow
+map, street lights, bloom and the other post effects). When there is headroom for 8 s (also on a 60 Hz screen, where
+frames never get shorter than 16.7 ms) it raises them back in reverse order, at most one step every 3 s; a raise that
+does not hold waits longer before the next try. It never toggles
 anything that recompiles shaders, pauses itself for 5 s after a teleport, Become or origin shift, and for 3 s after a
 big blast near the camera (≥ 15 m within 300 m) it only cuts the background: the nuke always gets its full fireball,
-debris and bloom. **Recordings are always full quality**: film mode restores every knob. Settings → Graphics →
-"Auto quality" (on by default); `?debug` shows a chip like `Q −3 (gpu · far view)`, `?perfhud` a `Q-3g` tag.
+every fragment of its debris and bloom. **Recordings are always full quality**: film mode restores every knob, and
+recording mode (F8, `rec on`, `?rec`) pauses the governor until it ends (dynamic resolution keeps its own setting there). Settings → Graphics →
+"Auto quality" (on by default); `?debug` shows a chip like `Q −3 (gpu · far view)`, `?perfhud` a `Q-3g far` tag.
 
 | Command | What it does |
 |---|---|
 | `quality auto on` / `quality auto off` | the governor on (default) / off (presets only, like before) |
-| `quality governor` (alias `quality gov`) | step (0 = preset, −3 = three knobs lowered), CPU / GPU bound, what is lowered, the last transitions |
+| `quality governor` (alias `quality gov`) | render scale, step (0 = preset, −3 = three knobs lowered), CPU / GPU bound, what is lowered, the last transitions |
 | `quality governor json` | the same as JSON (`gca.perf().governor` in `?agent`) |
 
 Filmable scene: none needed (the recorder runs in film mode, always at full quality). For live Chrome play under a heavy
@@ -16031,6 +16034,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1226 · 2026-12-23:** Auto quality (Settings → Graphics) now really thins far traffic and crowds under load, brings every detail back on 60 Hz screens, never drops flying debris, and pauses in recording mode (F8). Type 'quality governor' to see its steps.
 
 - **v1225 · 2026-12-23:** In agent mode (?agent) commands no longer pile up behind late frames on a loaded PC: the background clock now waits for each frame before asking for the next. Try it: open the game with ?agent and run gca.do("spawn liner; wait 1; lod") while the PC is busy.
 

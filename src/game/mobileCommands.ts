@@ -92,7 +92,7 @@ export function installMobileCommands(ctx: GameContext): void {
         if (args[1] === 'json') return JSON.stringify(j);
         const c = Object.entries(j.counts).filter(([, n]) => n > 0).map(([k, n]) => `${k} −${n}`).join(' · ') || 'nothing lowered';
         const log = j.log.slice(0, 6).map((e) => `  ${e.t.toFixed(1)} s ${e.dir} ${e.knob} → ${e.step} (${e.bound}, ${e.why})`);
-        return [`auto quality ${j.enabled ? 'on' : 'off'} · step ${j.step} · ${j.bound}-bound${j.spectacle ? ' · spectacle (effects protected)' : ''} · ${c} · ${j.transitions} transitions`, ...log].join('\n');
+        return [`auto quality ${j.enabled ? 'on' : 'off'}${ctx.quality.recording ? ' (paused: recording mode)' : ''} · render scale ${ctx.engine.getRenderScale().toFixed(2)} · step ${j.step} · ${j.bound}-bound${j.spectacle ? ' · spectacle (effects protected)' : ''} · ${c} · ${j.transitions} transitions`, ...log].join('\n');
       }
       if (w === 'auto') {
         ctx.settings.applyPreset(ctx.save.data.detectedQuality ?? ctx.quality.level, false);

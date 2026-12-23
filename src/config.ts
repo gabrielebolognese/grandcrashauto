@@ -94,8 +94,11 @@ export const CONFIG = {
     // Z10 auto quality governor (Settings → Graphics → Auto quality): smoothed frame ms > budget × downRatio for
     // downAfter s → one knob down; < budget × upRatio for upAfter s → one back up; ≥ minGap s between steps; CPU-bound
     // when JS ms > cpuShare × frame ms; quietS after boot / teleport / Become / origin shift; spectacle window after a
-    // blast ≥ spectacleR m within spectacleDist m of the camera (effects + bloom are not lowered for spectacleS s)
-    governor: { downAfter: 2, upAfter: 8, minGap: 3, downRatio: 1.1, upRatio: 0.75, cpuShare: 0.7, quietS: 5, spectacleS: 3, spectacleR: 15, spectacleDist: 300 },
+    // blast ≥ spectacleR m within spectacleDist m of the camera (effects + bloom are not lowered for spectacleS s).
+    // Headroom under vsync: a frame pinned at the display's refresh (≤ refresh × pinned, on budget, JS < pinnedJs × frame)
+    // counts as fast too (a 60 Hz screen never shows 13.6 ms). A raise that fails within retryS s doubles the next wait
+    // (≤ upWaitMax ×), so a knob on the edge does not flutter; dynamic resolution uses the same back-off
+    governor: { pinned: 1.06, pinnedJs: 0.6, retryS: 15, upWaitMax: 8,  downAfter: 2, upAfter: 8, minGap: 3, downRatio: 1.1, upRatio: 0.75, cpuShare: 0.7, quietS: 5, spectacleS: 3, spectacleR: 15, spectacleDist: 300 },
     presets: {
       low: {
         pixelRatioCap: 1.0, renderScaleMin: 0.6, targetFps: 30,

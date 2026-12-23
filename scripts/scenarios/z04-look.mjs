@@ -31,10 +31,16 @@ const TYPES = ['liner', 'container', 'carrier', 'tanker', 'ferry', 'yacht'];
 export default async function (page, h) {
   const log = [];
   const say = (n, v) => { log.push(n + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))); console.log(log[log.length - 1]); writeFileSync(OUT + 'log.txt', log.join('\n')); };
-  const step = async (n, js) => { try { const v = await h.game(LIB + js); if (v !== undefined) say(n, v); return v; } catch (err) { say(n + ' FAILED', String(err?.message ?? err).slice(0, 500)); } };
+  const t0 = Date.now();
+  // a page command that doesn't answer in 60 s is logged and skipped: a stall never eats the whole run
+  const ask = (js) => {
+    let t;
+    return Promise.race([h.game(js), new Promise((_, no) => (t = setTimeout(no, 60000, new Error('no answer in 60 s'))))]).finally(() => clearTimeout(t));
+  };
+  const step = async (n, js) => { try { const v = await ask(LIB + js); if (v !== undefined) say(n + ' @' + ((Date.now() - t0) / 1000 | 0) + 's', v); return v; } catch (err) { say(n + ' FAILED', String(err?.message ?? err).slice(0, 500)); } };
   const dump = async (n) => {
     try {
-      const u = await h.game(`const s = window.__z?.sheets?.['${n}']; return s ? s.toDataURL('image/png') : null`);
+      const u = await ask(`const s = window.__z?.sheets?.['${n}']; return s ? s.toDataURL('image/png') : null`);
       if (u) writeFileSync(OUT + n + '.png', Buffer.from(u.split(',')[1], 'base64')); else say(n, 'no sheet');
     } catch (err) { say('dump ' + n, String(err).slice(0, 200)); }
   };
@@ -43,7 +49,7 @@ export default async function (page, h) {
   await step('spawn', `return ${JSON.stringify(TYPES)}.map((t, i) => gca.do('ship spawn ' + t + ' at ' + (-1500 + i * 900) + ' 7400 heading ' + (i % 2 ? 60 : 90) + ' anchored'));`);
   for (let i = 0; i < 40; i++) {
     await h.wait(1500);
-    const ok = await h.game(`const L = g.ctx.lod.stats, ft = g.ctx.features.lod.towns; const n = g.ctx.features.ships.recs.filter((r) => r.spawned && g.ctx.lod.impostorReady('ships.' + r.type)).length;
+    const ok = await ask(`const L = g.ctx.lod.stats, ft = g.ctx.features.lod.towns; const n = g.ctx.features.ships.recs.filter((r) => r.spawned && g.ctx.lod.impostorReady('ships.' + r.type)).length;
       return n >= ${TYPES.length} && ft.shown.length > 0 && !L.levels[4]`).catch(() => false);
     if (ok) break;
   }
@@ -71,8 +77,10 @@ export default async function (page, h) {
     const dx = c.x + o.x - t.ax, dz = c.z + o.z - t.az, k = Math.sqrt(dx * dx + dz * dz); W.town = { key: t.key, ax: t.ax, az: t.az, y: t.y, ux: dx / k, uz: dz / k }; return [W.town, k | 0, t.n];`);
   await ships('card', false);
   await town('far', false);
+  await dump('ships-close'); await dump('ships-real'); await dump('towns');
   await step('mesh', `g.CONFIG.features.ships.cards = false;`); await h.wait(1500);
   await ships('mesh', false);
+  await dump('ships-close'); await dump('ships-real');
   await step('night', `return gca.do('night')`); await h.wait(5000);
   await step('night?', `return [g.ctx.env.weather?.kind, g.ctx.features.lod.towns.stats];`);
   await ships('mesh', true);
@@ -82,7 +90,7 @@ export default async function (page, h) {
   await dump('ships-close'); await dump('ships-real'); await dump('towns');
   // the real town from the same pose
   await step('go', `return W.town ? gca.do('teleport at ' + (W.town.ax + W.town.ux * 500 | 0) + ' ' + (W.town.az + W.town.uz * 500 | 0)) : 'no town'`);
-  for (let i = 0; i < 25; i++) { await h.wait(1500); if (await h.game(`return !!g.ctx.features.towns.nearest().find((t) => t.key === window.__z.town?.key)`).catch(() => false)) break; }
+  for (let i = 0; i < 25; i++) { await h.wait(1500); if (await ask(`return !!g.ctx.features.towns.nearest().find((t) => t.key === window.__z.town?.key)`).catch(() => false)) break; }
   await h.wait(5000);
   await town('real', true);
   await step('day', `return gca.do('day')`); await h.wait(5000);
