@@ -1778,3 +1778,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `ctx.tasks` (owner wondersUi, priority -1, span `wondersUi.catalog` per slice); sync `refresh()` stays for commands.
   The S01 wonders query is capped to `structures.settledRadius()` (≥ 2 km): right after a jump only a few km are settled.
 - WondersUi.uiUpdate: no rebuild while quiet / teleport busy / covered (refresh 0.6 s after it calms).
+
+## IN-mxzr1uk914 / FR-0001 · tracking shot (`freecam track me`) · 2026-12-23
+- `FreeCam.startTrack / follow / stopTrack / dolly / aimAt`: rig = subject aim point + smoothed heading; `off` / `sOff` in
+  the rig frame (x right, y up, z forward). Follow = velocity-change kicks into `critStep` (inertia, no steady-state lag at
+  any speed). While tracking the move tween is in RIG space (don't origin-shift it). `place()` / `start()` end it.
+- `Photo.track(angle, opts)` / `trackUi` / `cycleTrack` (raw key L in free cam). While tracking, `setInputMode` is null:
+  keys, sticks and `hold …` drive the character again; only `TRACK_KEYS` + wheel stay with the camera. Phone stick is
+  routed to `input.touch` (`touchDrive`). `timeAuto` = free cam's own 10 % (nobody chose it): tracking runs at 100 %.
+- `syncWalkerView`: any photo camera puts a first-person walker in third person (the avatar is hidden in 1st), restored on
+  exit. Fixed free cam ignores agent `hold moveX/moveY` (they moved him AND the camera). Agent `hold` got run / jump.
+- Not run in a browser (typecheck + reading only). Known, older: in fixed free cam on foot the keyboard / mouse still
+  reach the walker too (input mode 'free' fills the same generic block he reads).

@@ -884,7 +884,7 @@ export class Agent implements IAgent, ICommands {
           return `rudder ${dir}`;
         }
         case 'hold': {
-          const ok: Axis[] = ['pitch', 'roll', 'yaw', 'throttle', 'brake', 'steer', 'handbrake', 'turbo', 'moveX', 'moveY'];
+          const ok: Axis[] = ['pitch', 'roll', 'yaw', 'throttle', 'brake', 'steer', 'handbrake', 'turbo', 'moveX', 'moveY', 'run', 'jump']; // T2 hook (FR-0001): run / jump on foot
           const axis = ok.find((a) => a.toLowerCase() === w[1]); // commands are lowercased (moveX → movex)
           if (!axis) return `error: hold <${ok.join('|')}> <value -1..1> <seconds>`;
           this.hold(axis, clamp(num(2, 1), -1, 1), num(3, 1));

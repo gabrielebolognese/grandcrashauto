@@ -38,6 +38,12 @@ export const PHOTO = defineFeatureConfig('photomode', {
   filters: ['none', 'warm', 'noir', 'tealorange', 'vintage', 'neon', 'toytown', 'thermal'],
   /** 2× supersampled screenshots on desktop. */
   supersample: false,
+  /**
+   * FR-0001 tracking shot (`freecam track me`): default distance / camera height over the feet (m), the `low` height,
+   * follow smoothing + how fast the rig swings round when the subject turns (s), the lens when the command opens free
+   * cam itself, the default distance of bigger subjects (× size) and the swing time from the UI (s).
+   */
+  track: { dist: 6, up: 1.7, lowUp: 0.35, smooth: 0.3, turn: 0.9, fov: 40, sizeK: 2.2, swing: 1.2 },
   /** Drone (see DroneCam.ts). */
   drone: {
     radiusK: 4.5,

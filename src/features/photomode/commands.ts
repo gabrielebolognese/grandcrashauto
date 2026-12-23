@@ -3,7 +3,8 @@ import { playerPose } from '../../game/coreCommands';
 import { PHOTO } from './config';
 import { FILTERS } from './Grade';
 import type { Photo } from './Photo';
-import { fmtDist, MASKS, type MaskId } from './types';
+import type { TrackOptions } from './Photo';
+import { fmtDist, MASKS, TRACK_ANGLE, type MaskId, type TrackAngle } from './types';
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -95,6 +96,37 @@ const absText = (p: Photo, v: THREE.Vector3) => {
   return `${Math.round(v.x + o.x)} ${Math.round(v.y)} ${Math.round(v.z + o.z)}`;
 };
 
+const ME = new Set(['me', 'you', 'player']);
+
+/** `freecam track me [side|left|behind|front|low] [dist D] [up H] [smooth S] [fov F] [over S]` · `freecam track off`. */
+function cmdTrack(p: Photo, args: string[]): string {
+  const w = args.slice();
+  if (w[0] === 'off' || w[0] === 'stop') {
+    if (!p.trackAngle) return 'freecam: was not tracking';
+    p.track('off');
+    return `freecam: tracking off, the camera stays at ${absText(p, p.free.pos)} (freecam off = the game camera)`;
+  }
+  const o: TrackOptions = { dist: take(w, 'dist'), up: take(w, 'up'), smooth: take(w, 'smooth'), fov: take(w, 'fov'), over: take(w, 'over') };
+  let angle: TrackAngle | null = null;
+  for (const x of w) {
+    if (ME.has(x) || x === 'on') continue;
+    if (x === 'low') o.low = true;
+    else if (x === 'right') angle = 'side';
+    else if (x in TRACK_ANGLE) angle = x as TrackAngle;
+    else return `error: freecam track: "${x}"? (me · side left behind front low · dist D · up H · smooth S · fov F · over S · off)`;
+  }
+  // only numbers given: keep the angle on screen
+  if (!angle && !o.low && p.trackAngle) {
+    angle = p.trackAngle;
+    o.low = p.tracksLow;
+    o.dist ??= p.free.trackDist;
+  }
+  angle ??= o.low ? 'low' : 'side';
+  const err = p.track(angle, o);
+  if (err) return `error: ${err}`;
+  return `freecam: tracking you, ${angle}${o.low && angle !== 'low' ? ' low' : ''}, ${Math.round((o.dist ?? p.trackGoal) * 10) / 10} m away, time ${Math.round(p.time * 100)} %`;
+}
+
 export function cmdFreecam(p: Photo, args: string[]): string {
   const a0 = args[0] ?? 'on';
   if (a0 === 'off' || a0 === 'exit') {
@@ -109,6 +141,7 @@ export function cmdFreecam(p: Photo, args: string[]): string {
     const e = ensureFree(p);
     return e ?? `freecam: on at ${absText(p, p.free.pos)}, time ${Math.round(p.time * 100)} % (F2 exits)`;
   }
+  if (a0 === 'track' || a0 === 'follow') return cmdTrack(p, args.slice(1));
   if (a0 === 'speed') {
     const v = num(args[1]);
     if (!Number.isFinite(v)) return 'error: freecam speed <m/s>';
@@ -134,10 +167,15 @@ export function cmdFreecam(p: Photo, args: string[]): string {
       parts.push(`at ${absText(p, _a)}`);
       if (look) parts.push(`looking at ${absText(p, _b)} (${fmtDist(_a.distanceTo(_b))})`);
     } else {
-      const err = parsePoint(p, s.at, 12, _b);
-      if (err) return `error: ${err}`;
-      p.free.lookAt(_b);
-      parts.push(`looking at ${absText(p, _b)}`);
+      if (p.free.tracking && ME.has(s.at[0])) {
+        p.free.aimAt(null);
+        parts.push('tracking, looking at you');
+      } else {
+        const err = parsePoint(p, s.at, 12, _b);
+        if (err) return `error: ${err}`;
+        p.free.aimAt(_b);
+        parts.push(`looking at ${absText(p, _b)}${p.free.tracking ? ' (still tracking you)' : ''}`);
+      }
     }
     if (s.fov !== undefined) {
       p.setFov(s.fov);
@@ -174,7 +212,7 @@ export function cmdFreecam(p: Photo, args: string[]): string {
     p.free.moveTo(_a, over);
     return `freecam: moving to ${absText(p, _a)} over ${over} s`;
   }
-  return 'error: freecam on|off|at|look|move|speed';
+  return 'error: freecam on|off|at|look|move|track|speed';
 }
 
 export function cmdPhoto(p: Photo, args: string[]): string {

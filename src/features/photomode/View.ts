@@ -4,7 +4,7 @@ import { h, isTouchPrimary } from '../../ui/dom';
 import { PHOTO } from './config';
 import { FILTERS } from './Grade';
 import type { Photo } from './Photo';
-import { APERTURES, fmtDist, MASKS, type MaskId, type PhotoMode } from './types';
+import { APERTURES, fmtDist, MASKS, type MaskId, type PhotoMode, type TrackAngle } from './types';
 import './photo.css';
 
 const MASK_LABEL: Record<MaskId, string> = { off: 'Full', '2.39': '2.39', '1.85': '1.85', '4:3': '4:3', '9:16': '9:16' };
@@ -68,7 +68,7 @@ export class PhotoView {
     this.status = h('div', { class: 'ph-status' });
     this.hint = h('div', {
       class: 'ph-hint',
-      text: 'WASD fly · Q/E down/up · wheel speed · Shift ×5 · Ctrl ×0.2 · Z/V lens · Alt+mouse roll · F focus · right-drag+wheel focus · Space ⏸ · −/= time · H panel · Enter 📸 · B sweep · T drone · click: lock mouse, then place your last spawn · F2 exit',
+      text: 'WASD fly · Q/E down/up · wheel speed · Shift ×5 · Ctrl ×0.2 · Z/V lens · Alt+mouse roll · F focus · right-drag+wheel focus · Space ⏸ · −/= time · H panel · Enter 📸 · B sweep · T drone · L track you · click: lock mouse, then place your last spawn · F2 exit',
     });
     this.cap = h('div', { class: 'ph-cap' });
     this.flashEl = h('div', { class: 'ph-flash' });
@@ -146,6 +146,8 @@ export class PhotoView {
     panel.append(this.chipRow('mask', MASKS.map((m) => ({ v: m, label: MASK_LABEL[m] })), (v) => p.setMask(v as MaskId)));
     panel.append(h('div', { class: 'ph-sec', text: 'Time' }));
     panel.append(this.chipRow('time', PHOTO.times.map((t) => ({ v: String(t), label: timeLabel(t) })), (v) => p.setTime(parseFloat(v))));
+    panel.append(h('div', { class: 'ph-sec', text: 'Tracking shot' }));
+    panel.append(this.trackRow('track'));
     panel.append(h('div', { class: 'ph-sec', text: 'Options' }));
     panel.append(this.toggle('underground', 'Fly underground / underwater', () => p.opts.underground, (v) => (p.opts.underground = v)));
     panel.append(this.toggle('leash', 'No streaming leash (far flights)', () => p.opts.leashOff, (v) => (p.opts.leashOff = v)));
@@ -318,11 +320,22 @@ export class PhotoView {
     return layer;
   }
 
+  /** FR-0001: off / side / behind / front / low. */
+  private trackRow(key: string): HTMLElement {
+    const items = [['off', 'Off'], ['side', 'Side'], ['behind', 'Behind'], ['front', 'Front'], ['low', 'Low']];
+    return this.chipRow(key, items.map(([v, label]) => ({ v, label })), (v) => {
+      this.p.trackUi(v as TrackAngle | 'off');
+      this.sheetOpen(false);
+    });
+  }
+
   private buildSheet(): HTMLElement {
     const p = this.p;
     const s = h('div', { class: 'ph-sheet' });
     s.append(h('div', { class: 'ph-sec', text: 'Time' }));
     s.append(this.chipRow('time2', PHOTO.times.map((t) => ({ v: String(t), label: timeLabel(t) })), (v) => (p.setTime(parseFloat(v)), this.sheetOpen(false))));
+    s.append(h('div', { class: 'ph-sec', text: '🎯 Tracking shot (follows you)' }));
+    s.append(this.trackRow('track2'));
     s.append(
       h(
         'div',
@@ -406,6 +419,9 @@ export class PhotoView {
       }
       act(key, best);
     };
+    const tr = p.trackAngle === 'left' ? 'side' : (p.trackAngle ?? 'off');
+    act('track', tr);
+    act('track2', tr);
     near('time');
     near('time2');
     for (const s of this.sliders.values()) {
@@ -464,7 +480,7 @@ export class PhotoView {
     const fov = free ? p.free.fov : ctx.engine.camera.fov;
     const g = p.grade.params;
     const filt = FILTERS.find((f) => f.id === g.filter);
-    const txt = `${free ? '🎥 FREE CAM' : '🛸 DRONE'} · ${timeLabel(p.time)}${free ? ` · ${Math.round(fov)}° · ${Math.round(p.free.speed)} m/s` : ''}${g.filter !== 'none' && filt ? ` · ${filt.label}` : ''}${g.dof ? ` · ◎ ${fmtDist(g.focus)} f/${g.aperture}` : ''}${p.mask !== 'off' ? ` · ▭ ${p.mask}` : ''}`;
+    const txt = `${free ? (p.trackAngle ? '🎯 TRACKING' : '🎥 FREE CAM') : '🛸 DRONE'} · ${timeLabel(p.time)}${free ? ` · ${Math.round(fov)}° · ${Math.round(p.free.speed)} m/s` : ''}${g.filter !== 'none' && filt ? ` · ${filt.label}` : ''}${g.dof ? ` · ◎ ${fmtDist(g.focus)} f/${g.aperture}` : ''}${p.mask !== 'off' ? ` · ▭ ${p.mask}` : ''}`;
     if (txt !== this.statusText) {
       this.statusText = txt;
       this.status.textContent = txt;

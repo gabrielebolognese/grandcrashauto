@@ -155,6 +155,9 @@ y 160–1440 (the `screen` field tells you where each event landed). Portrait fr
 camera cuts the wings of a close jet.
 - Fixed shot of a spot: `freecam at <X Z> up 20 look <X Z>; photo time 1` (absolute X Z; **`photo time 1` after
   `freecam`**, else free cam runs the world at 10 %). Put the camera 50–70 m from the target, 15–25 m up.
+- A walking character: `become foot; wait 1; freecam track me side dist 5; hold moveY 0.2 12` (angles `side` / `left` /
+  `behind` / `front` / `low`, `up`, `smooth`, `over S` to swing between them; time runs at 100 % by itself; endpoint
+  "G15 · Free camera & photo mode"). `freecam move` / `look` work on top of it, `freecam track off` leaves him.
 - Planes: `cam chase` (behind), `cam orbit`, `cam wing`. For a jet in a storm, `cam chase` keeps it centred.
 - **Send `director off` first** in every hand-made scene: otherwise the director may cut to something else
   (a far crash, a burning wreck) in the middle of the shot.

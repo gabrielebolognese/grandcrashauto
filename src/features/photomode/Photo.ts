@@ -13,10 +13,10 @@ import { PHOTO } from './config';
 import { FILTERS, filterById, PhotoGrade } from './Grade';
 import { shutterSound, sweepSound } from './sound';
 import { SweepCam } from './Sweep';
-import { fmtDist, MASK_RATIO, type MaskId, type PhotoMode } from './types';
+import { fmtDist, MASK_RATIO, TRACK_ANGLE, type MaskId, type PhotoMode, type TrackAngle } from './types';
 import { PhotoView } from './View';
 
-export type { MaskId, PhotoMode } from './types';
+export type { MaskId, PhotoMode, TrackAngle } from './types';
 
 declare module '../../game/contracts' {
   interface PlayerModes {
@@ -43,6 +43,19 @@ export interface PhotoApi {
   /** Screenshot (resolves to a report line). */
   shot(o?: { ss?: boolean; save?: boolean }): Promise<string>;
   sweep(): string;
+  /** FR-0001: the free camera rides beside / behind / in front of what you control ('off' = it stops where it is). */
+  track(angle: TrackAngle | 'off', o?: TrackOptions): string | null;
+}
+
+export interface TrackOptions {
+  /** Low camera (looks up at the subject) on any side. */
+  low?: boolean;
+  dist?: number;
+  up?: number;
+  smooth?: number;
+  fov?: number;
+  /** Swing there in S real seconds (else a cut). */
+  over?: number;
 }
 
 interface Blast {
@@ -54,6 +67,10 @@ interface Blast {
 const _v = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _f = new THREE.Vector3();
+const _off = new THREE.Vector3();
+
+/** Keys the camera keeps while it tracks you (the rest drive you): time − / =, height, screenshot, the L cycle. */
+const TRACK_KEYS = new Set(['Minus', 'NumpadSubtract', 'Equal', 'NumpadAdd', 'PageUp', 'PageDown', 'Enter', 'NumpadEnter', 'KeyL']);
 
 /**
  * G15 · Free camera & photo mode. Modes: off → free (F2: HUD gone, time slowed / frozen, fly a noclip camera on real
@@ -73,6 +90,16 @@ export class Photo implements GameSystem, PhotoApi {
   private timeBefore = 0.1;
   /** A command set the time before free cam was on: keep it on entry. */
   private timeArmed = false;
+  /** Free cam's own 10 % is on (nobody chose a speed): a tracking shot runs at 100 % instead. */
+  private timeAuto = false;
+  /** FR-0001 tracking shot: the preset on screen (null = not tracking) and the heading it follows. */
+  trackAngle: TrackAngle | null = null;
+  private trackLow = false;
+  /** The distance asked for (the rig may still be swinging there). */
+  trackGoal = 0;
+  private trackYaw = 0;
+  /** Free cam put a first-person walker in third person (he is invisible in first person): give it back on exit. */
+  private wasFirst = false;
   mask: MaskId = 'off';
   readonly opts = { underground: false, leashOff: PHOTO.leashOff, supersample: PHOTO.supersample };
   readonly grade: PhotoGrade;
@@ -122,7 +149,7 @@ export class Photo implements GameSystem, PhotoApi {
   };
   private readonly onMouseMove = (e: MouseEvent) => {
     // Alt + mouse X = dutch roll (Input feeds the look; we steal X while Alt is held)
-    if (this.mode === 'free' && this.locked && (e.altKey || this.keys.has('AltLeft') || this.keys.has('AltRight'))) {
+    if (this.mode === 'free' && !this.free.tracking && this.locked && (e.altKey || this.keys.has('AltLeft') || this.keys.has('AltRight'))) {
       this.free.addRoll(THREE.MathUtils.degToRad(e.movementX * PHOTO.rollSens), THREE.MathUtils.degToRad(PHOTO.rollMax));
     }
   };
@@ -220,6 +247,7 @@ export class Photo implements GameSystem, PhotoApi {
     if (m === prev) return;
     if (m !== 'off' && ctx.game.state !== 'driving' && ctx.game.state !== 'paused') return;
     this.mode = m;
+    this.endTrack();
     if (prev === 'off') this.prevCam = ctx.cameraRig.mode;
     if (this.sweepCam.live) {
       this.sweepCam.stop(0);
@@ -232,7 +260,10 @@ export class Photo implements GameSystem, PhotoApi {
       this.focusOn = true;
       this.updateFocus();
       ctx.game.setFocusOverride?.(this.focusVec);
-      if (!this.timeArmed && this.time >= 1) this.setTime(PHOTO.enterTime);
+      if (!this.timeArmed && this.time >= 1) {
+        this.setTime(PHOTO.enterTime);
+        this.timeAuto = true;
+      }
       this.timeArmed = false;
     } else {
       ctx.game.setInputMode?.('photo', null);
@@ -259,8 +290,132 @@ export class Photo implements GameSystem, PhotoApi {
       if (pc && pc !== ctx.cameraRig.mode && (pc === 'chase' || pc === 'hood' || pc === 'orbit')) ctx.cameraRig.setMode(pc);
       this.prevCam = null;
     } else this.grade.enabled = true;
+    this.syncWalkerView();
     this.view.setMode(m);
     ctx.events.emit('photo.mode', { mode: m });
+  }
+
+  // ─────────────────────────────── tracking shot (FR-0001) ───────────────────────────────
+  /** Aim point of what you control (LOCAL, chest height on foot) into out; its size, or -1. */
+  private trackPoint(out: THREE.Vector3): number {
+    const w = this.ctx.walker;
+    if (w.active && w.focus) {
+      out.copy(w.focus);
+      out.y += 1.1;
+      return 2;
+    }
+    const size = this.subject(out);
+    if (size > 0) out.y += size <= 3 ? 1.1 : size < 6 ? 0.4 : 0;
+    return size;
+  }
+
+  /** Where it is heading: on foot the way he walks (his look yaw is the camera's), else the vehicle's own yaw. */
+  private trackHeading(): number {
+    const ctx = this.ctx;
+    const h = ctx.control.handoff(this.h);
+    if (ctx.walker.active && ctx.game.mode !== 'plane') {
+      const v = h.velocity;
+      if (v.x * v.x + v.z * v.z > 0.16) this.trackYaw = Math.atan2(v.x, v.z);
+    } else this.trackYaw = h.yaw;
+    return this.trackYaw;
+  }
+
+  /** Start / change the tracking shot, or 'off'. Returns an error line or null. */
+  track(angle: TrackAngle | 'off', o: TrackOptions = {}): string | null {
+    const ctx = this.ctx;
+    if (angle === 'off') {
+      this.endTrack();
+      if (this.mode === 'free') ctx.game.setInputMode?.('photo', 'free');
+      this.view.sync();
+      return null;
+    }
+    const over = Math.max(0, o.over ?? 0);
+    const fresh = this.mode !== 'free';
+    if (fresh) {
+      const b = this.free.blendIn;
+      if (over <= 0) this.free.blendIn = 0; // a cut, like freecam at
+      this.setMode('free');
+      this.free.blendIn = b;
+      if ((this.mode as PhotoMode) !== 'free') return 'free cam needs the game running (state driving)';
+    }
+    const size = this.trackPoint(_v);
+    if (size <= 0) return 'nothing to track (become foot first)';
+    if (this.timeAuto) this.setTime(1);
+    const T = PHOTO.track;
+    const aimUp = size <= 3 ? 1.1 : size < 6 ? 0.4 : 0;
+    const low = angle === 'low' || o.low === true;
+    const dist = THREE.MathUtils.clamp(o.dist ?? Math.max(T.dist, T.sizeK * size), 1, 200);
+    const up = THREE.MathUtils.clamp(o.up ?? (low ? T.lowUp : Math.max(T.up, 0.3 * size)), -50, 100);
+    if (o.fov !== undefined || fresh) this.setFov(o.fov ?? T.fov);
+    if (!this.free.tracking) this.trackYaw = ctx.control.handoff(this.h).yaw;
+    const a = TRACK_ANGLE[angle];
+    _off.set(Math.sin(a) * dist, up - aimUp, Math.cos(a) * dist);
+    const heading = this.trackHeading();
+    const far = this.free.shown.distanceTo(_v) > 80;
+    this.free.startTrack(_v, heading, _off, THREE.MathUtils.clamp(o.smooth ?? T.smooth, 0, 3), T.turn, far ? 0 : over);
+    this.trackAngle = angle;
+    this.trackLow = low;
+    this.trackGoal = dist;
+    // the keys / sticks / commands drive him again (free cam holds what you control still)
+    ctx.game.setInputMode?.('photo', null);
+    this.updateFocus();
+    this.view.sync();
+    return null;
+  }
+
+  get tracksLow(): boolean {
+    return this.trackLow;
+  }
+
+  /** L / the UI: off → side → behind → front → low → off (swings round him). */
+  cycleTrack(): void {
+    const order: (TrackAngle | 'off')[] = ['side', 'behind', 'front', 'low', 'off'];
+    const i = this.trackAngle === 'left' ? 0 : this.trackAngle ? order.indexOf(this.trackAngle) : -1;
+    this.trackUi(order[(i + 1) % order.length]);
+  }
+
+  trackUi(a: TrackAngle | 'off'): void {
+    const err = this.track(a, { over: PHOTO.track.swing });
+    this.view.caption(err ?? (a === 'off' ? '🎯 Tracking off' : `🎯 Tracking: ${a}`));
+  }
+
+  private endTrack(): void {
+    if (!this.trackAngle) return;
+    this.trackAngle = null;
+    this.trackLow = false;
+    this.free.stopTrack();
+    const t = this.ctx.input.touch;
+    t.moveX = t.moveY = t.steer = t.throttle = t.brake = 0;
+  }
+
+  /** The phone's stick / look pad drive him while the camera tracks (core's touch controls are folded away). */
+  private touchDrive(): void {
+    const t = this.ctx.input.touch;
+    if (this.ctx.game.mode === 'car') {
+      t.steer = this.touchX;
+      t.throttle = Math.max(0, this.touchY);
+      t.brake = Math.max(0, -this.touchY);
+    } else {
+      t.moveX = this.touchX;
+      t.moveY = this.touchY;
+    }
+    t.lookX += this.touchLookX;
+    t.lookY += this.touchLookY;
+    this.touchLookX = this.touchLookY = 0;
+  }
+
+  /** The body is hidden in first person: any photo camera films him in third person. */
+  private syncWalkerView(): void {
+    const w = this.ctx.walker;
+    if (this.mode !== 'off' || this.sweepCam.live) {
+      if (w.active && w.firstPerson) {
+        w.toggleView();
+        this.wasFirst = true;
+      }
+    } else if (this.wasFirst) {
+      this.wasFirst = false;
+      if (!w.firstPerson) w.toggleView();
+    }
   }
 
   toggle(): void {
@@ -282,6 +437,7 @@ export class Photo implements GameSystem, PhotoApi {
     if (this.time === 0 && v > 0 && this.focusOn && this.focusFar()) this.startSettle();
     if (v > 0) this.timeBefore = v;
     this.time = v;
+    this.timeAuto = false;
     if (this.mode === 'off' && v < 1) this.timeArmed = true;
     this.applyTime();
     this.view.sync();
@@ -631,6 +787,7 @@ export class Photo implements GameSystem, PhotoApi {
     const dt = Math.min(0.1, ctx.engine.realDt);
     if (this.sweepDone) this.finishSweep();
     this.syncCine();
+    this.syncWalkerView();
     if (this.sweepRampT >= 0) {
       this.sweepRampT += dt;
       const k = this.sweepRampT / Math.max(0.1, PHOTO.sweep.afterS);
@@ -669,6 +826,21 @@ export class Photo implements GameSystem, PhotoApi {
     const s = ctx.input.state;
     const menu = !ctx.input.enabled;
     const pad = firstPad();
+    // `freecam at` / look / move placed a tracking camera somewhere: a fixed shot again
+    if (this.trackAngle && !this.free.tracking) this.track('off');
+    if (this.free.tracking) {
+      const rise = menu ? 0 : (this.keys.has('PageUp') ? 1 : 0) - (this.keys.has('PageDown') ? 1 : 0) + this.touchRise;
+      const heading = this.trackHeading();
+      this.free.follow(dt, this.trackPoint(_v) > 0 ? _v : null, heading, rise * 2);
+      if (!menu) {
+        this.touchDrive();
+        this.padEdges(pad, false);
+      }
+      this.updateFocus();
+      this.grade.params.fov = this.free.fov;
+      ctx.cameraRig.lateUpdate?.();
+      return;
+    }
     const pb = (i: number) => (pad?.buttons[i]?.value ?? 0) > 0.5;
     const pv = (i: number) => pad?.buttons[i]?.value ?? 0;
     const k = this.keys;
@@ -677,8 +849,10 @@ export class Photo implements GameSystem, PhotoApi {
     let up = 0;
     let mul = 1;
     if (!menu) {
-      mx = THREE.MathUtils.clamp(s.moveX + this.touchX, -1, 1);
-      my = THREE.MathUtils.clamp(s.moveY + this.touchY, -1, 1);
+      // a scene's `hold moveY …` walks him, not the camera (`freecam move` does that)
+      const ov = ctx.input.agentOverride;
+      mx = THREE.MathUtils.clamp((ov?.moveX === undefined ? s.moveX : 0) + this.touchX, -1, 1);
+      my = THREE.MathUtils.clamp((ov?.moveY === undefined ? s.moveY : 0) + this.touchY, -1, 1);
       up = (k.has('KeyE') || k.has('PageUp') ? 1 : 0) - (k.has('KeyQ') || k.has('PageDown') ? 1 : 0) + pv(7) - pv(6) + this.touchRise;
       up = THREE.MathUtils.clamp(up, -1, 1);
       if (k.has('ShiftLeft') || k.has('ShiftRight') || pb(0)) mul *= PHOTO.boostMul;
@@ -723,6 +897,11 @@ export class Photo implements GameSystem, PhotoApi {
     const dr = edge(15);
     const r3 = edge(11);
     edge(4);
+    if (this.free.tracking) {
+      // the pad drives him; R3 = the camera stops following
+      if (r3) this.trackUi('off');
+      return;
+    }
     if (rb) {
       if (lb) this.placeAtCrosshair();
       else void this.shot();
@@ -767,6 +946,8 @@ export class Photo implements GameSystem, PhotoApi {
     }
     if (!this.liveFree()) return;
     const c = e.code;
+    // tracking: the keys are his; the camera keeps only these
+    if (this.free.tracking && !TRACK_KEYS.has(c)) return;
     switch (c) {
       case 'Space':
         if (!e.repeat) this.toggleTime();
@@ -788,6 +969,9 @@ export class Photo implements GameSystem, PhotoApi {
         break;
       case 'KeyB':
         if (!e.repeat) this.sweep();
+        break;
+      case 'KeyL':
+        if (!e.repeat) this.cycleTrack();
         break;
       case 'KeyT':
         if (!e.repeat) this.setMode('drone');
@@ -823,7 +1007,8 @@ export class Photo implements GameSystem, PhotoApi {
     if (this.view.inPanel(e.target)) return;
     const dir = e.deltaY < 0 ? 1 : e.deltaY > 0 ? -1 : 0;
     if (dir !== 0) {
-      if (this.mouseR) {
+      if (this.free.tracking) this.free.dolly(dir > 0 ? 1 / 1.12 : 1.12);
+      else if (this.mouseR) {
         this.grade.params.dof = true;
         this.setFocus(this.grade.params.focus * Math.pow(1.2, dir));
         this.view.caption(`🎯 Focus ${fmtDist(this.grade.params.focus)}`);
@@ -836,7 +1021,7 @@ export class Photo implements GameSystem, PhotoApi {
   }
 
   private pointerDown(e: PointerEvent): void {
-    if (!this.liveFree() || e.pointerType === 'touch') return;
+    if (!this.liveFree() || this.free.tracking || e.pointerType === 'touch') return;
     const canvas = this.ctx.engine.renderer.domElement;
     if (e.target !== canvas) return;
     if (e.button === 2) {
@@ -873,6 +1058,9 @@ export class Photo implements GameSystem, PhotoApi {
       dof: this.grade.params.dof ? { focus: Math.round(this.grade.params.focus * 10) / 10, f: this.grade.params.aperture, blur: ['off', 'tilt', 'depth'][this.grade.blurMode] } : null,
       ev: this.grade.params.ev,
       sweeping: this.sweepCam.live,
+      track: this.trackAngle
+        ? { angle: this.trackAngle, low: this.trackLow, dist: Math.round(this.free.trackDist * 10) / 10, aim: this.free.aim }
+        : null,
       lastShot: this.lastShot,
     };
   }
