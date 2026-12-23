@@ -176,7 +176,8 @@ conventions, ownership and how to verify your work.
   world simulates; `uiUpdate(realDt)` every frame in every state. `?only=a,b` / `?no=c` kill switches.
 - **Config** `defineFeatureConfig(name, defaults)` → `CONFIG.features.<name>` (live in ?debug; read at use time).
   **Save** `ctx.save.feature(name, defaults)` → `{ data, update(fn) }`. **Events**: module augmentation of
-  `GameEvents` in your folder (`'<name>.<event>'`). **Public API**: augment `FeatureMap` (with an interface type) and/or
+  `GameEvents` in your folder (`'<name>.<event>'`). **Public API**: augment `FeatureMap` (with an interface type; `ctx.features.<name>` = the created
+  system, or the API object your `create()` assigned there: core keeps it) and/or
   an OPTIONAL `GameContext` member assigned in `create()`.
 - **Input** `ctx.input.registerAction('<name>.<x>', { label, keys, pad, touch, modes, kind?, ui? })` then `pressed()`
   (consumes; unconsumed presses expire after 0.35 s) · `released()` (read `heldFor()` first) · `held()` · `heldFor()` ·

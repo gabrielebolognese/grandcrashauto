@@ -1196,6 +1196,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     `material.userData.z04Bake: BakeHook` for patched materials (ships: windows). `LodEntry.maxDist` overrides farViewKm.
   - Not done, on purpose: the fantasy towers (src/towers) still clip at camera far; the haze hides most of that.
 
+- **TODO-FIX-FARTOWNS** (2026-12-23): `Game.makeFeature` overwrote `ctx.features[name]` with the created system even when create()
+  had published an API object of its own (since Z00; typecheck can't see it: the cast is `Record<string, unknown>`). Now the published
+  object stays. Affected: towns, bases, circus, clash, exodus, farms, hyperloop, kaiju, parade, power, tide, ufo, zenith. So never reach
+  for system internals through `ctx.features.<name>`. Newly live, NOT seen on screen: circus town anchors (`scanTowns`), `exodus` zone
+  'town', `kaiju.creature / spawnAt` (hero-atlas), `farms.breakFences` (Herds). `FarTowns.fail()` = hidden 30 s, one console.warn,
+  `lod towns` / `gca.json().features.lod.towns.error`.
+
 - **TODO-Z04-b** (2026-12-23): STILL NOT SEEN: no picture of the far towns or the ship cards; `cards` stays false. The one run
   (GPU, booted in ~2 min) sat 15 min on its first page command and was stopped. Cause: `Engine.keepRunning` (`?agent`): the worker
   clock posted every 16 ms unconditionally; with frames > 30 ms each queued message ran one more full tick, so the backlog only
@@ -1253,3 +1260,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     eager. `<html data-gca-boot>` = timings (initMs, armMs, earlyMs, earlyPrograms, latePrograms, compileWaitMs, notReady, readyMs):
     a big `latePrograms` after the early pass would mean the keys differ (then the early pass is wasted work: remove it).
   - Next candidates (biggest first-load folders): ships, audio, terrain/gen, highway, vehicle, fleet, eruption, neoncity, biome-*.
+
+- **TODO-NOTES** (2026-12-23): water hitch, arrival colliders, duplicate keys. NOTHING run: typecheck + reading (+ the key scan on the source).
+  - `terrain.groundCold(x, z)` (LOCAL) = false | 'quick' (provisional chunk) | 'none'. `Terrain.groundAbs` = the height for waterInfo /
+    surfaceAt / biomeAt: exact chunk → exact; provisional chunk → its height; no chunk while `streaming.quiet` → coarse; else as before.
+    An exact hold (`setExact`) still wins. WaterSystem's own queries hold `setCoarse` wherever `groundCold`.
+  - WaterSystem.coldHold: a car jump > 500 m resets its swim and warms sea / 9 lake cells / river in ctx.tasks slices; a dry car standing
+    on quick ground waits ≤ `coldHoldS` (no embankment there: a causeway car would float); one > 2 m above it doesn't wait.
+  - Arrivals: `ColliderChunks.wantProvisional` covers isReady's whole SQUARE (corners up to r·√2 had only an exact job) and runs before the
+    pump; `inArrival` builds ignore the upload deadline (still ≤ maxBuildsPerFrame); `provisionalNow` after
+    `streaming.emergencyChunkMs` (700) builds on the main thread (`prov.here`).
+  - Fixed on the way: `rec()` cached "no chunk" for a key and kept answering null after the chunk was created and filled, until another
+    chunk was asked (exact heights then stayed on the slow path).
+  - `scripts/lib/keyClash.mjs` = Input.findClash on the source (health --static "keys"); computed keys / modes are skipped and counted.
+    Size (5), Tilt (6), Atlas (5) and the shrapnel ride (0) read raw next to the Hive's registered 0 / 5 / 6 on purpose.
+  - Two sessions shared this worktree: land.mjs does `git add -A` and task.mjs has ONE state per lane (the later start owns it).

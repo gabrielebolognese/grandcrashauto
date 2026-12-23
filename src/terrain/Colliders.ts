@@ -50,8 +50,8 @@ export class ColliderChunks {
    * provisional (natural-ground) job in the fast lane next to the exact one (see gen/chunk.ts buildChunk).
    */
   private provArea = { x: 0, z: 0, r: 0, until: 0 };
-  /** Z09-t: provisional chunks received / swapped for the exact ones / bodies re-snapped. */
-  provStats = { got: 0, swapped: 0, resnapped: 0 };
+  /** Z09-t: provisional chunks received / swapped for the exact ones / bodies re-snapped (TODO-NOTES: `here` = built on the main thread). */
+  provStats = { got: 0, swapped: 0, resnapped: 0, here: 0 };
 
   constructor(private physics: Physics, private pool: WorkerPool) {}
 
@@ -76,7 +76,6 @@ export class ColliderChunks {
       }
       this.want(p.x, p.z, p.r, p.pri);
     }
-    if (this.provArea.until > 0) this.wantProvisional();
     // build colliders for wanted chunks that have data (nearest first)
     let built = 0;
     const cand = this.cand;
@@ -85,7 +84,10 @@ export class ColliderChunks {
     if (cand.length) {
       cand.sort((a, b) => dist2(a, focusX, focusZ) - dist2(b, focusX, focusZ));
       for (const r of cand) {
-        if (built >= this.maxBuildsPerFrame || (built >= 1 && performance.now() > deadline)) break;
+        if (built >= this.maxBuildsPerFrame) break;
+        // TODO-NOTES (T1): an arrival's own chunks don't stop at the deadline: tile uploads use it up first on a slow
+        // frame, so a loaded PC got ONE collider a frame (4–9 chunks at 7 fps = most of the 2 s arrival timeout)
+        if (built >= 1 && performance.now() > deadline && !this.inArrival(r)) continue;
         const tb = performance.now();
         this.build(r, offsetX, offsetZ);
         const bm = performance.now() - tb;
@@ -160,8 +162,45 @@ export class ColliderChunks {
     P.until = performance.now() + seconds * 1000;
   }
 
-  private wantProvisional(): void {
+  /** TODO-NOTES (T1): this chunk is one a running arrival waits for (= isReady's square around it). */
+  private inArrival(r: ChunkRec): boolean {
     const P = this.provArea;
+    if (P.until <= 0) return false;
+    const x = r.cx * CHUNK;
+    const z = r.cz * CHUNK;
+    return x <= P.x + P.r && x + CHUNK >= P.x - P.r && z <= P.z + P.r && z + CHUNK >= P.z - P.r;
+  }
+
+  /**
+   * TODO-NOTES (T1): build the nearest arrival chunk that still has no data on the MAIN thread (natural ground, coarse
+   * lattice: 4–75 ms cold): every worker that could take it is stuck in a first-touch job. false = none is missing.
+   */
+  provisionalNow(): boolean {
+    const P = this.provArea;
+    if (P.until <= 0) return false;
+    let best: ChunkRec | null = null;
+    let bd = Infinity;
+    for (let cz = Math.floor((P.z - P.r) / CHUNK); cz <= Math.floor((P.z + P.r) / CHUNK); cz++) {
+      for (let cx = Math.floor((P.x - P.r) / CHUNK); cx <= Math.floor((P.x + P.r) / CHUNK); cx++) {
+        const r = this.get(cx, cz);
+        if (r.data) continue;
+        const d = dist2(r, P.x, P.z);
+        if (d < bd) {
+          bd = d;
+          best = r;
+        }
+      }
+    }
+    if (!best) return false;
+    this.provStats.here++;
+    this.pool.runHere(genKey(KEY_PROV + ck(best.cx, best.cz), CONFIG.terrain.biomes.genVersion), { type: 'chunk', cx: best.cx, cz: best.cz, prov: 1 });
+    return true;
+  }
+
+  /** Called before the pool's pump (TODO-NOTES: after it, the jobs waited one more frame) and by prioritize. */
+  wantProvisional(): void {
+    const P = this.provArea;
+    if (P.until <= 0) return;
     if (performance.now() > P.until) {
       P.until = 0;
       return;
@@ -178,7 +217,8 @@ export class ColliderChunks {
         const dx = Math.max(cx * CHUNK - P.x, 0, P.x - (cx + 1) * CHUNK);
         const dz = Math.max(cz * CHUNK - P.z, 0, P.z - (cz + 1) * CHUNK);
         const d = Math.sqrt(dx * dx + dz * dz);
-        if (d > P.r) continue;
+        // TODO-NOTES (T1): the whole SQUARE, corners included: isReady checks the square, so a corner chunk farther than
+        // P.r had no provisional job and the arrival waited for its exact one (1–4 s cold in a far region = the timeouts)
         const r = this.get(cx, cz);
         if (r.data) continue; // provisional or exact already here
         this.pool.wantJob(genKey(KEY_PROV + ck(cx, cz), gen), pri + d, 'chunk', cx, cz, 1);
@@ -202,6 +242,7 @@ export class ColliderChunks {
     if (!r) {
       r = { cx, cz, data: null, collider: null, lastWanted: -1, lastUsed: -1, gen: CONFIG.terrain.biomes.genVersion, modV: modsVersion(), prov: false };
       this.recs.set(k, r);
+      if (this.lastKey === k) this.lastKey = -1; // TODO-NOTES: rec() may have cached "no chunk" for this key
     }
     return r;
   }
@@ -338,6 +379,12 @@ export class ColliderChunks {
       }
     }
     return true;
+  }
+
+  /** TODO-NOTES (T1): exact data at this ABSOLUTE point (heightAt answers exact callers from it, nothing is generated). */
+  exactAt(ax: number, az: number): boolean {
+    const r = this.rec(ax, az);
+    return !!r && !!r.data && !r.prov;
   }
 
   private rec(ax: number, az: number): ChunkRec | null {

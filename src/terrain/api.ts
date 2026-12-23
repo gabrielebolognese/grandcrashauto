@@ -120,6 +120,11 @@ declare module '../game/contracts' {
      * Wave displacement on top: `env.waveHeightAt?(x, z, level)`.
      */
     waterInfo?(x: number, z: number, out?: import('./gen/water').WaterInfo): import('./gen/water').WaterInfo;
+    /**
+     * T1 hook (TODO-NOTES): set while a LOCAL point has no exact ground data yet (a far arrival: 'none' = no chunk,
+     * 'quick' = only its provisional natural-ground one, which has a collider); false = exact. An exact height there is computed cold on the main thread: wait, or hold `setCoarse`.
+     */
+    groundCold?(x: number, z: number): false | 'quick' | 'none';
     /** O01 (env → terrain): the ocean grid now draws this lake ('lake.<key>') → its polygon mesh hides; null = none. */
     setActiveWater?(bodyId: string | null): void;
     /**

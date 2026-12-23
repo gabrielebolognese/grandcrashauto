@@ -49,7 +49,7 @@ export interface FeatureDef {
 /**
  * Augmentable map of public feature APIs:
  *   declare module '../../game/features' { interface FeatureMap { hero: HeroApi } }
- * Game fills `ctx.features[name]` with each created system.
+ * Game fills `ctx.features[name]` with each created system, unless create() put its own API object there: that one stays.
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface FeatureMap {}

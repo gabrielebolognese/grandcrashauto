@@ -104,7 +104,7 @@ export class Terrain implements ITerrain {
   /** T1 hook (Z09-h): the arrival's cover tiles, wanted from prepare() on (before the new camera's first select). */
   private cover = { x: 0, z: 0, r: 0, until: 0 };
   /** T1 hook (Z09-l): the arrival's emergency main-thread cover tiles (time of the arrival, tiles left). */
-  private emerg = { t0: 0, left: 0 };
+  private emerg = { t0: 0, left: 0, chunks: 0 };
   private groundUnderCam = 0;
   /** W06: low-passed ground around the camera (9 samples over ±3 km, refreshed every 30 frames / on jumps). */
   private regionalBase = 0;
@@ -425,6 +425,7 @@ export class Terrain implements ITerrain {
     // Z09-i: AFTER the hover prefetch: wantJob overwrites a queued job's priority, so in this order the hovered
     // place's cover tiles keep −3.5e6 (before, the prefetch put them back at −5000, behind the arrival colliders)
     if (rush && now < this.cover.until) this.tiles.prefetch(this.cover.x, this.cover.z, Math.max(this.viewDist, this.cover.r, q.terrainViewDistance ?? 2200), -3.5e6, this.tiles.coverLevels);
+    this.colliders.wantProvisional(); // T1 hook (TODO-NOTES): before the pump, so the arrival's quick chunks go out this frame
     this.pool.pump(budgetMs);
     this.tick('pump');
     const deadline = performance.now() + budgetMs;
@@ -445,6 +446,14 @@ export class Terrain implements ITerrain {
 
     const fx = (this.hasFocus ? this.focus.x : cam.position.x) + off.x;
     const fz = (this.hasFocus ? this.focus.z : cam.position.z) + off.z;
+    // T1 hook (TODO-NOTES): a ground arrival still without its quick chunks (busy workers): build them here, nearest first
+    if (rush && this.emerg.chunks > 0 && this.ctx.streaming?.busy && now - this.emerg.t0 > (CONFIG.streaming.emergencyChunkMs ?? 700)) {
+      const te = performance.now();
+      do {
+        if (!this.colliders.provisionalNow()) break;
+        this.emerg.chunks--;
+      } while (this.emerg.chunks > 0 && performance.now() - te < (CONFIG.streaming.emergencyChunkBudgetMs ?? 40));
+    }
     this.colliders.update(fx, fz, off.x, off.z, deadline);
     this.tick('colliders');
     this.scatter.update(camX, camY, camZ, this.groundUnderCam, off.x, off.z, deadline);
@@ -621,6 +630,35 @@ export class Terrain implements ITerrain {
       if (!c.empty) n = c.carve(n, ax, az);
     }
     return n;
+  }
+
+  /**
+   * T1 hook (TODO-NOTES): the ground for water / surface queries. While an arrival streams, or on its provisional chunk,
+   * a point without exact data gets the coarse height (the ground the car really stands on); the exact one routes roads
+   * and places landmark pads cold on the main thread (0.5–1.4 s in one frame: `water.car`, hop 9 of the Z09 tour).
+   */
+  private groundAbs(ax: number, az: number): number {
+    if (this.exactDepth > 0 || !this.ready || this.colliders.exactAt(ax, az)) return this.heightAbs(ax, az);
+    const prov = this.colliders.heightAt(ax, az, true);
+    if (prov === prov) return prov;
+    if (!this.ctx.streaming?.quiet) return this.heightAbs(ax, az);
+    this.coarseDepth++;
+    try {
+      return this.heightAbs(ax, az);
+    } finally {
+      this.coarseDepth--;
+    }
+  }
+
+  /** T1 hook (TODO-NOTES): no exact ground data at a LOCAL point yet (see api.ts). */
+  groundCold(x: number, z: number): false | 'quick' | 'none' {
+    if (!this.ready || this.suspended) return false;
+    const off = this.ctx.origin.offset;
+    const ax = x + off.x;
+    const az = z + off.z;
+    if (this.inFlat(ax, az) || this.colliders.exactAt(ax, az)) return false;
+    const h = this.colliders.heightAt(ax, az, true);
+    return h === h ? 'quick' : 'none';
   }
 
   blastTrees(center: THREE.Vector3, radius: number): number {
@@ -871,11 +909,11 @@ export class Terrain implements ITerrain {
 
   private codesAbs(ax: number, az: number): { surf: number; biome: number; flat: number; h: number } {
     const c = this.ready ? this.colliders.sampleCodes(ax, az) : null;
-    const h = this.heightAbs(ax, az);
+    const h = this.groundAbs(ax, az);
     if (c) return { surf: c.surf, biome: c.biome, flat: c.flat / 255, h };
     // fallback: evaluate the colour/biome function with a local slope estimate
-    const hx = this.heightAbs(ax + 2, az);
-    const hz = this.heightAbs(ax, az + 2);
+    const hx = this.groundAbs(ax + 2, az);
+    const hz = this.groundAbs(ax, az + 2);
     const gx = (hx - h) / 2;
     const gz = (hz - h) / 2;
     const ny = 1 / Math.sqrt(1 + gx * gx + gz * gz);
@@ -961,7 +999,7 @@ export class Terrain implements ITerrain {
         out.level = wl;
         out.depth = wl - g;
       }
-    } else waterInfoAbs(ax, az, out, CONFIG.game.seed, this.heightAbs(ax, az));
+    } else waterInfoAbs(ax, az, out, CONFIG.game.seed, this.groundAbs(ax, az));
     if (out.kind !== 'none') {
       const dip = this.ctx.env?.waterDipAt?.(x, z, out.level) ?? 0;
       if (dip !== 0) {
@@ -1345,6 +1383,7 @@ export class Terrain implements ITerrain {
     this.pool.teleported(); // T1 hook (Z09-l): the far worker drops the giants / ring of the place you left
     this.emerg.t0 = performance.now();
     this.emerg.left = CONFIG.streaming.emergencyCover ?? 9;
+    this.emerg.chunks = !air && PV > 0 ? (CONFIG.streaming.emergencyChunks ?? 9) : 0; // T1 hook (TODO-NOTES)
     // Z09-d: real time (in frames, 3 s of rush lasted 25 s at the 7 fps of a loaded arrival)
     const S = CONFIG.streaming;
     this.tiles.rushLevels = Math.max(1, S.rushLevels ?? 3);
@@ -1357,6 +1396,7 @@ export class Terrain implements ITerrain {
       this.cover.r = air ? this.airCoverR() : 0; // Z09-i: the view of the arrival, not of the camera you leave
       this.tiles.prefetch(ax, az, Math.max(keep - 500, this.cover.r), -3.5e6, this.tiles.coverLevels);
     }
+    if (!air) this.colliders.wantProvisional(); // T1 hook (TODO-NOTES): a worker that frees up before the next frame takes them
   }
 
   /** Z09-i (T1): view distance of an air arrival (teleport alt 500 m), for its cover tiles. */
@@ -1472,7 +1512,7 @@ export class Terrain implements ITerrain {
   }
 
   /** T1 hook (Z09-t): provisional arrival collider chunks (received / swapped for exact / bodies re-snapped). */
-  get provisionalStats(): { got: number; swapped: number; resnapped: number } {
+  get provisionalStats(): { got: number; swapped: number; resnapped: number; here: number } {
     return this.colliders.provStats;
   }
 

@@ -154,7 +154,7 @@ function skyLine(): string {
 function townLine(): string {
   if (!sys) return '';
   const t = sys.towns.stats;
-  return `far towns ${LOD.towns.on ? t.towns : 'OFF'} (${t.buildings} buildings, ${t.known} towns remembered)`;
+  return `far towns ${LOD.towns.on ? t.towns : 'OFF'} (${t.buildings} buildings, ${t.known} towns remembered)${t.error ? ` · last error: ${t.error}` : ''}`;
 }
 
 function statsLine(): string {

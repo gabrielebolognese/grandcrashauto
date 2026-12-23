@@ -73,7 +73,7 @@ export class FarTowns {
   private lit!: THREE.InstancedBufferAttribute;
   private cap = 0;
   private offs: (() => void)[] = [];
-  readonly stats = { known: 0, towns: 0, buildings: 0 };
+  readonly stats = { known: 0, towns: 0, buildings: 0, error: '' };
 
   constructor(private ctx: GameContext) {}
 
@@ -113,7 +113,11 @@ export class FarTowns {
         const t = this.real(e.key);
         if (!t) return;
         this.down.delete(e.key);
-        this.put(t.L);
+        try {
+          this.put(t.L);
+        } catch (err) {
+          this.fail(err);
+        }
       }),
       ev.on('towns.unloaded', (e) => {
         this.scanT = 0;
@@ -140,7 +144,7 @@ export class FarTowns {
   }
 
   private real(key: string): Town | null {
-    return this.ctx.features.towns?.nearest().find((t) => t.key === key) ?? null;
+    return this.ctx.features.towns?.nearest?.().find((t) => t.key === key) ?? null;
   }
 
   private setDown(key: string, lots: number[]): void {
@@ -156,7 +160,27 @@ export class FarTowns {
     this.time += realDt;
     if ((this.scanT -= realDt) > 0) return;
     this.scanT = 0.5;
-    this.scan();
+    try {
+      this.scan();
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  /** Scenery must never stop a take: no far towns for 30 s, one warning (`lod towns` / gca.json() show the error). */
+  private fail(err: unknown): void {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (this.stats.error !== msg) console.warn('[lod] far towns paused:', err);
+    this.stats.error = msg;
+    this.stats.towns = this.stats.buildings = 0;
+    this.shown.length = 0;
+    this.sig = '';
+    this.job = null;
+    this.scanT = 30;
+    if (this.mesh) {
+      this.mesh.count = 0;
+      this.mesh.visible = false;
+    }
   }
 
   private scan(): void {
@@ -171,7 +195,7 @@ export class FarTowns {
       this.job = null;
       this.sig = '';
     }
-    if (!C.on || !api || earthHidden(ctx)) {
+    if (!C.on || typeof api?.known !== 'function' || typeof api.nearest !== 'function' || earthHidden(ctx)) {
       if (this.shown.length || this.sig) {
         this.shown.length = 0;
         this.sig = '';
@@ -246,11 +270,16 @@ export class FarTowns {
       () => {
         if (this.job !== j) return; // another seed meanwhile
         this.job = null;
-        const r = peekRoute(j.site.edge);
-        const L = r ? layoutTown(j.site, r) : null;
-        if (L) this.put(L);
-        else this.skip.set(j.site.key, r === undefined ? this.time + 60 : Infinity);
-        this.scanT = 0;
+        try {
+          const r = peekRoute(j.site.edge);
+          const L = r ? layoutTown(j.site, r) : null;
+          if (L) this.put(L);
+          else this.skip.set(j.site.key, r === undefined ? this.time + 60 : Infinity);
+          this.scanT = 0;
+        } catch (err) {
+          this.skip.set(j.site.key, Infinity); // this one town only
+          this.fail(err);
+        }
       },
       -1,
     );

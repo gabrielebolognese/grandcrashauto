@@ -2539,6 +2539,11 @@ export const CONFIG = {
     // than the full 67×67 lattice: 120–540 ms → ~10–45 ms a chunk in a worker) and fill the collider grid bilinearly
     provisionalStep: 4,
     provisionalPriority: -3.4e6, // worker priority (+ distance): right behind the 4 km cover tiles (-3.5e6)
+    // TODO-NOTES: an arrival chunk still without data this long (real ms) = the workers are stuck in first-touch jobs → it
+    // is built on the main thread (4–75 ms cold, behind the warp), nearest first, up to n per arrival, ≤ this many ms a frame
+    emergencyChunkMs: 700,
+    emergencyChunks: 9,
+    emergencyChunkBudgetMs: 40,
     fastInFlight: 3, // Z09-t: jobs posted at once to the fast lane during a rush (1 = one round trip per short job)
     prefetchRadius: 2200, // m of coarse tiles warmed around a hovered destination …
     prefetchS: 6, // … kept wanted this long (real s) after the hover

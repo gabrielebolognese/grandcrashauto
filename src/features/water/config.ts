@@ -20,6 +20,7 @@ export const WATER_CFG = defineFeatureConfig('water', {
   // entries (every dynamic body)
   entrySpeed: 15, // m/s
   sprayDepth: 3, // m: shallower → spray wall
+  coldHoldS: 5, // s: after a far arrival the car's water step waits at most this long for the exact ground under it
   scanEvery: 2, // frames
   scanMax: 40, // fast bodies checked per scan
   scanRange: 1500, // m from the camera: farther entries are skipped (unseen; cold far-region water queries)

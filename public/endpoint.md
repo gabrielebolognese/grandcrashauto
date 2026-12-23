@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1229 · 2026-12-23
+Endpoint version: 1230 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6772,7 +6772,8 @@ Water behaves: hit it fast and flat and **the car skips like a stone (2 skips)**
 sinks for 8 s trailing bubbles** and resets (no instant reset any more, any water at any height). Any body (car,
 debris, props, ragdolls) that hits water above 15 m/s throws a splash (size ∝ ∛mass); in shallow water (< 3 m) a
 white **spray wall** (150 km/h into a bay = ~15 m high); driving fast through shallow water throws a rooster tail;
-rivers grip 0.45 and drag. Jets skimming a river throw spray (the river is water now). No new keys.
+rivers grip 0.45 and drag. Right after a far teleport a car standing on the quick arrival ground
+starts to float only once the exact ground is in (a second or few, at most 5). Jets skimming a river throw spray (the river is water now). No new keys.
 
 | Command | What it does / prints |
 |---|---|
@@ -15820,7 +15821,8 @@ Commands (debug):
   (or full / mid / far) in the URL: tint on + a spire 3 km ahead 1 s after the drive starts, forced to that level.
 - On the ground the air past ~3 km is thick haze (as for the terrain): film the horizon from altitude.
 - `lod skyline [on|off|fell [lot]]`: the far skyline switch, fell one lot on it (testing).
-- `lod towns [on|off]`: the far towns switch; without an argument: towns / buildings drawn now.
+- `lod towns [on|off]`: the far towns switch; without an argument: towns / buildings drawn now
+  (and the last error, if far towns had to pause: they hide for 30 s and never stop a `--strict` take).
 - `lod ships [on|off]`: far ships as impostor cards.
 - `gca.json().features.lod`: `{ entries, levels [full, mid, far, impostor, culled], impostors, skyline, towns, spires }`.
 
@@ -15958,8 +15960,8 @@ and props, people and parked cars within 25 m are knocked over and flipped. The 
 | `streaming boom` | the arrival boom where you stand (knocks over what is around you, spares you) |
 
 In `?agent`: `gca.json().features.streaming` = `{ busy, boosted, last: { ms, timedOut, air, why?, holes? }, prepares, prefetches,
-timeouts, avgMs, quiet, prov: { got, swapped, resnapped }, booms, boom, slowPlaces }` (`prov` = provisional
-natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled; `last.why` on a timeout = what the arrival still waited for: `holes` (terrain tiles) or `colliders`). After a far ground jump the car first stands on quick natural ground; within a few
+timeouts, avgMs, quiet, prov: { got, swapped, resnapped, here }, booms, boom, slowPlaces }` (`prov` = provisional
+natural-ground collider chunks of far arrivals, how many were swapped for the carved ones, bodies re-settled, `here` = built on the main thread because the workers were busy; `last.why` on a timeout = what the arrival still waited for: `holes` (terrain tiles) or `colliders`). After a far ground jump the car first stands on quick natural ground; within a few
 seconds the exact ground (roads cut in, the level pad under a big landmark) replaces it and lifts or lowers the car with
 it, so film from `wait 4` on.
 
@@ -16047,6 +16049,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1230 · 2026-12-23:** Far teleports: the ground under the whole arrival spot is ready sooner on slow PCs, and arriving no longer computes the water under the car in one long frame (try: teleport biome.bone alt ground). Far towns no longer throw during takes; circuses beside towns and town evacuation work again.
 
 - **v1229 · 2026-12-23:** Fixes v1228: the showroom commands (showroom pick <vehicle>, showroom drive) reach the garage again now that it loads on demand. Try: showroom open; wait 1; showroom pick <vehicle>; showroom drive.
 

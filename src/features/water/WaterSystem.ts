@@ -3,13 +3,14 @@ import * as THREE from 'three';
 import { CONFIG } from '../../config';
 import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
-import { newWaterInfo } from '../../terrain/gen/water';
+import { newWaterInfo, type WaterInfo } from '../../terrain/gen/water';
 import { applyBuoyancy, bindBuoyancy, type BuoyancyOpts } from './buoyancy';
 import { WATER_HOOK, type WaterFlyStart } from './hook';
 import { SHELTER } from '../../world/shelter'; // T5 hook (T5-N07): Sea Tube bores are dry under the sea
 import { pickLake } from './shore';
 import { lakeName, riverSpeed } from '../../terrain/gen/water';
 import { newRiverInfo, riverAt, riverNear } from '../../terrain/gen/river';
+import { lakeAtCell, oceanDistanceAbs } from '../../terrain/gen/height';
 import { gorgeFoam } from '../../terrain/gen/riverStrip';
 import { noiseFor } from '../../terrain/gen/noise';
 import type { WaterCfg } from './config';
@@ -91,7 +92,19 @@ export class WaterSystem implements FeatureSystem {
   private bopts: BuoyancyOpts = { float: 1, weights: undefined, info: undefined, drag: 0.9, angDrag: 1.4 };
   private doneT = 0;
   /** ASK-T1-mxrh7snv (Z09-r): perf spans per part (`perf hitches` / `systems` name water.<part>). */
-  private span = { car: -1, sweep: -1, scan: -1, fx: -1 };
+  private span = { car: -1, carQuery: -1, carFloat: -1, warm: -1, sweep: -1, scan: -1, fx: -1 };
+  // ── T1 hook (TODO-NOTES) · far arrivals: the first water query at a new place, sliced ──
+  /** Next slice of the warm-up (0 sea · 1–9 lake cells · 10 river), -1 = done. */
+  private warmStep = -1;
+  private warmX = 0;
+  private warmZ = 0;
+  private warmJob: { cancel(): void } | null = null;
+  private warmRi = newRiverInfo();
+  /** The car's last ABSOLUTE place (a jump = a teleport) and how long its water step has been waiting there. */
+  private carAx = NaN;
+  private carAz = NaN;
+  private coldT = 0;
+  private held = false;
   // ── ASK-T4 E09 · `tide` command: a sea rise eased toward its target (LOCAL centre) ──
   private tide = { x: 0, z: 0, r: 0, h: 0, target: 0, rate: 0, slot: -1, dirty: false };
 
@@ -103,6 +116,9 @@ export class WaterSystem implements FeatureSystem {
   init(): void {
     const perf = this.ctx.perf;
     this.span.car = perf.id('water.car');
+    this.span.carQuery = perf.id('water.car.query');
+    this.span.carFloat = perf.id('water.car.float');
+    this.span.warm = perf.id('water.warm');
     this.span.sweep = perf.id('water.sweep');
     this.span.scan = perf.id('water.scan');
     this.span.fx = perf.id('water.fx');
@@ -135,6 +151,78 @@ export class WaterSystem implements FeatureSystem {
   }
   private greeted = new Set<string>();
 
+  // ─────────────────────────────── T1 hook (TODO-NOTES): cold ground after a far arrival ───────────────────────────────
+
+  /** Water at a LOCAL point; without exact ground data there it takes the coarse height (never routes roads / pads here). */
+  private waterInfo(x: number, z: number, out: WaterInfo): WaterInfo | undefined {
+    const T = this.ctx.terrain;
+    if (!T?.waterInfo) return undefined;
+    if (!T.setCoarse || !T.groundCold?.(x, z)) return T.waterInfo(x, z, out);
+    T.setCoarse(true);
+    try {
+      return T.waterInfo(x, z, out);
+    } finally {
+      T.setCoarse(false);
+    }
+  }
+
+  /** One slice (ctx.tasks): this region's sea distance, one lake cell, or the river field, into the generators' caches. */
+  private warmSlice = (): boolean => {
+    const perf = this.ctx.perf;
+    const seed = CONFIG.game.seed;
+    const k = this.warmStep;
+    perf.begin(this.span.warm);
+    try {
+      if (k === 0) oceanDistanceAbs(this.warmX, this.warmZ, seed);
+      else if (k > 0 && k <= 9) {
+        const cell = CONFIG.terrain.lake.cell;
+        const n = k - 1;
+        lakeAtCell(seed, Math.floor(this.warmX / cell) + (n % 3) - 1, Math.floor(this.warmZ / cell) + Math.floor(n / 3) - 1);
+      } else if (k === 10) riverAt(this.warmX, this.warmZ, seed, this.warmRi);
+      this.warmStep = k >= 0 && k < 10 ? k + 1 : -1;
+    } catch (err) {
+      this.warmStep = -1; // the car's own query reports what is wrong
+      console.warn('[water] warm-up failed', err);
+    } finally {
+      perf.end(this.span.warm);
+    }
+    return this.warmStep < 0;
+  };
+
+  /**
+   * The car's water step waits (true) after a jump until the sliced warm-up is done and the exact ground is under it:
+   * its quick natural-ground chunk has no road embankment, so a car on a causeway would start to float. A car well above
+   * the quick ground (jumping into a lake right after the arrival) doesn't wait. At most `coldHoldS`; after that the
+   * coarse height answers.
+   */
+  private coldHold(x: number, y: number, z: number, dt: number): boolean {
+    const o = this.ctx.origin.offset;
+    const ax = x + o.x;
+    const az = z + o.z;
+    const near = Math.abs(ax - this.carAx) < 500 && Math.abs(az - this.carAz) < 500;
+    this.carAx = ax;
+    this.carAz = az;
+    if (!near) {
+      this.resetCar(); // another place: the old swim is over
+      this.warmX = ax;
+      this.warmZ = az;
+      this.warmStep = 0;
+      this.warmJob?.cancel();
+      this.warmJob = this.ctx.tasks.enqueue('water', this.warmSlice, 1);
+    }
+    const cold = this.ctx.terrain.groundCold?.(x, z) ?? false;
+    if (this.phase !== 'dry' || (this.warmStep < 0 && !cold)) {
+      this.coldT = 0;
+      return (this.held = false);
+    }
+    if (this.warmStep < 0 && cold === 'quick') {
+      const I = this.waterInfo(x, z, this.wiScan);
+      if (I && y > I.ground + 2) return (this.held = false);
+    }
+    this.coldT += dt;
+    return (this.held = this.coldT < this.cfg.coldHoldS);
+  }
+
   /**
    * ASK-T4 B26 liquid light: a blast on (or just above) water sends a ring of light racing across it — only visible
    * where the water glows (BiomeDef.water.glow, at night); a no-op uniform write elsewhere.
@@ -143,7 +231,7 @@ export class WaterSystem implements FeatureSystem {
     // the D01 hit and the legacy event of one blast: one ring
     if (this.time - this.ringT < 0.3 && this.ringAt.distanceToSquared(p) < 30 * 30) return;
     if (this.farFromCamera(p.x, p.z, this.cfg.fxRange)) return; // unseen, and a cold far-region water query
-    const I = this.ctx.terrain?.waterInfo?.(p.x, p.z, this.wiScan);
+    const I = this.waterInfo(p.x, p.z, this.wiScan);
     if (!I || I.kind === 'none' || p.y > I.level + Math.max(6, radius * 0.6)) return;
     this.ringT = this.time;
     this.ringAt.copy(p);
@@ -253,7 +341,7 @@ export class WaterSystem implements FeatureSystem {
       const d2 = dx * dx + dz * dz;
       const r = s.radius * 1.2;
       if (d2 > r * r) continue;
-      const I = this.ctx.terrain?.waterInfo?.(t.x, t.z, this.wiScan);
+      const I = this.waterInfo(t.x, t.z, this.wiScan);
       if (!I || I.kind === 'none' || t.y > I.level + s.amp + 2.5) continue;
       const k = (1 - d2 / (r * r)) * Math.min(1, s.amp / this.cfg.surgeAmp);
       const m = Math.min(b.mass(), 60000);
@@ -271,6 +359,7 @@ export class WaterSystem implements FeatureSystem {
   };
 
   private resetCar(): void {
+    this.coldT = 0;
     this.phase = 'dry';
     this.phaseT = 0;
     this.skips = 0;
@@ -331,7 +420,11 @@ export class WaterSystem implements FeatureSystem {
     const terrain = ctx.terrain;
     if (!terrain?.waterInfo) return;
     const t = body.translation(_t as RAPIER.Vector);
-    const I = terrain.waterInfo(t.x, t.z, this.wi);
+    if (this.coldHold(t.x, t.y, t.z, dt)) return; // T1 hook (TODO-NOTES)
+    ctx.perf.begin(this.span.carQuery);
+    const I = this.waterInfo(t.x, t.z, this.wi);
+    ctx.perf.end(this.span.carQuery);
+    if (!I) return;
     const cfg = this.cfg;
     // B08: intact sea ice under the car is ground (the ice tiles carry it; a hole / lead is water again)
     const iced = I.kind !== 'none' && t.y > I.level - 0.3 && !!SEA_ICE.solidAt?.(t.x, t.z);
@@ -411,7 +504,9 @@ export class WaterSystem implements FeatureSystem {
     o.float = f;
     o.weights = this.weights;
     o.info = I;
+    ctx.perf.begin(this.span.carFloat);
     applyBuoyancy(body, this.points, m / 1000, dt, o);
+    ctx.perf.end(this.span.carFloat);
     // bubbles: a few while it floats (air escaping), a stream while it sinks
     this.bubbleT -= dt;
     if (this.bubbleT <= 0) {
@@ -514,10 +609,10 @@ export class WaterSystem implements FeatureSystem {
   private carShallowSpray(): void {
     const v = this.ctx.vehicle;
     const body = v?.chassis;
-    if (!v?.active || !body || this.phase !== 'dry') return;
+    if (!v?.active || !body || this.phase !== 'dry' || this.held) return;
     const s = v.state;
     if (s.speedKmh < 40) return;
-    const I = this.ctx.terrain?.waterInfo?.(s.position.x, s.position.z, this.wiScan);
+    const I = this.waterInfo(s.position.x, s.position.z, this.wiScan);
     if (!I || I.kind === 'none' || I.depth < 0.12 || s.position.y > I.level + 1.6) return;
     if (SEA_ICE.solidAt?.(s.position.x, s.position.z)) return; // B08: driving on the sea ice
     _pos.set(s.position.x, I.level, s.position.z);
@@ -546,7 +641,7 @@ export class WaterSystem implements FeatureSystem {
     }
     this.scanBudget--;
     const t = b.translation(_t as RAPIER.Vector);
-    const I = this.ctx.terrain?.waterInfo?.(t.x, t.z, this.wiScan);
+    const I = this.waterInfo(t.x, t.z, this.wiScan);
     if (!I || I.kind === 'none' || I.depth < 0.15) return;
     const surf = I.level + (this.ctx.env.waveHeightAt?.(t.x, t.z, I.level) ?? 0);
     if (t.y > surf + 1.2 || t.y < surf - 4) return;
@@ -575,6 +670,7 @@ export class WaterSystem implements FeatureSystem {
 
   dispose(): void {
     if (this.tide.slot >= 0) this.ctx.env.setWaterRise?.(0, 0, 0, 0, this.tide.slot);
+    this.warmJob?.cancel();
     WATER_HOOK.carFloat = false;
     WATER_HOOK.flyOver = null;
     bindBuoyancy(null);

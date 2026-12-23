@@ -12,6 +12,8 @@
  *    (public/endpoint/features/*.md, sorted, as land.mjs compiles them)
  *  - commands: every registerAgentCommand name / alias in src (not _template) appears in public/endpoint.md; no name or
  *    alias registered twice (a duplicate is a boot error on every load)
+ *  - keys: two registered actions (or one and a core key) on the same key in the same mode = a boot error, and the
+ *    second one is dead (scripts/lib/keyClash.mjs, TODO-NOTES: Digit0 was the shrapnel ride's and the Hive's recall)
  *  - registry: every src/features/<name> has ids, a Codex entry, an agent command or state, a fragment per id
  *  - since <rev>: shared files add-only (removed lines listed), new backdrop-filter, runtime lights, cross-lane edits
  *    = marked hooks ≤ 30 lines (scripts/ownership.mjs), feature CSS
@@ -27,6 +29,7 @@ import { readFileSync as readRaw, readdirSync, statSync, existsSync } from 'node
 import { join, resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { keyClashes } from './lib/keyClash.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -158,6 +161,12 @@ const inDocs = (n) => {
 const undoc = [...names].filter(([n, { f }]) => !/featureTest|z03Test/.test(f) && !inDocs(n));
 if (!undoc.length) ok(`${names.size} registered command names / aliases all in endpoint.md`);
 else for (const [n, { f }] of undoc) fail(`command "${n}" (${f}) is not in endpoint.md`);
+
+// ── keys (registerAction) ──
+console.log('keys');
+const kc = keyClashes(texts);
+for (const c of kc.clashes) fail(`key bound twice (boot error, the second action is dead): ${c}`);
+if (!kc.clashes.length) ok(`${kc.read} registered actions with keys, no key bound twice in one mode${kc.skipped ? ` (${kc.skipped} with computed keys / modes not read)` : ''}`);
 
 // ── registry (per feature folder) ──
 console.log('registry');

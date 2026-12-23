@@ -590,6 +590,8 @@ export class Game implements GameActions {
   private makeFeature(def: FeatureDef, make: (ctx: GameContext) => FeatureSystem): FeatureSystem | null {
     const perfName = this.coreNames.has(def.name) ? `feature:${def.name}` : def.name;
     this.perf.owner = perfName; // Z02: what create() subscribes to is timed under the feature
+    const apis = this.ctx.features as Record<string, unknown>;
+    const before = apis[def.name];
     try {
       const sys = make(this.ctx);
       if (!sys || typeof sys.init !== 'function') {
@@ -597,7 +599,8 @@ export class Game implements GameActions {
         return null;
       }
       this.perfNames.set(sys, perfName);
-      (this.ctx.features as Record<string, unknown>)[def.name] = sys;
+      // an API object create() published itself (ctx.features.towns = { known: … }) stays: it is what FeatureMap promises
+      if (!apis[def.name] || apis[def.name] === before) apis[def.name] = sys;
       return sys;
     } catch (err) {
       reportError(`[feature ${def.name}] create failed`, err);

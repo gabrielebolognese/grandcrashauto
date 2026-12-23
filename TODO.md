@@ -38,7 +38,31 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   chunk on purpose: the menus, Codex and bookmarks use it all the time. Checked by typecheck and reading only. The spec's 2.5 MB
   gzip for the game code is still far off (it was 6.1 MB on 17 Dec): the next big step would be the biomes and big set pieces.
 
+- **Far towns error in every take** (v1230). `api.known is not a function`: core replaced the API object a feature publishes in
+  `create()` with its internal system, so `ctx.features.towns.known` was a Map. It keeps the published object now (13 features:
+  towns, farms, power, kaiju, circus, exodus and others). Far towns also never throw any more: an error there hides them for 30 s
+  with one console warning. Calls that had been failing silently get through again: a circus beside towns, evacuating a town,
+  Atlas against the Kaiju, herds breaking farm fences. Checked by typecheck and reading only.
+
+- **Open notes: water hitch, teleport timeouts, duplicate input** (v1230). **Nothing was measured**: typecheck and reading only.
+  - Water: `water.car` asked for the exact ground under the car before its chunk was there, so roads and landmark pads
+    were computed cold in one frame. Water and surface queries now use the quick arrival ground until the exact chunk is in;
+    the lakes, sea and river of the new place are looked up in slices through `ctx.tasks`. New sub-spans: `water.warm`,
+    `water.car.query`, `water.car.float`.
+  - Teleports: the arrival waits for a square of chunks, but only those within a circle got the quick ground, so a corner
+    chunk waited for its slow exact version. The whole square gets it now, jobs go out a frame earlier, arrival colliders no
+    longer stop at the upload budget (one per frame on a slow PC), and after 0.7 s missing chunks are built on the main thread.
+  - Duplicate input: Digit0 was registered by both the shrapnel ride and the Hive's recall in every mode, and `drones` was an
+    alias in both the Hive and Neon City. Both were already fixed on 17 Dec (the ride reads 0 raw and leaves it to the Hive while
+    that is in hand; `drones` is Neon City's show). Checked in the source: no key is bound twice in the 117 actions it can read
+    (12 with computed keys are not covered). New: `health.mjs --static` fails on a key bound twice.
+
 ## Checks for later
+
+- **Water + teleports (Z09-w)**: `node scripts/perf/teleport-timing.mjs` on a quiet PC: no `TO(colliders)` on the ring 3 ground
+  hops, no `water` hitch at hop 9 (Bone wastes), `fstate streaming` → `prov.here` near 0. Then by hand: `shore lake speed 45`
+  after a far teleport (the car must still skip and float), and a far arrival on a road over water (it must not float).
+- **Duplicate input**: `?debug` once, the boot overlay should show no "bound twice" and no duplicate command.
 
 - **Z12**: `node scripts/perf/bundle.mjs` (one build: new first-load size, change per folder), then
   `node scripts/perf/load.mjs --fast` and without `--fast` (4G phone: title ≤ 8 s, ≤ 8 MB, `armMs`, `boot.compileWaitMs`,
@@ -82,13 +106,5 @@ teleport-timing fix (Z09-v). Deep Freeze may still lack the last polish its sess
 
 ## Open performance and bug notes
 
-- **Water hitch after far teleports** (T3): `water.car` still costs up to about 1.2 s in one frame on a cold ground
-  arrival (hop 9 of the Z09 teleport tour). Slice it through `ctx.tasks` or add sub-spans.
-  Check: `node scripts/perf/teleport-timing.mjs`.
-- **Teleport cost** (T1, Z09 series): far ground arrivals at ring 3 still sometimes time out waiting for colliders.
-  Each run's report is in `perf/history.jsonl` under "teleport-timing".
 - **Neon realm wet roads** (T3): T2-N16 added a small marked hook in `src/world/env/wet.ts` (void uniforms for
   'road' and 'ground'). Keep it when that file changes.
-- **Duplicate input / commands** (reported by T8): Digit0 was bound by both shrapnel cam and hivemind recall, and
-  `drones` was registered twice. It looks fixed (shrapnel cam now reads Digit0 raw), but check the boot overlay
-  with `?debug` once.
