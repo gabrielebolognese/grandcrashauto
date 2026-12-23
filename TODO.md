@@ -9,8 +9,9 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
 
 - **Z04 Impostors & giant LOD** (v1093, v1102, v1224). The service, the 16-view atlas and the home skyline were in.
   Added: far towns, far ships as impostor cards (off: `lod ships on`), mip levels + night glow in the atlas. Checked by
-  typecheck and reading only: the smoke run timed out loading the page (PC at full load). Still to do: look at the far
-  towns and the ship cards once, then switch the cards on (`cards` in src/features/ships/config.ts). There is no second far render
+  typecheck and reading only: two smoke runs gave no picture (page load timeout, then the `?agent` clock backlog that
+  TODO-Z04-b fixed in src/core/Engine.ts). Still to do (TODO-Z04-c): look at the far towns and the ship cards once with
+  `scripts/scenarios/z04-look.mjs`, then switch the cards on (`cards` in src/features/ships/config.ts). There is no second far render
   pass on purpose: W04's far squash already draws the horizon unclipped in the normal pass, and a second pass would
   only add a scene traversal per frame (reasons at the top of `docs/part4/Z04.md`).
 

@@ -78,6 +78,8 @@ export class Engine {
   /** Agent mode: keep simulating while hidden / when rAF stalls (worker clock). */
   private keepAlive = false;
   private lastTickAt = 0;
+  /** When the last tick returned (keepRunning: the clock leaves a gap after a slow frame). */
+  private lastTickEnd = 0;
   private clock: Worker | null = null;
   /** Film mode (scripts/film.mjs): the loop stops ticking by itself; filmStep(dt) advances exactly dt and renders. */
   filming = false;
@@ -261,16 +263,22 @@ export class Engine {
   /**
    * Agent mode: keep the game running when the browser stops sending animation frames (window behind other windows,
    * minimised): a worker clock ticks the loop whenever requestAnimationFrame has stalled for > 30 ms.
+   * TODO-Z04-b: ONE clock message in flight (the worker waits for our answer). A free-running 16 ms interval queued ticks
+   * faster than slow frames (> 30 ms) could run them: the backlog only grew and page commands never got their turn.
    */
   keepRunning(): void {
     if (this.clock) return;
     this.keepAlive = true;
     try {
-      const src = 'setInterval(function () { postMessage(0); }, 16);';
+      const src = 'onmessage = function () { setTimeout(function () { postMessage(0); }, 10); }; postMessage(0);';
       this.clock = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
       this.clock.onmessage = () => {
         const now = performance.now();
-        if (this.running && !this.filming && now - this.lastTickAt > Math.max(30, this.minFrameMs + 6)) this.tick(now);
+        try {
+          if (this.running && !this.filming && now - this.lastTickAt > Math.max(30, this.minFrameMs + 6) && now - this.lastTickEnd > 12) this.tick(now);
+        } finally {
+          this.clock?.postMessage(0);
+        }
       };
     } catch {
       /* no workers: rAF only */
@@ -367,6 +375,7 @@ export class Engine {
     const t2 = timing ? performance.now() : 0;
     if (!this.hidden) this.render(scaled);
     const tEnd = performance.now();
+    this.lastTickEnd = tEnd;
     this.stats.jsMs += (tEnd - this.lastTickAt - this.stats.jsMs) * 0.05; // Z10: CPU- vs GPU-bound
     if (timing && perf.enabled) {
       const t3 = tEnd;

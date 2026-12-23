@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1224 · 2026-12-23
+Endpoint version: 1225 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -16031,6 +16031,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1225 · 2026-12-23:** In agent mode (?agent) commands no longer pile up behind late frames on a loaded PC: the background clock now waits for each frame before asking for the next. Try it: open the game with ?agent and run gca.do("spawn liner; wait 1; lod") while the PC is busy.
 
 - **v1224 · 2026-12-23:** Towns you have not reached yet, or left behind, now stand on the land as their real houses out to 14 km when you fly above the haze, with warm windows at night, and ruins stay ruins. Try 'sunset; weather clear; fly jet agl 900 heading n' ('lod towns off' hides them). Optional: 'lod ships on' draws tiny far ships as impostor cards.
 

@@ -281,13 +281,13 @@ async function run(name, contextOpts) {
   summary.url = url;
   const t0 = Date.now();
   const cpu0 = cpuTimes();
-  await page.goto(url);
+  await page.goto(url, { timeout: 300000 }); // TODO-Z04-b: the 30 s default killed whole runs on a loaded PC
   let loaded = true;
   try {
     await page.waitForFunction(() => {
       const s = window.__game?.game?.state;
       return s && s !== 'boot' && window.__game.game.settling !== true; // HEALTH-909-b: first frames settle behind the loading screen
-    }, null, { timeout: 180000 });
+    }, null, { timeout: 420000 }); // (boot took 210 s at 100 % CPU, HEALTH-1207)
   } catch {
     loaded = false;
     errors.push('timeout: game never left boot state');

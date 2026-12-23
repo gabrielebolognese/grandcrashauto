@@ -1195,3 +1195,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - Atlas: mips generated only on a kind's last view (`mipmapsAutoUpdate`), night glow in the normal target's alpha,
     `material.userData.z04Bake: BakeHook` for patched materials (ships: windows). `LodEntry.maxDist` overrides farViewKm.
   - Not done, on purpose: the fantasy towers (src/towers) still clip at camera far; the haze hides most of that.
+
+- **TODO-Z04-b** (2026-12-23): STILL NOT SEEN: no picture of the far towns or the ship cards; `cards` stays false. The one run
+  (GPU, booted in ~2 min) sat 15 min on its first page command and was stopped. Cause: `Engine.keepRunning` (`?agent`): the worker
+  clock posted every 16 ms unconditionally; with frames > 30 ms each queued message ran one more full tick, so the backlog only
+  grew and `page.evaluate` / CDP / the recorder waited behind it. Now one message in flight (the worker waits for the answer) and
+  a > 12 ms gap after a tick. Shown with a Node simulation (60 ms frames: old = no command served in 5 s, new = 1-113 ms) and
+  typecheck; NOT yet in a browser. Probably also behind other "page not responding" / slow recorder runs on a loaded PC.
+  - smoke.mjs: page.goto 300 s (was Playwright's 30 s), boot 420 s (was 180 s).
+  - `scripts/scenarios/z04-look.mjs` = the look (usage at its top): 6 anchored ships 7 km out, card / mesh side by side, day / night, close
+    and at 32 px, 3 angles; a far town vs the real one from the same pose. Never ran past its spawn step: expect small fixes.
+  - `node scripts/peek.mjs <smoke node pid> "return g.engine…"` evaluates in the page of a smoke that is running (Node inspector).
+    "did not answer" + a busy GPU process = frames still run and the event loop is behind, not an infinite loop.
+  - In Node, the routes + layouts of all 39 town sites within 15 km and the sea tiles there finish in seconds (23 sites give no town: normal, `skip`).
