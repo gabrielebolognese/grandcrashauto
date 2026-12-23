@@ -158,6 +158,9 @@ camera cuts the wings of a close jet.
 - A walking character: `become foot; wait 1; freecam track me side dist 5; hold moveY 0.2 12` (angles `side` / `left` /
   `behind` / `front` / `low`, `up`, `smooth`, `over S` to swing between them; time runs at 100 % by itself; endpoint
   "G15 · Free camera & photo mode"). `freecam move` / `look` work on top of it, `freecam track off` leaves him.
+- His reactions: `gesture lookup|wave|shrug|flinch|point|facepalm` (1.4–2 s each, once, then he stands or walks on;
+  `for S` holds one up to 20 s; `at blast` / `at camera` / `at car` / `at <X Z> up H` turns him to it; endpoint
+  "FR-0002 · Gestures"). Leave `wait` ≥ the seconds in the reply before the next one, or let the next one cut in (it blends).
 - Planes: `cam chase` (behind), `cam orbit`, `cam wing`. For a jet in a storm, `cam chase` keeps it centred.
 - **Send `director off` first** in every hand-made scene: otherwise the director may cut to something else
   (a far crash, a burning wreck) in the middle of the shot.

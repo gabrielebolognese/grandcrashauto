@@ -4,6 +4,17 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **FR-0002 gestures on foot** (2026-12-23, task IN-mxzrfdeg15). Clips `lookUp waveHi shrug duckCover point facepalm`
+  (end of src/npc/clips.ts, ids 59–64, procedural `armTo` / `armToHead`; `gestureAim` = live aim, NaN while baking).
+  `src/npc/gestures.ts` GestureLayer: base clip + gesture on the CPU → ONE live skin row (`Avatar.gesture`), legs keep
+  walking (`still` 0..1), the hold window ping-pongs for `for S`, a new gesture crossfades from the last drawn pose.
+  `Walker.gesture(name, s, aim)` / `gestureBlock` / `updateGesture` (turns bodyYaw when standing; first person → third
+  person until it ends; `seenFrom` = the camera that really drew him, via onBeforeRender: free cam included).
+  `src/features/gestures/`: `gesture` (alias `emote`), T / L3 / REACT chip (mode 'foot' on the ground only: T in a cabin
+  is still "explode tail"), God → World → Gestures, `npcs.stare` (people ≤ 22 m look where he looks).
+  Needs the characters feature (it uploads the live rows). The baked clip texture is now ~2430 rows (it was already over
+  2048, the WebGL2 minimum; fine on 4096+ GPUs): prefer CPU-only poses for more clips. Poses checked by numbers (hands
+  on brow / face / crown, aim exact), not seen on screen.
 - **C01 character system** (2026-12-16).
   - `src/npc/skin.ts`: ONE shared pedestrian skin per session (`acquireNpcSkin(mobile)` / `releaseNpcSkin()`,
     ref-counted): baked clips + the `NpcUniforms` every pedestrian material shares + `LivePoses`. NpcSystem and the

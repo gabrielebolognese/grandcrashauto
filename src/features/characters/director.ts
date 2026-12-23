@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
-import { C01_CLIPS, clipId, clipLoops } from '../../npc/clips';
+import { C01_CLIPS, CLIP, clipId, clipLoops } from '../../npc/clips';
 import type { CharacterPool } from './CharacterPool';
 import type { CharacterHandle } from './types';
 import { len2, len3 } from '../../npc/nogc';
@@ -14,6 +14,8 @@ const FIGHT = ['jabL', 'jabR', 'jabL', 'hook', 'uppercut', 'kick', 'roundhouse']
 const fighter = (clip: string) => clip === 'fight' || STRIKES.has(clip);
 /** A clip name the director accepts (real clips + 'fight'). */
 const known = (clip: string) => clip === 'fight' || clipId(clip) >= 0;
+/** Command words arrive in lower case: "lookup" → "lookUp" (the clip names' own spelling). */
+const spelled = (w: string): string => (known(w) ? w : (Object.keys(CLIP).find((c) => c.toLowerCase() === w.toLowerCase()) ?? w));
 const TAU = Math.PI * 2;
 const wrap = (a: number) => {
   a = (a + Math.PI) % TAU;
@@ -82,7 +84,7 @@ export class CharDirector {
       case 'spawn':
         return this.spawn(args.slice(1));
       case 'play':
-        return this.playAll(args[1] ?? '');
+        return this.playAll(spelled(args[1] ?? ''));
       case 'aim':
         return this.aim(Number(args[1] ?? 6));
       case 'blast':
@@ -90,7 +92,7 @@ export class CharDirector {
       case 'clear':
         return this.clear();
       case 'clips':
-        return `clips: ${C01_CLIPS.join(' ')} fight (random strikes) · also idle walk run flee talk phone lookAround armsCrossed sit cheer clap jump sway flinch tumble lieBack …`;
+        return `clips: ${C01_CLIPS.join(' ')} fight (random strikes) · also idle walk run flee talk phone lookAround armsCrossed sit cheer clap jump sway flinch tumble lieBack lookUp waveHi shrug duckCover point facepalm …`;
       case 'stats':
       case '': {
         const s = this.pool.stats;
@@ -171,7 +173,7 @@ export class CharDirector {
         if (Number.isFinite(ax) && Number.isFinite(az)) at = { x: ax, z: az };
         i += 2;
       } else if (/^x?\d+$/.test(w)) n = Number(w.replace('x', ''));
-      else if (known(w)) clip = w;
+      else if (known(spelled(w))) clip = spelled(w);
       else return `error: unknown clip "${w}" (char clips lists them)`;
     }
     n = Math.max(1, Math.min(200, n));

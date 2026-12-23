@@ -17,6 +17,27 @@ import { CabinPeople } from './Cabin';
 import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable structure decks
 import { VOID_HOOK } from '../features/god-void/hook'; // T2 hook (T2-N16-b): no ground inside a void
 import type { IRewindable } from '../replay/rewind/types';
+import type { GestureName } from '../npc/gestures';
+
+/** FR-0002: what a gesture faces: a fixed ABSOLUTE point (y = height, NaN = level / the gesture's default), or something live. */
+export type GestureAim = { kind: 'point'; x: number; y: number; z: number } | { kind: 'camera' } | { kind: 'car' } | { kind: 'look' };
+
+declare module '../game/contracts' {
+  interface IWalker {
+    /** FR-0002: why he can't gesture right now (null = he can). */
+    readonly gestureBlock?: string | null;
+    /** FR-0002: play a gesture once (stretched to `seconds`); standing he turns to the aim, walking only the arm / head do. Seconds, 0 = refused. */
+    gesture?(name: GestureName, seconds?: number, aim?: GestureAim | null): number;
+    stopGesture?(): void;
+    readonly gesturing?: GestureName | null;
+  }
+  interface AvatarHandle {
+    gesture?(name: GestureName, seconds?: number): number;
+    stopGesture?(now?: boolean): void;
+    aimGesture?(yawDeg: number, pitchDeg: number): void;
+    readonly gesturing?: boolean;
+  }
+}
 
 declare module '../game/contracts' {
   interface IWalker {
@@ -588,6 +609,86 @@ export class Walker implements IWalker {
     this.avatar?.play(k > 1.2 ? 'hook' : 'jabR', 0.05, 1.25, true);
   }
 
+  // ── FR-0002 · gestures (src/npc/gestures.ts; keys and the `gesture` command in src/features/gestures) ──
+  private gest: GestureName | null = null;
+  private gestAim: GestureAim | null = null;
+  /** It started in first person: he is shown in third person until it ends. */
+  private gestFp = false;
+  /** The camera that drew him last frame (free cam and director included), LOCAL. */
+  private readonly seenFrom = new THREE.Vector3();
+  private seen = false;
+
+  get gesturing(): GestureName | null {
+    return this.gest;
+  }
+
+  get gestureBlock(): string | null {
+    if (this.mode === 'off') return 'only on foot (become foot first)';
+    if (!this.avatar?.gesture || !this.ctx.characters) return 'the characters feature is off';
+    if (this.ragId >= 0 || this.landStage > 0) return 'he is on the ground, wait until he is up';
+    if (this.mode === 'fall' || (this.mode === 'cabin' && this.floating)) return 'he is in the air, wait until he has landed';
+    return null;
+  }
+
+  gesture(name: GestureName, seconds = 0, aim: GestureAim | null = null): number {
+    const a = this.avatar;
+    if (this.gestureBlock || !a?.gesture) return 0;
+    if (!this.seen) {
+      this.seen = true;
+      const main = this.ctx.engine.camera;
+      a.object.onBeforeRender = (_r, _s, cam) => {
+        if (cam === main) this.seenFrom.setFromMatrixPosition(cam.matrixWorld);
+      };
+      this.seenFrom.copy(main.position);
+    }
+    const s = a.gesture(name, seconds);
+    this.gest = name;
+    this.gestAim = aim;
+    if (this.firstPerson) {
+      this.firstPerson = false;
+      this.gestFp = true;
+    }
+    return s;
+  }
+
+  stopGesture(): void {
+    this.avatar?.stopGesture?.();
+  }
+
+  /** Every frame a gesture plays: end it when he falls / is hit, else turn him (standing) and aim the arm and head. */
+  private updateGesture(a: AvatarHandle, sp: number, dt: number): void {
+    if (this.gestureBlock) a.stopGesture?.(true);
+    if (!a.gesturing) {
+      this.gest = null;
+      this.gestAim = null;
+      // free cam / a tracking shot films him in third person: leave it to them
+      if (this.gestFp && (this.ctx.features.photomode?.mode ?? 'off') === 'off') this.firstPerson = true;
+      this.gestFp = false;
+      return;
+    }
+    const aim = this.gestAim;
+    if (!aim || (this.mode === 'cabin' && aim.kind !== 'look' && aim.kind !== 'camera')) return;
+    let yaw: number, pitch = NaN;
+    if (aim.kind === 'look' || this.mode === 'cabin') {
+      yaw = aim.kind === 'camera' ? this.yaw + Math.PI : this.yaw;
+      if (this.gest === 'point') pitch = this.pitch > 0.12 || this.pitch < -0.35 ? this.pitch : 0;
+    } else {
+      const o = this.ctx.origin.offset;
+      const t = aim.kind === 'camera' ? _v.copy(this.seenFrom) : aim.kind === 'car' ? _v.copy(this.ctx.vehicle.state.position) : _v.set(aim.x - o.x, aim.y, aim.z - o.z);
+      const eye = 1.5 * this.sz;
+      t.sub(this.wp);
+      yaw = Math.atan2(t.x, t.z);
+      if (this.upOn) yaw = this.worldToFrameYaw(yaw);
+      if (!Number.isNaN(t.y)) pitch = Math.atan2(t.y - eye, Math.max(0.5, len2(t.x, t.z)));
+    }
+    if (sp <= 0.3 && this.seat < 0) this.bodyYaw = dampAngle(this.bodyYaw, yaw, 9, dt);
+    let rel = Math.atan2(Math.sin(yaw - this.bodyYaw), Math.cos(yaw - this.bodyYaw));
+    // behind him (he walks away from it): the right arm points back over the right side, the head stays ahead (no ±180° flips)
+    if (this.gest === 'point') rel = rel > 1.7 ? rel - 2 * Math.PI : rel;
+    else if (Math.abs(rel) > 2.1) rel = 0;
+    a.aimGesture?.(rel * (180 / Math.PI), pitch * (180 / Math.PI));
+  }
+
   // ── ASK-T2 · Gulliver: the size ray's ME on foot (world modes; the cabin stays ×1) ──
   private sz = 1;
   /** Gulliver: the last giant landing speed (m/s) not yet consumed by the stomp feature (0 = none). */
@@ -742,6 +843,12 @@ export class Walker implements IWalker {
     const { ctx } = this;
     if (!this.active) return;
     this.endRagdoll();
+    if (this.gest) {
+      this.avatar?.stopGesture?.(true);
+      this.gest = this.gestAim = null;
+      if (this.gestFp) this.firstPerson = true;
+      this.gestFp = false;
+    }
     this.mode = 'off';
     this.setHandVisible(false);
     this.visual?.setInteriorVisible?.(false);
@@ -790,6 +897,7 @@ export class Walker implements IWalker {
   }
 
   toggleView(): void {
+    this.gestFp = false; // the player's choice stays after the gesture
     this.firstPerson = !this.firstPerson;
   }
 
@@ -1887,6 +1995,7 @@ export class Walker implements IWalker {
     if (!a) return;
     if (this.ragId >= 0) {
       a.visible = false; // the ragdoll draws the player
+      if (this.gest) this.updateGesture(a, 0, dt);
       return;
     }
     a.visible = !this.firstPerson;
@@ -1910,6 +2019,7 @@ export class Walker implements IWalker {
     const szG = Math.pow(szA, 0.75);
     // C02 cape: hangs still standing, streams behind from a run on (√ curve: 6 m/s ≈ 0.55), falling = full
     a.setCape?.(Math.min(1, Math.sqrt((this.mode === 'fall' ? Math.max(sp, 20) : len3(vx, this.mode === 'cabin' ? 0 : this.wv.y, vz)) / 20)));
+    if (this.gest && this.gestureBlock) this.updateGesture(a, sp, dt); // fell / knocked down: over at once
     // C07: the skydive feature poses the falling body (box position, dive, wingsuit, under the canopy)
     if (this.mode === 'fall' && this.fallHook?.pose?.(a, dt)) {
       a.update(dt);
@@ -1930,6 +2040,7 @@ export class Walker implements IWalker {
     } else if (sp > 2.4 * szG) a.play('run', 0.2, (0.66 * sp) / (2.7 * szA));
     else if (sp > 0.15 * szG) a.play('walk', 0.2, (this.inWater ? 0.7 : 1) * Math.max(0.5, sp / (1.36 * szA)));
     else a.play('idle', 0.3);
+    if (this.gest) this.updateGesture(a, sp, dt);
     if (sp > 0.3 && this.seat < 0 && this.landStage === 0) this.bodyYaw = dampAngle(this.bodyYaw, Math.atan2(vx, vz), 10, dt);
     _m.makeRotationY(this.bodyYaw);
     if (this.mode === 'cabin') {

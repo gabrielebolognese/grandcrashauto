@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1219 · 2026-12-23
+Endpoint version: 1220 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -355,6 +355,7 @@ Hits go through the destruction core: anything that can break, breaks.
 |---|---|
 | `registry` | lists everything registered (features, Become / Spawn / Teleport entries, Codex pages, commands, keys, HUD buttons), each with the feature that owns it |
 | `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
+| `gesture lookup\|wave\|shrug\|flinch\|point\|facepalm [at camera\|car\|blast\|<X Z>\|<place>] [up H] [for S]` | the character on foot (`become foot` first) plays one gesture once (1.4–2 s), then goes back to standing or walking; see "FR-0002 · Gestures" in section 13 |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
 | `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
 | `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
@@ -5055,6 +5056,44 @@ phone ☰ GOD → World.
 Filmable scenes: "Glowing wake" — `night; biolum on; fly prop agl 25; heading 180; wait 3; agl 2; cam chase; wait 20`.
 "Ring of light" — `night; biolum on; fly viper agl 300; bomb; cam director; wait 10` (over the sea). "Glowing river" — `night; biolum on; fly prop over river; cam chase; wait 20`. "Leviathan" —
 `night; biolum on; fly heli agl 40; wait 2; biolum leviathan; cam orbit; wait 30`.
+
+### FR-0002 · Gestures
+
+Short reactions for the character on foot, for storytelling: he looks up at the sky with a hand over his eyes, waves,
+shrugs, ducks and covers his head, points, or drops his face into his hand. **Each plays once, then he goes back to
+standing or walking.** While he walks or runs his legs keep going and only the arm, head and torso act. People within
+22 m look where he looks or points, and look at him when he waves.
+
+| Command | What he does | Lasts |
+|---|---|---|
+| `gesture lookup` | tips his head back, shades his eyes, searches the sky | 2.0 s |
+| `gesture wave` | one arm up, three big sweeps | 1.8 s |
+| `gesture shrug` | both forearms out, a double lift, head tilted | 1.4 s |
+| `gesture flinch` | ducks at once, both arms over his head, peeks out, stands up | 1.6 s |
+| `gesture point` | the right arm shoots out straight, with a second jab | 1.7 s |
+| `gesture facepalm` | the head drops into his hand and shakes slowly | 1.9 s |
+| `gesture stop` | ends it now (0.2 s blend) | |
+
+Options, after the name (`emote` is an alias of `gesture`):
+- `at camera` (whatever films him, free cam included) · `at car` (your car) · `at blast` (the last explosion) ·
+  `at <X Z>` (absolute) · `at <place>` (any place name `teleport` / `target` knows). Standing, he turns to it; walking,
+  only his arm and head do. Without `at`: `point` and `lookup` go straight ahead of him.
+- `up H` with a place or X Z: a point H metres above the ground there (`gesture lookup at 1200 -300 up 400`).
+- `for S`: hold it longer, up to 20 s (`gesture lookup for 5`).
+- `alone`: nobody nearby follows his eyes.
+
+The reply gives the seconds (`gesture shrug at blast: 1.4 s`). A new gesture may cut into the running one (it blends).
+It replies `error: …` when he can't: not on foot, falling, or lying on the ground after a hit. In first person he is
+shown in third person until the gesture ends. A blast or a car that knocks him down ends it.
+State: `gca.json().features.gestures` = `{ playing, last, played }`.
+
+Keys on foot: PC **T** · pad **L3** · phone 👋 **REACT** chip = the next gesture; ☰ / Tab → World → Gestures picks one.
+Pooled people can play the same moves: `char spawn 5 idle; char play shrug` (also `point`, `facepalm`).
+
+**Filmable scene** (vertical, 13 s, `--preroll 4.5`): he strolls down the street, a blast goes off ahead, he ducks,
+points at it, then turns round to the camera and shrugs:
+`director off; autoslowmo off; day; become foot; wait 1; freecam track me behind dist 5 fov 45; hold moveY 0.2 7; wait 6.5; blast medium ahead 60; gesture flinch; wait 2; gesture point at blast; wait 1.9; freecam track me front over 1.5; wait 1.6; gesture shrug at camera; wait 1.6; gesture facepalm`
+Keep blasts 60 m or more away: a closer one throws him, and a gesture then replies with an error (`--strict` stops the take).
 
 ### G01 · God menu
 
@@ -15899,6 +15938,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1220 · 2026-12-23:** The character on foot reacts: look up at the sky, wave, shrug, flinch and cover his head, point, facepalm, each once and also while he walks; people nearby look where he looks. On foot press T (pad L3, phone REACT chip), Tab → World → Gestures, or 'gesture lookup|wave|shrug|flinch|point|facepalm [at camera|car|blast|X Z] [for S]'.
 
 - **v1219 · 2026-12-23:** Free camera tracking shot: it rides beside, behind, in front of or low under your character (or car) while you walk, run or drive. Try 'become foot; freecam track me side dist 5; hold moveY 0.2 12', or F2 then L, or Tab → World → Camera → Tracking shot. 'freecam move' and 'look' work on top; 'hold run' / 'hold jump' are new.
 

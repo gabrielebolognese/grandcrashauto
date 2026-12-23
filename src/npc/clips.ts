@@ -81,6 +81,13 @@ export const CLIP = {
   // T8-N10 Bulwark: holding the ki dome up (legs wide, arms spread up-and-out) and its last-stand kneel
   brace: 57,
   kneel: 58,
+  // FR-0002 gestures of the player on foot (src/npc/gestures.ts): one-shots that start and end standing
+  lookUp: 59,
+  waveHi: 60,
+  shrug: 61,
+  duckCover: 62,
+  point: 63,
+  facepalm: 64,
 } as const;
 export type ClipId = (typeof CLIP)[keyof typeof CLIP];
 export type ClipName = keyof typeof CLIP;
@@ -1707,6 +1714,112 @@ function kneel(t: number, p: Pose): void {
   solveLegIK(p);
 }
 
+// ═════════════════════ FR-0002: gestures (one-shots, readable from 15 m; they start and end standing) ═════════════════════
+/**
+ * Where the live gesture layer (src/npc/gestures.ts) aims lookUp / point, and where waveHi / shrug look: degrees relative
+ * to the body (yaw + = its left, pitch + = up). NaN = the clip's own default, which is also what gets baked.
+ */
+export const gestureAim = { yaw: NaN, pitch: NaN };
+const orDef = (v: number, d: number) => (Number.isNaN(v) ? d : v);
+const lim = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+
+/** Fist from hanging (k = 0) to a CHEST-frame target (k = 1), swinging out in front so it never cuts through the body. */
+function armTo(p: Pose, side: 0 | 1, k: number, x: number, y: number, z: number, px: number, py: number, pz: number, arc = 0.16): void {
+  if (k <= 0.001) return;
+  const s = side === 0 ? 1 : -1;
+  const x0 = s * 0.25, y0 = 0.85, z0 = 0.04;
+  const swing = arc * sin(Math.PI * Math.min(1, k));
+  reach(p, side, x0 + (x - x0) * k + s * swing * 0.4, y0 + (y - y0) * k, z0 + (z - z0) * k + swing, px * k, py * k, pz * k - (1 - k));
+}
+/** armTo() with the target given on the HEAD (rest-model coords: eyes y 1.655, face z 0.12), following its nod / turn. */
+function armToHead(p: Pose, side: 0 | 1, k: number, x: number, y: number, z: number, px: number, py: number, pz: number, arc = 0.16): void {
+  const h = PIVOTS[BONE.Head], b = BONE.Head * 3;
+  _eb.set(p.r[b] * D2R, p.r[b + 1] * D2R, p.r[b + 2] * D2R, 'ZXY');
+  _rt.set(x - h[0], y - h[1], z - h[2]).applyEuler(_eb);
+  armTo(p, side, k, _rt.x + h[0], _rt.y + h[1], _rt.z + h[2], px, py, pz, arc);
+}
+
+/** Head tips back to the sky, the right hand comes up to shade the eyes, a slow search left and right. 2 s. */
+function lookUp(t: number, p: Pose): void {
+  idle(t, p, 0.35);
+  const u = win(0, 0.4, 1.6, 2, t);
+  const up = lim(orDef(gestureAim.pitch, 40), 8, 72) * u;
+  const yaw = lim(orDef(gestureAim.yaw, 0), -75, 75) * u;
+  p.add(BONE.Spine, -0.12 * up, 0.1 * yaw, 0).add(BONE.Chest, -0.2 * up, 0.25 * yaw, 0);
+  p.set(BONE.Head, 2 * (1 - u) - 0.68 * up, 0.65 * yaw + 9 * u * sin(TAU * 0.8 * (t - 0.4)), 0);
+  armToHead(p, 1, win(0.15, 0.6, 1.45, 1.92, t), -0.06, 1.715, 0.165, -1, -0.45, 0.35);
+}
+
+/** One big friendly wave: arm up, three sweeps, down. 1.8 s. */
+function waveHi(t: number, p: Pose): void {
+  idle(t, p, 0.4);
+  const k = win(0, 0.32, 1.42, 1.8, t);
+  const w = sin(TAU * 2.6 * (t - 0.32)) * win(0.2, 0.4, 1.35, 1.5, t);
+  const yaw = lim(orDef(gestureAim.yaw, 0), -70, 70);
+  p.add(BONE.Chest, -2 * k, 0.2 * yaw * k, -3 * k);
+  p.set(BONE.Head, 2 - 5 * k, (0.7 * yaw - 4) * k, 5 * k);
+  p.root[1] += 0.008 * Math.abs(w);
+  armTo(p, 1, k, -0.43 + 0.13 * w, 1.84 - 0.03 * Math.abs(w), 0.14, -1, -0.6, 0);
+}
+
+/** "Don't ask me": elbows in, forearms out and up, a double lift, head tilted. 1.4 s. */
+function shrug(t: number, p: Pose): void {
+  idle(t, p, 0.3);
+  const k = win(0, 0.24, 0.98, 1.4, t);
+  const b = win(0.16, 0.32, 0.42, 0.56, t) + win(0.52, 0.68, 0.92, 1.15, t);
+  const yaw = lim(orDef(gestureAim.yaw, 0), -70, 70);
+  p.add(BONE.Spine, -2 * k).add(BONE.Chest, 3 * b, 0.2 * yaw * k, 0);
+  p.set(BONE.Head, 2 + 5 * b, (0.7 * yaw - 7) * k, 11 * k);
+  p.root[1] += 0.012 * b;
+  const y = 1.13 + 0.09 * b;
+  armTo(p, 0, k, 0.5, y, 0.2, 0.55, -1, -0.45, 0.06);
+  armTo(p, 1, k, -0.5, y, 0.2, -0.55, -1, -0.45, 0.06);
+}
+
+/** Startled: ducks at once, both arms over the head, trembles, then peeks out and stands up. 1.6 s. */
+function duckCover(t: number, p: Pose): void {
+  const k = sstep(0, 0.16, t) * (1 - sstep(1.12, 1.58, t));
+  const peek = win(0.85, 1.05, 1.15, 1.5, t);
+  const tr = sin(TAU * 8 * t) * k;
+  stand(p);
+  p.setRoot(0, HIP_H - 0.2 * k + 0.004 * tr, -0.05 * k);
+  p.set(BONE.Pelvis, 14 * k).set(BONE.Spine, 18 * k + 0.8 * tr).set(BONE.Chest, 14 * k);
+  p.set(BONE.Head, 2 + 24 * k - 26 * peek, 14 * peek, 0);
+  const a = sstep(0, 0.16, t) * (1 - sstep(1.05, 1.55, t));
+  armToHead(p, 0, a, 0.07, 1.79, 0, 0.55, -0.1, 1, 0.24);
+  armToHead(p, 1, a, -0.07, 1.8, 0.02, -0.55, -0.1, 1, 0.24);
+  p.ankle(0, AY, -0.004 + 0.09 * k).ankle(1, AY, -0.004 - 0.05 * k);
+  solveLegIK(p);
+}
+
+/** "There!": the right arm shoots out straight at the target with a second jab, the head follows. 1.7 s. */
+function point(t: number, p: Pose): void {
+  idle(t, p, 0.3);
+  const k = win(0, 0.28, 1.25, 1.7, t);
+  const yaw = lim(orDef(gestureAim.yaw, 0), -110, 55);
+  const el = lim(orDef(gestureAim.pitch, 5), -55, 80);
+  p.add(BONE.Spine, 2 * k, 0.1 * yaw * k, 0).add(BONE.Chest, (3 - 0.12 * el) * k, (6 + 0.25 * yaw) * k, 0);
+  p.set(BONE.Head, 2 - 0.5 * el * k, (0.5 * yaw - 5) * k, 0);
+  const len = ARM_A + ARM_B - 0.004 - 0.12 * win(0.42, 0.54, 0.56, 0.68, t);
+  const a = yaw * D2R, e = el * D2R;
+  _v.setFromMatrixPosition(fkPose(p)[BONE.UArmR]);
+  const x = _v.x + sin(a) * cos(e) * len, y = _v.y + sin(e) * len, z = _v.z + cos(a) * cos(e) * len;
+  toBoneFrame(p, BONE.Chest, x, y, z, -0.4, -1, 0);
+  armTo(p, 1, k, _rt.x, _rt.y, _rt.z, _rp.x, _rp.y, _rp.z, 0.1);
+}
+
+/** Facepalm: the hand comes up, the head drops into it, a slow shake of the head, a sigh. 1.9 s. */
+function facepalm(t: number, p: Pose): void {
+  idle(t, p, 0.3);
+  const k = win(0.02, 0.42, 1.38, 1.88, t);
+  const d = win(0.3, 0.5, 1.35, 1.85, t);
+  const sigh = win(0.6, 0.95, 1.15, 1.5, t);
+  p.add(BONE.Spine, 5 * d + 2 * sigh).add(BONE.Chest, 7 * d + 2 * sigh);
+  p.set(BONE.Head, 2 - 5 * win(0, 0.2, 0.26, 0.4, t) + 22 * d, 8 * sin(TAU * 1.15 * (t - 0.55)) * win(0.5, 0.7, 1.2, 1.45, t), 0);
+  p.root[1] -= 0.008 * d;
+  armToHead(p, 1, k, -0.012, 1.672, 0.158, -0.6, -1, 0.3);
+}
+
 function defs(): ClipDef[] {
   const hopL = buildHopL();
   const jab = buildJab();
@@ -1771,6 +1884,12 @@ function defs(): ClipDef[] {
     { id: CLIP.powerBurst, name: 'powerBurst', duration: 0.9, loop: false, fps: 30, fn: buildPowerBurst() },
     { id: CLIP.brace, name: 'brace', duration: 2, loop: true, fps: 15, fn: brace },
     { id: CLIP.kneel, name: 'kneel', duration: 2, loop: true, fps: 15, fn: kneel },
+    { id: CLIP.lookUp, name: 'lookUp', duration: 2, loop: false, fps: 20, fn: lookUp },
+    { id: CLIP.waveHi, name: 'waveHi', duration: 1.8, loop: false, fps: 24, fn: waveHi },
+    { id: CLIP.shrug, name: 'shrug', duration: 1.4, loop: false, fps: 20, fn: shrug },
+    { id: CLIP.duckCover, name: 'duckCover', duration: 1.6, loop: false, fps: 30, fn: duckCover },
+    { id: CLIP.point, name: 'point', duration: 1.7, loop: false, fps: 20, fn: point },
+    { id: CLIP.facepalm, name: 'facepalm', duration: 1.9, loop: false, fps: 20, fn: facepalm },
   ];
 }
 

@@ -4,6 +4,8 @@ import type { Appearance } from './appearance';
 import { CLIP, type ClipInfo } from './clips';
 import { makeNpcDepthMaterial, makeNpcMaterial, npcExtraW, type NpcUniforms } from './material';
 import { buildHero, EXT } from './model';
+import { GestureLayer, type GestureName } from './gestures';
+import { peekNpcSkin } from './skin';
 
 /**
  * The player's on-foot character (walking in plane cabins, falling, on the ground): one hero-LOD instance of the
@@ -31,6 +33,9 @@ export class Avatar implements AvatarHandle {
   private col0: THREE.InstancedBufferAttribute;
   private col1: THREE.InstancedBufferAttribute;
   private extra: THREE.InstancedBufferAttribute;
+  /** FR-0002: the gesture layered on the clips (a live skin row while one plays, -1 = none taken). */
+  private readonly layer = new GestureLayer();
+  private row = -1;
 
   constructor(private clips: ClipInfo[], uniforms: NpcUniforms, private app: Appearance) {
     const g = buildHero();
@@ -162,6 +167,28 @@ export class Avatar implements AvatarHandle {
     this.wB = 0;
   }
 
+  /** FR-0002: play a gesture over the current clip (needs the characters feature: it uploads the live rows). Seconds it lasts. */
+  gesture(name: GestureName, seconds = 0): number {
+    return this.layer.start(name, seconds);
+  }
+  stopGesture(now = false): void {
+    this.layer.stop(now);
+    if (now) this.dropRow();
+  }
+  get gesturing(): boolean {
+    return this.layer.active;
+  }
+  /** Where it points / looks, degrees from the body (yaw + = left, pitch + = up); NaN = the gesture's own default. */
+  aimGesture(yawDeg: number, pitchDeg: number): void {
+    this.layer.yaw = yawDeg;
+    this.layer.pitch = pitchDeg;
+  }
+  private dropRow(): void {
+    if (this.row < 0) return;
+    peekNpcSkin()?.live.release(this.row);
+    this.row = -1;
+  }
+
   setFill(level: number): void {
     this.fill.value = level;
   }
@@ -182,6 +209,16 @@ export class Avatar implements AvatarHandle {
     a[3] = this.wB;
     this.rows(this.wB > 0.002 ? this.clipB : this.clipA, this.wB > 0.002 ? this.tB : this.tA, b);
     b[3] = 1; // fully faded in
+    if (this.layer.active) {
+      const skin = peekNpcSkin();
+      const world = this.layer.evaluate(this.clipA, this.tA, this.clipB, this.tB, this.wB, dt);
+      if (world && skin && this.row < 0) this.row = skin.live.acquire();
+      if (world && skin && this.row >= 0) {
+        skin.live.write(this.row, world);
+        a[0] = -(this.row + 1);
+        a[1] = a[2] = a[3] = 0;
+      } else if (!world) this.dropRow();
+    }
     this.animA.needsUpdate = true;
     this.animB.needsUpdate = true;
   }
@@ -214,6 +251,7 @@ export class Avatar implements AvatarHandle {
   }
 
   dispose(): void {
+    this.dropRow();
     this.object.geometry.dispose();
     (this.object.material as THREE.Material).dispose();
     this.object.customDepthMaterial?.dispose();

@@ -1651,6 +1651,25 @@ export class NpcSystem implements INpcSystem {
     }
   }
 
+  /**
+   * FR-0002 · the player looks up / points / waves: people within radius of (x, z) look at the point too (LOCAL).
+   * Dynamic NPCs only (heads; nobody stops walking). Returns how many.
+   */
+  stare(x: number, z: number, radius: number, at: { x: number; y: number; z: number }, seconds: number): number {
+    let count = 0;
+    for (const n of this.npcs) {
+      if (!n.active || n.st === S.Knocked || n.st === S.Settle || n.st === S.Ragdoll) continue;
+      if (len2(n.x - x, n.z - z) >= radius) continue;
+      n.lookX = at.x;
+      n.lookY = at.y;
+      n.lookZ = at.z;
+      n.lookT = Math.max(n.lookT, seconds);
+      n.rubber = Math.max(n.rubber, seconds - 0.4);
+      count++;
+    }
+    return count;
+  }
+
   createAvatar(): Avatar | null {
     if (!this.uniforms || !this.clips.length) return null;
     // C02: the customised look when one is set (?char=, the customizer's saved choice)
