@@ -228,6 +228,8 @@ registerAgentCommand(
 registerAgentCommand(
   'board',
   (args, _raw, ctx) => {
+    // T8 hook (FR-0004): `board parked <nearest|car|truck|jet>`: the character on foot climbs into something parked
+    if (args[0] === 'parked') return ctx.features.boarding?.command(args.slice(1)) ?? 'error: the boarding feature is off';
     const sky = ctx.skyTraffic;
     if (!sky) return 'error: no sky traffic';
     const k = args[0] ?? 'nearest';
@@ -247,7 +249,7 @@ registerAgentCommand(
     }
     return sky.board(id);
   },
-  'board nearest | <plane #> | <type> — take a sky plane\'s controls: it leaves the sky and you fly it from its exact altitude, heading and speed (from the car, on foot, as the hero or from another plane)',
+  'board parked <nearest|car|truck|jet|plane|<type>> [run] | stop — on foot: climb into something parked, door / ladder and all, then drive / fly it (FR-0004) · board nearest | <plane #> | <type> — take a sky plane\'s controls: it leaves the sky and you fly it from its exact altitude, heading and speed (from the car, on foot, as the hero or from another plane)',
   { feature: NAME },
 );
 

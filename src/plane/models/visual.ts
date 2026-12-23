@@ -315,6 +315,24 @@ export class PlaneVisualImpl implements PlaneVisual {
   }
 
   /** Walking inside: every cabin interior visible (else only torn-open ones / the prop's open cabin). */
+  // T8 hook (FR-0004): the canopy lifts on its rear hinge (0 shut … 1 open; the parts draw instead of the merged mesh)
+  private canopyK = 0;
+  setCanopy(k: number): boolean {
+    const r = this.rtByName.get('canopy');
+    if (!r || this.broken || r.info.object.parent !== this.root) return false;
+    const o = r.info.object, orig = this.original.get(o)!, b = r.info.boxCenter, h = r.info.halfExtents;
+    this.canopyK = Math.min(1, Math.max(0, k));
+    o.quaternion.setFromAxisAngle(_v.set(1, 0, 0), -0.72 * this.canopyK);
+    // about the rear lower edge (root space): p' = hinge + R (p − hinge)
+    const hy = b.y - h.y, hz = b.z - h.z;
+    o.position.set(0, orig.pos.y - hy, orig.pos.z - hz).applyQuaternion(o.quaternion);
+    o.position.x = orig.pos.x;
+    o.position.y += hy;
+    o.position.z += hz;
+    this.applyLod();
+    return true;
+  }
+
   private interiorsOn = false;
   setInteriorVisible(on: boolean): void {
     this.interiorsOn = on;
@@ -491,6 +509,7 @@ export class PlaneVisualImpl implements PlaneVisual {
     for (const v of U.uStore.value) v.set(0, 0, 0, 0);
     this.damaged = [false, false, false, false];
     this.broken = false;
+    this.canopyK = 0;
     for (const f of this.flames) {
       f.mesh.visible = false;
       f.level = 0;
@@ -596,7 +615,7 @@ export class PlaneVisualImpl implements PlaneVisual {
     let allShown = true;
     for (const r of this.rt) if (!r.info.object.visible) allShown = false;
     const lods = this.tpl.mergedLods;
-    const useMerged = intact && allShown && (this.lod === 2 || !!lods);
+    const useMerged = intact && allShown && this.canopyK === 0 && (this.lod === 2 || !!lods);
     const anyLight = this.lightsOn.nav || this.lightsOn.strobe || this.lightsOn.beacon || this.lightsOn.landing;
     const mode = `${this.lod}|${useMerged}|${intact}|${anyLight}`;
     if (!force && mode === this.appliedMode) return;

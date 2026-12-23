@@ -30,6 +30,8 @@ const FILTER = groups(G.ALL, G.WORLD | G.PROP | G.PARKED | G.PLAYER | G.NPC | G.
 
 export class AutoWalk {
   active = false;
+  /** +1 per start: whose walk it is. */
+  serial = 0;
   /** How the last walk ended (the feature reads it, then sets null). */
   ended: AutoWalkEnd | null = null;
   /** Metres to the goal (straight line). */
@@ -86,6 +88,7 @@ export class AutoWalk {
     this.yaw = this.want = heading;
     this.open = true;
     this.active = true;
+    this.serial++;
     this.ended = null;
     this.armed = false;
     this.side = 0;

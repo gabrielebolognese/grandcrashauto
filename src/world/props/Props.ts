@@ -43,6 +43,7 @@ interface Geyser {
  *  - Night: NightLights (lamp emissive via uNight in the shader, glow sprites, fake light pools, pooled PointLights).
  *  - Disturbed items respawn at their spot once far away and out of view; floating-origin aware.
  */
+const _carCol = new THREE.Color();
 export class Props implements IProps {
   readonly name = 'props';
   private store = new ItemStore();
@@ -500,6 +501,36 @@ export class Props implements IProps {
   itemLabel(i: number): string {
     const def = i >= 0 && i < this.store.n ? kinds()[this.store.kind[i]] : undefined;
     return !def ? 'prop' : def.car ? 'car' : def.name;
+  }
+
+  // T8 hook (FR-0004): the character on foot takes a parked city car (it leaves the street: takeCar)
+  nearestCar(x: number, z: number, r: number, out: { i: number; x: number; y: number; z: number; yaw: number; model: string; color: number }): boolean {
+    const s = this.store, K = kinds();
+    let best = r * r, at = -1;
+    for (let i = s.nProps; i < s.n; i++) {
+      if (s.kind[i] < 0 || s.flags[i] & (F.HIDDEN | F.GLASS | F.SIZED) || s.inst[i * 4 + 1] > 0.05) continue;
+      const dx = s.pos[i * 3] - x, dz = s.pos[i * 3 + 2] - z, d = dx * dx + dz * dz;
+      if (d >= best) continue;
+      const q = i * 4;
+      if (1 - 2 * (s.quat[q] * s.quat[q] + s.quat[q + 2] * s.quat[q + 2]) < 0.9) continue; // on its side
+      best = d;
+      at = i;
+    }
+    if (at < 0) return false;
+    const q = at * 4, qx = s.quat[q], qy = s.quat[q + 1], qz = s.quat[q + 2], qw = s.quat[q + 3];
+    out.i = at;
+    out.x = s.pos[at * 3];
+    out.y = s.pos[at * 3 + 1];
+    out.z = s.pos[at * 3 + 2];
+    out.yaw = Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
+    out.model = K[s.kind[at]].name.slice(4); // 'car:<model>'
+    out.color = _carCol.fromArray(s.tint, at * 3).getHex();
+    return true;
+  }
+  takeCar(i: number): void {
+    if (i < this.store.nProps || i >= this.store.n) return;
+    this.lockedHidden[i] = 1;
+    this.applyDensity();
   }
 
   itemAlive(i: number): boolean {

@@ -1001,6 +1001,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.lightsDirty = true;
   }
 
+  // T8 hook (FR-0004): the character on foot opens a door and gets in (src/features/boarding)
+  boardDoor(side: 1 | -1, out: THREE.Box3): PanelName | null {
+    const name = this.active && !this.state.exploded ? this.panels.doorAt(side, 9) : null; // the front one
+    return name && this.panels.boundsOf(name, out) ? name : null;
+  }
+  poseDoor(name: PanelName, k: number): boolean {
+    return this.active && this.panels.pose(name, k);
+  }
+
   private updateWheelbase(): void {
     const wp = this.visual?.dims.wheelPositions;
     if (wp && wp.length > 4) {

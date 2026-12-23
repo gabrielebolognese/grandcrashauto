@@ -196,6 +196,8 @@ export interface PlaneVisual {
   /** P03: is that hardpoint's store on the jet (true for unknown names)? Cook-offs count only these. */
   storeShown?(hardpoint: string): boolean;
   setEngineDamaged(index: number, damaged: boolean): void;
+  /** FR-0004 (T8): lift a jet's canopy on its rear hinge, 0 shut … 1 open; false = no canopy (repair() shuts it). */
+  setCanopy?(k: number): boolean;
   setLights(l: { nav: boolean; strobe: boolean; beacon: boolean; landing: boolean }): void;
   setInstruments(i: PlaneInstruments): void;
   /** Show the torn caps of a broken joint. */

@@ -30,6 +30,7 @@ class WalkToSystem implements FeatureSystem {
   private to = '';
   private enter = false;
   private last: AutoWalkEnd | null = null;
+  private serial = -1;
 
   constructor(private readonly ctx: GameContext) {}
 
@@ -38,6 +39,11 @@ class WalkToSystem implements FeatureSystem {
   update(): void {
     const a = this.ctx.walker.auto;
     if (!a?.ended) return;
+    if (a.serial !== this.serial) {
+      // someone else sent him and reads how it ended (board parked …)
+      this.enter = false;
+      return;
+    }
     const why = (this.last = a.ended);
     a.ended = null;
     this.ctx.events.emit('walkto.end', { why, to: this.to });
@@ -133,6 +139,7 @@ class WalkToSystem implements FeatureSystem {
     this.last = null;
     const v = pace * Math.pow(w.sizeScale ?? 1, 0.75);
     a.start(goal, pace, d > 0.05 ? Math.atan2(dx, dz) : (w.worldYaw ?? 0));
+    this.serial = a.serial;
     return `${pace > 2.4 ? 'run' : 'walk'} to ${name}: ${d.toFixed(1)} m, about ${(d / v + v / 4.5).toFixed(1)} s (X ${goal.x.toFixed(1)} Z ${goal.z.toFixed(1)})`;
   }
 

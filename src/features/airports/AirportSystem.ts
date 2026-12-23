@@ -84,6 +84,8 @@ export interface AirportsApi {
    * frame). Without a worker: one cell per call on the main thread (bounded hitch).
    */
   prefetchCells(cells: readonly number[]): boolean;
+  /** FR-0004 (T8): every intact plane standing at a loaded airport; take() flies it from its stand, no fade; ok() = still there. */
+  forEachParked?(fn: (type: PlaneTypeId, visual: PlaneVisual, take: () => boolean, ok: () => boolean) => void): void;
 }
 
 interface StaticPlane {
@@ -1133,6 +1135,15 @@ export class AirportSystem implements FeatureSystem, AirportsApi {
     if (!best) return `error: no parked ${typeIn} at a loaded airport (go near one first: airport go nearest)`;
     if (this.ctx.game.state !== 'driving') this.ctx.game.play();
     return this.boardStatic(best, true) ? `boarding the parked ${best.visual?.name ?? best.type} (${Math.round(bd)} m away)` : 'error: the plane system is busy';
+  }
+
+  // T8 hook (FR-0004): the character on foot climbs into a plane on its stand
+  forEachParked(fn: (type: PlaneTypeId, visual: PlaneVisual, take: () => boolean, ok: () => boolean) => void): void {
+    for (const rt of this.sites.values())
+      for (const sp of rt.statics) {
+        const v = sp.visual;
+        if (v && !sp.hidden && !sp.destroyed) fn(sp.type, v, () => this.boardStatic(sp, false), () => sp.visual === v && !sp.hidden && !sp.destroyed);
+      }
   }
 
   /** Board a static plane: the plane system's record of that type moves here and the flight starts on the stand. */

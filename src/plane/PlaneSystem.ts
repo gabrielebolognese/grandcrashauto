@@ -2321,6 +2321,17 @@ export class PlaneSystem implements IPlaneSystem {
     this.parking = false;
   }
 
+  // T8 hook (FR-0004): the character on foot climbs into a parked plane (src/features/boarding)
+  parkedPlane(type: PlaneTypeId): PlaneVisual | null {
+    const rec = this.parked.get(type);
+    return rec && !rec.occupied && rec.body && rec.visual.root.parent ? rec.visual : null;
+  }
+  boardParked(type: PlaneTypeId): boolean {
+    if (this.busy || !this.parkedPlane(type)) return false;
+    this.startFlight(type, 'parked');
+    return this.active && this.type === type;
+  }
+
   /** World position of a parked plane (spawn handles), or null. */
   parkedPosition(type: PlaneTypeId): THREE.Vector3 | null {
     const rec = this.parked.get(type);

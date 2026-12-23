@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1221 · 2026-12-23
+Endpoint version: 1222 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -233,6 +233,7 @@ With the stick centred, the assists hold the flight path and keep the wings leve
 |---|---|
 | `traffic` · `traffic 50` · `traffic count` · `traffic density 0..3` | the nearest 20 (or 50) sky planes of any tier: #number (`*` = a real plane now), type · flight · destination, people on board, height, heading, speed, distance · the totals · sky density off / light / normal / busy / holiday (P04) |
 | `board nearest` · `board 3` · `board jumbo` | take that sky plane's controls at its altitude and speed (P04) |
+| `board parked <nearest\|car\|truck\|jet\|plane\|<type>> [run]` | on foot: he walks to a parked one, opens the door or climbs the ladder, gets in and has the controls (FR-0004) |
 | `sites` | lists the turrets: id, kind, missiles ready |
 | `shoot nearest` · `shoot 3` | into the control room of the best turret (the nearest ready one, or `from twin|quad|octo|nuke` or a turret id), aimed and locked, and fires. Options: `2` (missiles) · `all` (salvo) · `spread` (different spots) · `aim nose|front|middle|rear|tail|left|right|engine` (where the first one hits). The camera rides behind the first missile, then watches the plane go down |
 | `shoot` (already in a control room) | fires again with the same rule |
@@ -357,6 +358,7 @@ Hits go through the destruction core: anything that can break, breaks.
 | `become <id>` | become anything registered, at the same place, speed and height: `become car`, `become plane.jumbo` (planes appear at least 120 m up at cruise speed), `become foot` (you step out of the car, or jump out of the plane and skydive; on foot `explode` is a self-destruct blast that throws you into the air, `interact` next to your car gets you back in), later `become hero` … Options `agl 300`, `speed 90`. `become` alone lists the ids |
 | `gesture lookup\|wave\|shrug\|flinch\|point\|facepalm [at camera\|car\|blast\|<X Z>\|<place>] [up H] [for S]` | the character on foot (`become foot` first) plays one gesture once (1.4–2 s), then goes back to standing or walking; see "FR-0002 · Gestures" in section 13 |
 | `walk to <X Z>\|ahead N\|car\|camera\|<place> [run] [enter]` · `walk stop` | the character on foot walks there by himself (1.5 m/s, `run` 5), goes round obstacles and stops; the reply gives the seconds; see "FR-0003 · Walk to" in section 13 |
+| `board parked <nearest\|car\|truck\|jet\|plane\|<type>> [run] [wave]` · `board parked stop` | the character on foot climbs into something parked: door, truck cab, jet ladder and canopy, or airstairs; then he has the controls. The reply gives the seconds; see "FR-0004 · Get in" in section 13 |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
 | `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
 | `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
@@ -5130,6 +5132,52 @@ Without commands: Tab / GOD / ☰ → World → Walk by himself (20 m ahead · r
 **Filmable scene** (vertical, 16 s, `--preroll 3`): he walks away down the street, a blast goes off ahead, he looks,
 then runs back to his car and gets in:
 `director off; autoslowmo off; day; become foot; wait 1; freecam track me behind dist 5 fov 45; walk to ahead 9; wait 7.5; blast medium ahead 70; gesture flinch; wait 2; gesture point at blast; wait 1.8; walk to car run; freecam track me front over 1.5; wait 4; freecam off; walk to car enter`
+
+### FR-0004 · Get in
+
+The character on foot **climbs into something parked** and then has its controls, instead of the instant swap of
+`become`. He walks up by himself, then:
+
+- **car**: beside the front door, hand on the handle, the door swings open, he sits down, it shuts, he drives.
+- **truck, bus, fire engine**: the same, with a climb up to the cab.
+- **jet**: a yellow ladder drops from the cockpit, the canopy lifts, he climbs rung by rung, swings over the sill into the
+  seat, the canopy closes, he flies. The ladder falls over when the jet rolls away.
+- **airliner, jumbo, private jet**: up the airstairs, the door opens, he goes in, it shuts, he flies. `wave` = he turns
+  round at the top and waves first. The stairs stay behind for about 25 s.
+
+On foot only (`become foot; wait 1` first), outside, at his normal size.
+
+| Command | What he gets into |
+|---|---|
+| `board parked nearest` | whatever stands nearest: car, truck or plane |
+| `board parked car` · `truck` · `jet` · `plane` | the nearest one of that kind (`truck` = trucks, pickups, buses, ambulances, fire engines) |
+| `board parked viper` · `airliner` · `jumbo` · `bizjet` … | that plane type, on its stand |
+| `board parked boxtruck` | that vehicle by its `spawn fleet.<id>` name |
+| `board parked my car` | your own car, with the door |
+| `… run` · `… wave` | he runs there (5 m/s, else 1.5) · he waves from the top of the airstairs |
+| `board parked stop` | called off, he stays outside |
+
+It looks up to 250 m around him. The reply gives the name, the distance and the whole time in game seconds, for `wait`:
+`walks to the Haulwell 7.5 12 m away and gets in: about 13.4 s, then he has the controls`.
+
+- Put one there: `spawn fleet.boxtruck ahead 15`, `spawn fleet.sedan ahead 12`. Jets and airliners stand at airports.
+- Cars and trucks: what he gets into becomes your vehicle (same place, size and paint). The car you had nearby stays
+  parked where it is.
+- `freecam track me side` films him going in. Give the camera back with `freecam off` when he has the controls.
+- It ends early when he is knocked down, when you take the stick or W A S D, or when he cannot get to the door.
+- Not for: moving traffic, bikes, trailers, wrecks, vehicles on their side. `board nearest` (without `parked`) is still
+  "take over a plane in the sky". `become` is still the instant swap.
+- State: `gca.json().features.boarding` = `{ phase: "walking there" | "getting in" | null, into, inReach, last: { name, ok,
+  why } }`.
+
+Without commands: on foot beside one press F (pad: the get-in button, phone: 🚪 GET IN), or Tab / GOD / ☰ → World → Get in.
+Your own car on F is still the quick way in.
+
+**Filmable scene** (vertical, `--preroll 4`): he walks to a truck, climbs into the cab and drives off:
+`director off; autoslowmo off; day; become foot; wait 1; spawn fleet.boxtruck ahead 14; wait 2; freecam track me side dist 6 fov 50; board parked truck; wait 15; freecam off; gas 5; wait 5`
+
+With a jet, near an airport stand: `board parked jet` in place of the truck, then `wait` the seconds of the reply,
+`freecam off; throttle max`.
 
 ### G01 · God menu
 
@@ -15974,6 +16022,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1222 · 2026-12-23:** On foot your character climbs into a parked car, truck, jet or airliner for real: the door opens, or a ladder drops and the canopy lifts, he sits down, it shuts, and you have the controls. Walk up to one and press F (phone: GET IN), Tab → World → Get in, or 'board parked <nearest|car|truck|jet|plane> [run]'.
 
 - **v1221 · 2026-12-23:** The character on foot walks or runs to a spot by himself, goes round what is in the way and stops there, no held keys. On foot: Tab → World → Walk by himself (20 m ahead, run 40 m, to my car and in), or 'walk to <X Z | ahead N | car | camera | place> [run]; walk stop'.
 

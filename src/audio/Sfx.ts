@@ -2156,6 +2156,30 @@ export class Sfx {
     this.noise(v, d, t + 0.2, 'white', 'bandpass', 2400, 1600, 2, 0.25, 0.002, 0.06);
   }
 
+  /** FR-0004 · getting in: a door handle + the door opening, a door falling shut, a ladder rung, a canopy's motor, its latch. */
+  boarding(kind: 'open' | 'shut' | 'rung' | 'canopy' | 'latch', pos: Vec3Like): void {
+    const v = this.voice('sfx', 4, pos, { send: 0.12, ref: 5, maxDist: 120 });
+    if (!v) return;
+    this.count('boarding');
+    const t = this.now + 0.003;
+    const d = v.out;
+    if (kind === 'open') {
+      this.noise(v, d, t, 'white', 'bandpass', 2600, 1800, 3, 0.22, 0.002, 0.05);
+      this.noise(v, d, t + 0.07, 'brown', 'lowpass', 620, 300, 0.8, 0.4, 0.003, 0.09);
+      this.osc(v, d, t + 0.16, 'sawtooth', 230, 300, 0.3, 0.035, 0.05, 0.2, 0.1);
+    } else if (kind === 'shut' || kind === 'latch') {
+      const a = kind === 'shut' ? 0.75 : 0.45;
+      this.noise(v, d, t, 'brown', 'lowpass', 520, 160, 0.8, a, 0.002, 0.16);
+      this.noise(v, d, t + 0.015, 'white', 'bandpass', 2100, 1300, 2.5, a * 0.35, 0.002, 0.05);
+    } else if (kind === 'rung') {
+      this.osc(v, d, t, 'triangle', 520 + Math.random() * 90, 470, 0.05, 0.1, 0.002, 0.12);
+      this.noise(v, d, t, 'white', 'bandpass', 3100, 2200, 3, 0.1, 0.002, 0.04);
+    } else {
+      this.osc(v, d, t, 'sawtooth', 150, 330, 0.35, 0.05, 0.06, 0.5, 0.5);
+      this.noise(v, d, t, 'pink', 'bandpass', 1500, 2100, 4, 0.12, 0.08, 0.5, 0.5);
+    }
+  }
+
   /** Blink: a short reverse "fwip" and a glassy ping. */
   heroBlink(pos: Vec3Like): void {
     const v = this.voice('sfx', 7, pos, { send: 0.35, ref: 16, maxDist: 900 });

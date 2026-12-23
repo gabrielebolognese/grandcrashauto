@@ -82,6 +82,7 @@ export class Panels {
   /** (Re)read the panels of a visual: all shut, homes = the parts' current (pristine) transforms. */
   attach(visual: CarVisual | null): void {
     this.visual = visual;
+    this.hand = null;
     this.list.length = 0;
     this.openMask = this.goneMask = 0;
     if (!visual) return;
@@ -199,6 +200,29 @@ export class Panels {
     return true;
   }
 
+  // T8 hook (FR-0004): a door opened by hand (the character gets in): k 0 shut … 1 open, no swing physics meanwhile
+  private hand: PanelName | null = null;
+  pose(name: PanelName, k: number): boolean {
+    const p = this.find(name);
+    if (!p || p.state === 2 || !p.obj || !this.visual || p.obj.parent !== this.visual.root) return false;
+    this.hand = k > 0 ? name : null;
+    p.state = k > 0 ? 1 : 0;
+    p.angle = Math.min(1, Math.max(0, k)) * this.max(p) * 0.92;
+    p.vel = p.ripT = p.slamT = 0;
+    const bit = 1 << PANEL_NAMES.indexOf(name);
+    this.openMask = k > 0 ? this.openMask | bit : this.openMask & ~bit;
+    this.apply(p);
+    return true;
+  }
+  /** T8 hook (FR-0004): the panel's bounds at home, root frame. */
+  boundsOf(name: PanelName, out: THREE.Box3): boolean {
+    const p = this.find(name);
+    if (!p || p.state === 2 || !p.obj || !localBounds(p.obj, out)) return false;
+    out.min.multiply(p.obj.scale).add(p.homeP);
+    out.max.multiply(p.obj.scale).add(p.homeP);
+    return true;
+  }
+
   private spring(p: Panel, kick: number): void {
     p.state = 1;
     p.angle = Math.max(p.angle, this.ajar(p) * 1.5);
@@ -244,7 +268,7 @@ export class Panels {
     const vF = f.vF;
     const v2 = vF * Math.abs(vF);
     for (const p of this.list) {
-      if (p.state !== 1) continue;
+      if (p.state !== 1 || p.name === this.hand) continue; // T8 hook (FR-0004): held by hand
       if (!p.obj || !this.visual || p.obj.parent !== this.visual.root) {
         this.markGone(p.name);
         continue;
@@ -320,6 +344,7 @@ export class Panels {
 
   /** All shut again (reset / repair, after the visual took its detached parts back): parts back home. */
   reset(): void {
+    this.hand = null;
     for (const p of this.list) {
       if (p.obj && this.visual && p.obj.parent === this.visual.root) {
         p.obj.position.copy(p.homeP);

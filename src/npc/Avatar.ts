@@ -5,6 +5,7 @@ import { CLIP, type ClipInfo } from './clips';
 import { makeNpcDepthMaterial, makeNpcMaterial, npcExtraW, type NpcUniforms } from './material';
 import { buildHero, EXT } from './model';
 import { GestureLayer, type GestureName } from './gestures';
+import { PoseLayer, type PoseFn } from './poser';
 import { peekNpcSkin } from './skin';
 
 /**
@@ -36,6 +37,8 @@ export class Avatar implements AvatarHandle {
   /** FR-0002: the gesture layered on the clips (a live skin row while one plays, -1 = none taken). */
   private readonly layer = new GestureLayer();
   private row = -1;
+  /** FR-0004: a scripted body (ladder, door, seat) on the same row; it wins over a gesture. */
+  private readonly poser = new PoseLayer();
 
   constructor(private clips: ClipInfo[], uniforms: NpcUniforms, private app: Appearance) {
     const g = buildHero();
@@ -183,6 +186,14 @@ export class Avatar implements AvatarHandle {
     this.layer.yaw = yawDeg;
     this.layer.pitch = pitchDeg;
   }
+  /** FR-0004: pose the whole body by a function until null (fades out; now = at once). */
+  setPose(fn: PoseFn | null, now = false): void {
+    if (fn) this.layer.stop(true);
+    if (now && !fn) {
+      this.poser.clear();
+      this.dropRow();
+    } else this.poser.set(fn);
+  }
   private dropRow(): void {
     if (this.row < 0) return;
     peekNpcSkin()?.live.release(this.row);
@@ -209,15 +220,17 @@ export class Avatar implements AvatarHandle {
     a[3] = this.wB;
     this.rows(this.wB > 0.002 ? this.clipB : this.clipA, this.wB > 0.002 ? this.tB : this.tA, b);
     b[3] = 1; // fully faded in
-    if (this.layer.active) {
+    const posed = this.poser.active;
+    if (posed || this.layer.active) {
       const skin = peekNpcSkin();
-      const world = this.layer.evaluate(this.clipA, this.tA, this.clipB, this.tB, this.wB, dt);
+      const world = posed ? this.poser.evaluate(this.clipA, this.tA, dt) : this.layer.evaluate(this.clipA, this.tA, this.clipB, this.tB, this.wB, dt);
       if (world && skin && this.row < 0) this.row = skin.live.acquire();
       if (world && skin && this.row >= 0) {
         skin.live.write(this.row, world);
         a[0] = -(this.row + 1);
         a[1] = a[2] = a[3] = 0;
       } else if (!world) this.dropRow();
+      if (posed && !this.poser.active) this.dropRow(); // faded out: the clip again from the next frame
     }
     this.animA.needsUpdate = true;
     this.animB.needsUpdate = true;

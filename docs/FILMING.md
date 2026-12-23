@@ -161,6 +161,9 @@ camera cuts the wings of a close jet.
 - Send him somewhere without held keys: `walk to <X Z | ahead N | car | camera | place> [run]` (1.5 m/s, `run` 5 m/s; he goes
   round obstacles and stops; the reply says how many seconds: put that in `wait`; `walk stop`; `walk to car enter` gets in;
   endpoint "FR-0003 · Walk to"). Works under `freecam track me …` and with gestures.
+- Getting into a vehicle on camera: `board parked <nearest | car | truck | jet | airliner> [run]` on foot: he walks there, opens the door
+  (or climbs the ladder under the canopy, or the airstairs), sits down and has the controls. The reply says how many seconds:
+  put that in `wait`, then `freecam off` and drive / fly. Endpoint "FR-0004 · Get in".
 - His reactions: `gesture lookup|wave|shrug|flinch|point|facepalm` (1.4–2 s each, once, then he stands or walks on;
   `for S` holds one up to 20 s; `at blast` / `at camera` / `at car` / `at <X Z> up H` turns him to it; endpoint
   "FR-0002 · Gestures"). Leave `wait` ≥ the seconds in the reply before the next one, or let the next one cut in (it blends).

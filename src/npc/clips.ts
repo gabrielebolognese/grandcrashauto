@@ -1820,6 +1820,50 @@ function facepalm(t: number, p: Pose): void {
   armToHead(p, 1, k, -0.012, 1.672, 0.158, -0.6, -1, 0.3);
 }
 
+// ═════════════════════ FR-0004: getting into things (CPU only, src/npc/poser.ts: never baked) ═════════════════════
+/** A hand / foot on a ladder: down one rung (0.3 m) while it holds, up two while it swings. v in cycles. */
+const rung = (v: number): number => {
+  const f = v - Math.floor(v);
+  return f < 0.5 ? 0.3 * (1 - 2 * f) : 0.3 * sstep(0.5, 0.92, f);
+};
+const rungOut = (v: number): number => {
+  const f = v - Math.floor(v);
+  return f < 0.5 ? 0 : sin(TAU * (f - 0.5));
+};
+/** Climbing a vertical ladder 0.34 m ahead, rungs every 0.3 m: u = metres climbed / 0.6 (he moves up with it). */
+export function climbPose(u: number, p: Pose): void {
+  stand(p);
+  const s = sin(TAU * u);
+  p.setRoot(0.025 * s, HIP_H - 0.05, -0.08);
+  p.set(BONE.Pelvis, 5, 0, 1.5 * s).set(BONE.Spine, 3).set(BONE.Chest, -3, 5 * s, 0).set(BONE.Head, -14, -4 * s, 0);
+  reach(p, 0, 0.2, 1.28 + rung(u), 0.4 - 0.07 * rungOut(u), 0.7, -1, -0.2);
+  reach(p, 1, -0.2, 1.28 + rung(u + 0.5), 0.4 - 0.07 * rungOut(u + 0.5), -0.7, -1, -0.2);
+  p.set(BONE.ULegL, 0, 0, 5).set(BONE.ULegR, 0, 0, -5);
+  p.ankle(1, AY + rung(u), 0.2 - 0.09 * rungOut(u), 6).ankle(0, AY + rung(u + 0.5), 0.2 - 0.09 * rungOut(u + 0.5), 6);
+  solveLegIK(p);
+}
+/** Standing, the right hand (side 0: the left) goes out to a door handle (k 0..1). */
+export function handlePose(k: number, t: number, side: 0 | 1, p: Pose): void {
+  idle(t, p, 0.4);
+  const s = side === 0 ? 1 : -1;
+  p.add(BONE.Spine, 4 * k).add(BONE.Chest, 3 * k, -s * 6 * k, 0).add(BONE.Head, 10 * k);
+  armTo(p, side, k, s * 0.14, 1.04, 0.52, s * 0.7, -1, 0, 0.08);
+}
+const _seat = new Pose();
+/** From standing (k 0) to seated with the hands on the controls (k 1), ducking through the door / over the sill. */
+export function sitInPose(k: number, t: number, p: Pose): void {
+  sitPilot(t, _seat);
+  stand(p);
+  const e = sstep(0, 1, k), b = sin(Math.PI * Math.min(1, Math.max(0, k)));
+  for (let i = 0; i < p.r.length; i++) {
+    const d = _seat.r[i] - p.r[i];
+    p.r[i] += (d - 360 * Math.round(d / 360)) * e;
+  }
+  for (let i = 0; i < 3; i++) p.root[i] += (_seat.root[i] - p.root[i]) * e;
+  p.add(BONE.Spine, 16 * b).add(BONE.Chest, 10 * b).add(BONE.Head, -8 * b);
+  p.add(BONE.ULegR, -34 * b).add(BONE.LLegR, 40 * b); // one leg over first
+}
+
 function defs(): ClipDef[] {
   const hopL = buildHopL();
   const jab = buildJab();

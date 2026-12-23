@@ -271,6 +271,7 @@ export class Audio implements IAudio {
       this.screamFresh = 0.6;
     });
     ev.on('reactions.bail', (e) => this.live()?.doorBurst(e.position));
+    ev.on('boarding.sound', (e) => this.live()?.boarding(e.kind, e.position)); // FR-0004
     ev.on('reactions.eject', (e) => this.live()?.seatRocket(e.position, e.player ? 1 : 0.8));
     ev.on('crowds2.cheer', (e) => this.crowdBed?.cheer(this.ctx.engine.camera.position.distanceTo(e.position), e.count, e.seconds));
     // C03 ragdolls: thuds (6/s, near ones first) + an "oof" now and then; screams in flight (4/s, nearest first)

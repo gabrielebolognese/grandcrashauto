@@ -4,6 +4,16 @@ The memory of this terminal across sessions. Every session reads it first and up
 Keep it short and current: what exists and where, gotchas, decisions, follow-ups. Remove what's stale.
 
 ## Built
+- **FR-0004 get in** (2026-12-23, task IN-mxzsa46h17). `src/features/boarding/`: `targets.ts` (what stands around: own car, fleet,
+  city cars via `props.nearestCar`, `planes.parkedPlane`, `airports.forEachParked`; `claim()` turns a car / truck into
+  `ctx.vehicle` when he SETS OFF, so its real doors open), `Props.ts` (ladder / airstairs meshes), `index.ts` (segments in the
+  target's frame, `WalkerPuppet`, take-over in `update`, never inside the walker's step). `board parked …` is routed by
+  skytraffic's `board`; F through footPlayable. Hooks: `Walker.setPuppet`, `Avatar.setPose(fn)` + `src/npc/poser.ts` (whole-body
+  CPU pose layer, reusable), poses `climbPose / handlePose / sitInPose` (clips.ts, never baked), `Panels.pose / boundsOf`,
+  `PlaneVisual.setCanopy(k)`, `AutoWalk.serial` (whose walk it is: compare before reading `ended`), event `boarding.sound`.
+  Typechecked only, NOT seen on screen or run (build rule): check first the ladder's distance to the jets' skin (`skin()`), seat
+  heights in trucks, the canopy angle. Not covered: moving traffic, parking-deck cars, pinned rigs, trailers, bikes;
+  Halcyon deck jets keep their own instant F. Your own car on F stays instant (`board parked my car` = with the door).
 - **FR-0003 walk to** (2026-12-23, task IN-mxzrzh9816). `src/walk/AutoWalk.ts` (`ctx.walker.auto`: start / stop / step; ABSOLUTE
   goals, 10 Hz body-wide feelers, follows an obstacle's edge until the goal is nearer and free; `ended` polled by the
   feature) + hooks in Walker (updateWorld takes yaw / speed / accel from it, look yaw swings after him, `walkBlock`).

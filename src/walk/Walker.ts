@@ -19,12 +19,29 @@ import { deckHeightAt } from '../terrain/decks'; // T3 hook (B14-b): walkable st
 import { VOID_HOOK } from '../features/god-void/hook'; // T2 hook (T2-N16-b): no ground inside a void
 import type { IRewindable } from '../replay/rewind/types';
 import type { GestureName } from '../npc/gestures';
+import type { PoseFn } from '../npc/poser';
 
 /** FR-0002: what a gesture faces: a fixed ABSOLUTE point (y = height, NaN = level / the gesture's default), or something live. */
 export type GestureAim = { kind: 'point'; x: number; y: number; z: number } | { kind: 'camera' } | { kind: 'car' } | { kind: 'look' };
 
+/** FR-0004: someone else moves and poses him (climbing into a jet): on the ground modes only, until step() says no. */
+export interface WalkerPuppet {
+  /** Every frame: the feet (LOCAL, current position in) → where they are now. False = let go of him. */
+  step(dt: number, feet: THREE.Vector3): boolean;
+  /** Body yaw (world). */
+  yaw: number;
+  /** The baked clip under the pose / alone, its rate. */
+  clip: string;
+  rate: number;
+  /** The scripted body, null = the clip. */
+  pose: PoseFn | null;
+}
+
 declare module '../game/contracts' {
   interface IWalker {
+    /** FR-0004: hand him to a script / take him back (null). It ends by itself when he is hit, placed or leaves (compare `puppet`). */
+    setPuppet?(p: WalkerPuppet | null): void;
+    readonly puppet?: WalkerPuppet | null;
     /** FR-0002: why he can't gesture right now (null = he can). */
     readonly gestureBlock?: string | null;
     /** FR-0002: play a gesture once (stretched to `seconds`); standing he turns to the aim, walking only the arm / head do. Seconds, 0 = refused. */
@@ -41,6 +58,7 @@ declare module '../game/contracts' {
     stopGesture?(now?: boolean): void;
     aimGesture?(yawDeg: number, pitchDeg: number): void;
     readonly gesturing?: boolean;
+    setPose?(fn: PoseFn | null, now?: boolean): void;
   }
 }
 
@@ -349,9 +367,31 @@ export class Walker implements IWalker {
     if (this.mode === 'off') return 'only on foot (become foot first)';
     if (this.mode === 'cabin') return 'only outside: in the cabin use hold moveY';
     if (this.upOn) return 'not on a pocket planet: use hold moveY';
+    if (this.pup) return 'he is climbing into something';
     if (this.ragId >= 0 || this.landStage > 0) return 'he is on the ground, wait until he is up';
     if (this.mode === 'fall') return 'he is in the air, wait until he has landed';
     return null;
+  }
+
+  // ── FR-0004: a script moves him (src/features/boarding) ──
+  private pup: WalkerPuppet | null = null;
+  private pupFp = false;
+  get puppet(): WalkerPuppet | null {
+    return this.pup;
+  }
+  setPuppet(p: WalkerPuppet | null): void {
+    if (p === this.pup || (p && this.mode !== 'ground')) return;
+    if (p && !this.pup) {
+      this.auto.stop('moved');
+      this.pupFp = this.firstPerson;
+      this.firstPerson = false;
+    } else if (!p) {
+      // free cam / a tracking shot films him in third person: leave it to them
+      if (this.pupFp && (this.mode === 'off' || (this.ctx.features.photomode?.mode ?? 'off') === 'off')) this.firstPerson = true;
+      this.pupFp = false;
+      this.avatar?.setPose?.(null, this.mode === 'off' || this.ragId >= 0);
+    }
+    this.pup = p;
   }
 
   constructor(private ctx: GameContext) {
@@ -868,10 +908,12 @@ export class Walker implements IWalker {
       this.gestFp = false;
     }
     this.mode = 'off';
+    this.setPuppet(null);
     this.setHandVisible(false);
     this.visual?.setInteriorVisible?.(false);
     ctx.planes.walking = false;
     if (this.avatar) this.avatar.visible = false;
+    this.avatar?.setPose?.(null, true);
     this.seat = -1;
     this.windowSeat = false;
     const cam = ctx.engine.camera;
@@ -1146,6 +1188,7 @@ export class Walker implements IWalker {
     if (this.mode === 'cabin') this.stop(false);
     this.endRagdoll();
     this.auto.stop('moved');
+    this.setPuppet(null);
     this.visual = this.cabin = this.tracked = null;
     this.yaw = this.bodyYaw = yaw;
     this.pitch = -0.12;
@@ -1672,6 +1715,17 @@ export class Walker implements IWalker {
       this.updatePlanet(dt, inp);
       return;
     }
+    if (this.pup) {
+      if (this.mode === 'ground' && this.pup.step(dt, this.wp)) {
+        this.wv.set(0, 0, 0);
+        this.onGround = true;
+        this.inWater = false;
+        this.jumpHeld = inp.jump;
+        this.focusV.copy(this.wp);
+        return;
+      }
+      this.setPuppet(null);
+    }
     const W = CONFIG.walk;
     const wp = this.wp, wv = this.wv;
     let gy = this.surfaceAt(wp.x, wp.z);
@@ -1853,6 +1907,7 @@ export class Walker implements IWalker {
     ref.id = id;
     this.ragId = id;
     this.auto.stop('knocked');
+    this.setPuppet(null);
     this.ragT = 0;
     this.landStage = 0;
     this.ragShift = 0;
@@ -2033,6 +2088,17 @@ export class Walker implements IWalker {
     // lit by the cabin lights inside (match the cabin shader), a faint fill outdoors at night
     const night = GLOBAL_UNIFORMS.uNight.value;
     a.setFill?.(this.mode === 'cabin' ? (0.1 + 0.6 * smoothstep(0.12, 0.6, night)) : 0.22 * night);
+    const pup = this.pup;
+    if (pup) {
+      a.setCape?.(0);
+      a.play(pup.clip, 0.2, pup.rate);
+      a.setPose?.(pup.pose);
+      this.bodyYaw = pup.yaw;
+      this.bodyMatrix(_m, this.sz);
+      a.setMatrix(_m);
+      a.update(dt);
+      return;
+    }
     let vx: number, vz: number;
     if (this.mode === 'cabin') {
       vx = this.v.x;

@@ -758,6 +758,9 @@ export interface IPlayerVehicle extends GameSystem {
    * physics / HUD / camera / reset / explode. `playable` = the Become entry that owns it (ctx.control.active).
    */
   spawnDef?(defId: string, pose: Pose, o?: { scale?: number; color?: string; seed?: number; finish?: string }, playable?: Playable | null): boolean;
+  /** FR-0004 (T8): the front door on a side (+1 left): its name + bounds (root frame), null = none; pose it 0 shut … 1 open. */
+  boardDoor?(side: 1 | -1, out: THREE.Box3): 'hood' | 'trunk' | 'doorL' | 'doorR' | 'doorL2' | 'doorR2' | null;
+  poseDoor?(name: 'hood' | 'trunk' | 'doorL' | 'doorR' | 'doorL2' | 'doorR2', k: number): boolean;
   /** Part 4 (T6, V01): the fleet def being driven, null = a garage build. */
   readonly defId?: string | null;
   /** Part 4 (T6, V01): the registered playable that owns the current car (fleet.<id>), null = the core car. */
@@ -1207,6 +1210,9 @@ export interface IPlaneSystem extends GameSystem {
   startOnRunway?(type: PlaneTypeId): void;
   /** World position of a parked (unoccupied) plane, or null. */
   parkedPosition?(type: PlaneTypeId): THREE.Vector3 | null;
+  /** FR-0004 (T8): the visual of the flyable parked plane of a type (null = flown / not parked) and taking it where it stands, no fade. */
+  parkedPlane?(type: PlaneTypeId): PlaneVisual | null;
+  boardParked?(type: PlaneTypeId): boolean;
   // ── P02 SHOOT DOWN (T7) ──
   /** The intercept autopilot (src/missiles/Intercept): called every fixed step while flying; true = it flies. */
   autopilot?: AutopilotFn | null;
