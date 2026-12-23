@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1228 · 2026-12-23
+Endpoint version: 1229 · 2026-12-23
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -16047,6 +16047,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1229 · 2026-12-23:** Fixes v1228: the showroom commands (showroom pick <vehicle>, showroom drive) reach the garage again now that it loads on demand. Try: showroom open; wait 1; showroom pick <vehicle>; showroom drive.
 
 - **v1228 · 2026-12-23:** The game starts with a smaller download: the ki hero, world editor, character customizer, flat worlds, garage and map now load in idle moments after the title, or the moment you pick one (Tab → Become → Kestrel). The loading screen takes your start tap while the last shaders compile. Recordings (?agent) still load everything at boot.
 

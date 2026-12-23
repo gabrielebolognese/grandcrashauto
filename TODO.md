@@ -29,7 +29,7 @@ Each line below is still to do. Specs live in `docs/part4/` and the lane system 
   run `scripts/lanes/setup.ps1` (adds the worktree `C:/gca/ref`), open `node scripts/lanes/referee.mjs`, and set
   `"referee": { "on": true }` in `C:/gca/control/config.json` (docs/LANES.md). Checked by typecheck and reading only.
 
-- **Z12 Load time & bundle** (v1112, v1228). The vendor chunks, the bundle and load scripts and attract mode were in; no
+- **Z12 Load time & bundle** (v1112, v1228, v1229). The vendor chunks, the bundle and load scripts and attract mode were in; no
   feature used the on-demand loading yet. Added: the hero with his 13 power packs, the editor, the customizer, the flat worlds,
   the garage, the map screen and the debug panel are now on-demand chunks (2.4 MB of source out of the first load, no static
   import left: `scripts/perf/graph.mjs`), fetched in idle time or on first use; commands, Become, Spawn cards and god items

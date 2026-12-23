@@ -1247,6 +1247,7 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   - A value import of a heavy file from any boot file undoes the split silently: `node scripts/perf/graph.mjs` (exit 1, `--why`).
     So: HERO_DOC in hero/doc.ts, registerLayoutPart in editor/parts.ts, LAYER_IDS in ui/map/layers.ts, type imports in index.ts.
     Still in the first load because others use them: hero/HeroBody, planeHit, Controller, hero-beams visuals / push, hero-orb/Sea.
+  - LazyGarage forwards only the calls listed in its `Outside` type (showrooms / gigafactory duck-type ctx.garage): add new ones there.
   - Boot: `compileEarly` right after fx.init (lights, fog, env map exist: same program keys), warmUp adds the rest and shows a count.
     `ui.armStart` = tap on the loading screen; `readyBy` caps compile + settle at `CONFIG.perf.bootReadyCapS`. Not with autostart /
     eager. `<html data-gca-boot>` = timings (initMs, armMs, earlyMs, earlyPrograms, latePrograms, compileWaitMs, notReady, readyMs):

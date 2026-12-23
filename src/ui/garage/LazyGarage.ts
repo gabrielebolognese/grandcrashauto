@@ -4,12 +4,15 @@ import type { Garage } from './Garage';
 
 type FactoryOrder = { build: CarBuild; defId?: string; color?: string } | null;
 
+/** What other modules call on ctx.garage beyond IGarage (duck-typed there): a new one must be passed on here too. */
+type Outside = Pick<Garage, 'openShowroom' | 'openFactoryOrder' | 'showroomPick' | 'drive'>;
+
 /**
  * Z12 · ctx.garage: the garage (studio scene, its shaders, the whole customization UI) is its own chunk. It arrives in
  * idle time after the title, on the first open, or during boot for recordings and `?car=` share links. Everything
  * else in the game talks to this small stand-in; Game.openGarage waits for `ready`.
  */
-export class LazyGarage implements IGarage {
+export class LazyGarage implements IGarage, Outside {
   readonly name = 'garage';
   private real: Garage | null = null;
 
@@ -65,6 +68,15 @@ export class LazyGarage implements IGarage {
   /** T6-N09: the gigafactory's line order. */
   openFactoryOrder(cb: (o: FactoryOrder) => void): void {
     this.with((g) => g.openFactoryOrder(cb));
+  }
+
+  /** S04: `showroom pick …` / `showroom drive` (only while it is open, so it is loaded). */
+  showroomPick(...a: Parameters<Garage['showroomPick']>): string {
+    return this.real ? this.real.showroomPick(...a) : 'error: the garage is not open';
+  }
+
+  drive(): void {
+    this.real?.drive();
   }
 
   private with(fn: (g: Garage) => void): void {
