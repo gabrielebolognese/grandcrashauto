@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1245 · 2026-12-24
+Endpoint version: 1246 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -16446,7 +16446,7 @@ a JSON object with every output path. Full guide: `docs/FILMING.md` in the game 
 
 | Command | Effect |
 |---|---|
-| `bombs 10 on spawned` | 10 bombs onto the last thing you spawned (its batch), falling from 120 m, the first lands 1.4 s later, spread over ≤ 3 s. Also `bombs N at X Z` (absolute) or `bombs N <place>`; options `r R` (spread radius m), `over S` (seconds between the first and the last), `from H` (release height m). 1–200 per command; each command is one round, counted exactly in `events.json` (`targets[]`, FR-0018) |
+| `bombs 10 on spawned` | 10 bombs onto the last thing you spawned (its batch), falling from 120 m, the first lands 1.4 s later, spread over ≤ 3 s. Also `bombs N at X Z` (absolute), `bombs N ahead 80` (metres in front of you), `bombs N here` or `bombs N <place>`; options `r R` (spread radius m), `over S` (seconds between the first and the last), `from H` (release height m). 1–200 per command; each command is one round, counted exactly in `events.json` (`targets[]`, FR-0018) |
 | `bombs count` · `bombs expect 30` | landed / asked per target · an error unless exactly 30 landed (FR-0018) |
 | `filmlog` | is the film event log recording |
 
@@ -16461,6 +16461,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1246 · 2026-12-24:** bombs 10 ahead 80 drops the bombs 80 m in front of you, bombs 10 here on your own head. Try: bombs 10 ahead 80; wait 1; bombs 10 ahead 120; wait 5; bombs count.
 
 - **v1245 · 2026-12-24:** FR-0018: every bomb of the bombs command counts on the target it was dropped on, also when several commands overlap (events.json targets[]: asked, landed, in the shot). Try: bombs 10 ahead 80; bombs 10 ahead 120; wait 5; bombs count. bombs expect 20 checks a take.
 

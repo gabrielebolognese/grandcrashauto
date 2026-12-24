@@ -161,7 +161,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     if (args[0] === 'count') return this.tally.count();
     if (args[0] === 'expect') return this.tally.expect(args.slice(1));
     const N = Math.round(Number(args[0]));
-    if (!(N >= 1 && N <= 200)) return 'error: bombs <1..200> [on spawned | at X Z | <place>] [r R] [over S] — e.g. "bombs 10 on spawned" · bombs count · bombs expect <N>';
+    if (!(N >= 1 && N <= 200)) return 'error: bombs <1..200> [on spawned | at X Z | ahead M | <place>] [r R] [over S] — e.g. "bombs 10 on spawned" · bombs count · bombs expect <N>';
     const w = ctx.weapons as Weapons | undefined;
     if (!w) return 'error: the weapon system is off (bombs are X01 projectiles)';
     if (!this.registered) {
@@ -210,9 +210,16 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
       cz = Number(rest[2]);
       name = `${Math.round(cx)} ${Math.round(cz)}`;
       key = `bombs:${Math.round(cx)}:${Math.round(cz)}`;
+    } else if (rest[0] === 'ahead' || rest[0] === 'here') {
+      const m = rest[0] === 'here' ? 0 : Number.isFinite(Number(rest[1])) && rest.length > 1 ? Number(rest[1]) : 60;
+      const h = ctx.control.handoff();
+      cx = h.position.x + Math.sin(h.yaw) * m + off.x;
+      cz = h.position.z + Math.cos(h.yaw) * m + off.z;
+      name = `${Math.round(cx)} ${Math.round(cz)}`;
+      key = `bombs:${Math.round(cx)}:${Math.round(cz)}`;
     } else {
       const t = ctx.commands.findTarget(rest);
-      if (!t) return `error: no target "${rest.join(' ')}" (on spawned | at X Z | a place)`;
+      if (!t) return `error: no target "${rest.join(' ')}" (on spawned | at X Z | ahead M | a place)`;
       cx = t.x;
       cz = t.z;
       name = t.name;
@@ -277,7 +284,7 @@ let sys: FilmingSystem | null = null;
 registerFeature({ name: NAME, ids: ['Z13'], slot: 'fx', create: (ctx) => (sys = new FilmingSystem(ctx)) });
 
 registerAgentCommand('bombs', (args) => (sys ? sys.bombs(args) : 'error: filming kit off'),
-  'bombs <N> [on spawned | at X Z | <place>] [r R] [over S] [from H] — N bombs onto one spot (default: the last thing you spawned), falling from H m (120), spread over S s (N ≤ 1: 0, else ≤ 3 s), within R m. Each command = one round; the film log counts bomb n of N on its own target, also when commands overlap (events.json targets[]) · bombs count — landed / asked per target · bombs expect <N> [target-<K> | round <R>] — an error unless exactly N landed',
+  'bombs <N> [on spawned | at X Z | ahead M | here | <place>] [r R] [over S] [from H] — N bombs onto one spot (default: the last thing you spawned), falling from H m (120), spread over S s (N ≤ 1: 0, else ≤ 3 s), within R m. Each command = one round; the film log counts bomb n of N on its own target, also when commands overlap (events.json targets[]) · bombs count — landed / asked per target · bombs expect <N> [target-<K> | round <R>] — an error unless exactly N landed',
   { feature: NAME });
 registerAgentCommand('filmlog', () => {
   if (!sys) return 'error: filming kit off';
