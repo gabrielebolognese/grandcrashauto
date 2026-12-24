@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1256 · 2026-12-24
+Endpoint version: 1257 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5863,10 +5863,10 @@ Use the same `--seed`, scene, `--quality`, `--preroll` and `--fast-preroll` for 
 
 JS: `gca.film.seed(7)` (starts film mode), `gca.film.seed(null)`.
 
-Filmable scene (five rockets at the Vertigo parking garage). First with `--dry --fps 10 --out g-dry.mp4`, then with
-`--fps 30 --out g.mp4 --like g-dry.events.json`, both `--local --vertical --strict --seed 7 --fast-preroll --preroll 14 --seconds 14`:
+Filmable scene (five cruise missiles on the Vertigo parking garage). First with `--dry --fps 10 --out g-dry.mp4`, then with
+`--fps 30 --out g.mp4 --like g-dry.events.json`, both `--local --vertical --strict --seed 7 --fast-preroll --preroll 6 --seconds 20`:
 ```
-director off; autoslowmo off; day; weather clear; teleport parking-vertigo-street; wait loaded; wait 2; weapon rocket; aim vertigo; trigger tap 5; wait 10; outcome
+director off; autoslowmo off; day; weather clear; teleport parking-vertigo-street; wait loaded; wait 2; strike cruise vertigo count 5; wait 12; outcome
 ```
 
 ### G01 · God menu
@@ -16746,6 +16746,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1257 · 2026-12-24:** FR-0027 example scene now fires 5 cruise missiles at the Vertigo garage (strike cruise vertigo count 5): rehearse it with --dry --fps 10 --seed 7, then film with --seed 7 --like <rehearsal>.events.json.
 
 - **v1256 · 2026-12-24:** FR-0027: --seed now seeds what decides the ending of a take (car and truck paint, traffic, which building and garage parts break, the order floors come down in), at any --fps. Recorder v8: --like <rehearsal>.events.json reports repeat same / different, events.json has 'outcome'. In a scene: outcome lists what is broken right now.
 
