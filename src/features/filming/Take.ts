@@ -185,6 +185,10 @@ export class TakeRunner {
     const held0 = film?.heldSteps ?? 0;
     if (this.sink !== '' && this.worker === undefined) await this.startWorker();
     const e = ctx.engine;
+    // FR-0031: a replay simulates nothing: each film frame is the tape at that moment, drawn once per replay camera
+    const rp = o.replay ? ctx.features.scenetape ?? null : null;
+    if (o.replay && !rp) throw new Error('this build has no replay tape');
+    const tape = ctx.features.scenetape;
     // the step's sound starts the moment its simulation is done: it renders while the step is drawn and read back
     e.onFilmSim = this.onSim;
     try {
@@ -213,6 +217,17 @@ export class TakeRunner {
       if (draw) this.sinceDraw = 0;
       this.simDone = false;
       this.stepSound = null;
+      if (rp) {
+        const r0 = performance.now();
+        const read0 = t.readMs;
+        await rp.frame(i + (o.replayFrom ?? 0), 1 / dt, grab ? (name) => this.kick(name, i) : null, i);
+        t.renderMs += performance.now() - r0 - (t.readMs - read0);
+        t.steps++;
+        if (grab) {
+          t.drawn++;
+          t.grabbed++;
+        }
+      } else {
       this.step(dt, draw);
       if (!this.simDone) this.onSim(); // (a build whose engine has no hook: after the picture, as before)
       if (grab) {
@@ -225,6 +240,10 @@ export class TakeRunner {
           t.camsMs += performance.now() - c0;
         }
         t.grabbed++;
+      }
+      // FR-0031: the tape's records of this step go to the recorder before more pile up (after the readback above: the
+      // picture must be read in the task that drew it)
+      if (tape?.recording) await tape.settle();
       }
       // the sound of this step has been rendering on its own thread since its simulation ended
       const sound = this.stepSound;

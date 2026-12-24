@@ -34,6 +34,10 @@ export interface FilmResetResult {
 
 /** FR-0029 · gca.film.run: many film steps in one call (the recorder's loop, in the page). */
 export interface FilmRunOptions {
+  /** FR-0031: no simulation: each step shows the open replay tape at that film frame (src/features/scenetape). */
+  replay?: boolean;
+  /** FR-0031: film frame 0 = this frame of the tape (a render that starts later in the take). */
+  replayFrom?: number;
   /** Film steps to play (steps a `wait loaded` holds come on top). */
   n: number;
   /** Game seconds per film step (1 / fps). */

@@ -305,6 +305,59 @@ conversion and x264 are CPU work (§8), and a Colab T4 session typically has 2 v
 a single cloud take may be no faster than the laptop's. The gain is several machines filming at once. Read the `time` line
 of the first cloud take before planning around it. One recorder per machine (the lock of §2).
 
+## 2m. Record once, render any camera later: `--tape`, `--replay` (recorder v13)
+
+A take can leave a **replay file** behind: `<name>.replay`, the world as it was drawn on every simulation tick. The recorder renders
+such a file again without simulating anything, so the picture is that run to the last shard, from any cameras, at any frame rate and
+size. The rehearsal becomes the final take; a bad camera costs a render, not a new take. Feature page: endpoint.md "FR-0031".
+
+```
+node film.mjs --local --vertical --dry --fps 10 --seed 7 --fast-preroll --preroll 6 --seconds 12 --tape --keep --out takes/crash.mp4 --scene-file crash.scene
+node film.mjs --local --vertical --fps 30 --keep --replay takes/crash.replay --out takes/crash-final.mp4 --cams "low; ride: track side dist 9 up 2; top: orbit dist 40 up 30 spin 8"
+```
+
+- **`--tape`** works on a real take and on a `--dry` rehearsal. It records per simulation tick, which is 1/30 s at 10, 15 and 30 fps:
+  a 10 fps rehearsal's tape holds all 30 frames per second of the final. While a tape is recorded nothing is culled away behind
+  the take's camera (the scene costs a little more to simulate), so a replay camera may look anywhere.
+- **`--replay <file>`** needs no scene, no preroll, no seed and plays no sound render. `--cam "<camera>"` = the main video (default
+  `main`, the take's own camera), `--cams "name: camera; …"` = more videos. Cameras: `main` · a camera the take had, by name ·
+  `at X Z up H look X Z up H | look me [to X Z up H over S from T]` · `track side|left|behind|front|top dist D up H` · `chase` ·
+  `hood` · `orbit dist D up H spin S` · plus `fov F`, `roll D`. `--start S` / `--seconds N` = a part of the tape.
+- Outputs as for a take. `<out>.events.json` = the take's events on the new frame numbers with their place in each new camera's
+  frame (the take's `events.json` must lie next to the tape); the take's `.wav` / `.sfx.wav` are copied.
+- **Keep the take's files together** (`.replay`, `.events.json`, `.wav`) and **record with the `--quality` of the final**: the tape
+  holds that quality's models, particles and lights.
+- `node scripts/tape-info.mjs <file.replay> [--tex] [--mat] [--owners] [--json]` (game repo): what a tape holds, no browser.
+
+**What a replay does not redo** (see the feature page for the full list): screen effects made for the take's picture (heat shimmer,
+god rays, turbo blur, photo-mode depth of field, the picture-in-picture inset of a missile camera), detail beyond what the take's camera and player had loaded, pictures inside the
+picture more often than twice a second. The take's `.txt` lists what its tape could not hold (`tape … not in the tape`).
+
+**Measured** (the builder's laptop, GPU, quality medium, vertical; the game's own dev server): 
+
+| | Open country: 3 tanks, 10 bombs, 8 s | Downtown: 5 cruise missiles on a parking garage, 14 s |
+|---|---|---|
+| Tape on disk (as recorded, before gzip) | 31 MB (272 MB) | 55–78 MB (441–478 MB) |
+| In it | 563 objects, 502 geometries, 265 materials, 27 textures, 14 lights | 631 objects, 580 geometries, 295 materials, 37 textures, 14 lights |
+| First tick (the whole visible world) · a later tick | 113 MB · 0.65 MB | 77 MB · 0.8 MB |
+| What recording added to the rehearsal's shot | 3–7 s of 24 s | 5.5–9 s of 36–56 s |
+| Replay 30 fps 1080x1920, 1 camera | not run | **41 s in all** for 420 frames (tape opened in 1.4 s: that page had rendered it before) |
+| Replay, 2 cameras | 92 s in all (tape opened in 21 s, 480 pictures in 58 s) | 75 s in all (opened in 6 s, 840 pictures in 65 s) |
+| Replay, 4 cameras | 119 s in all (opened in 16 s, 960 pictures in 97 s) | not run |
+| Replay `--dry` (contact sheets), 2 cameras | not run | 19 s in all |
+
+A replay costs about 0.08–0.12 s per 1080x1920 picture (drawing, reading it back, x264) and nothing else: no page load on a kept page,
+no preroll, no simulation, no sound render. Opening a tape for the first time in a page compiles its shaders (6–21 s here); the same
+tape again in that page opens in 1–3 s, which is the "only the camera was wrong" loop. Use `--keep`. One GPU laptop, shared with
+other jobs: expect ±30 %.
+
+What was compared by eye: the replay's main camera against the take's own contact sheet, tile for tile, for both scenes (same smoke
+columns, fires, debris, traffic, the director's cut to the missile camera); the take's extra camera (`low`) against its replay; new
+orbit / ride cameras show the same blasts from the other side. Found and fixed on the way: metal went black without the environment
+map; a second tape in one page was incomplete; a replay inherited the heat shimmer and a picture-in-picture left over by the live
+game; the sky was missing on ticks the rehearsal had not drawn. Still different in the last comparison: the take shows the missile
+camera's picture-in-picture inset, the replay does not.
+
 ## 3. `<name>.events.json`
 
 ```json

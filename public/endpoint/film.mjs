@@ -92,7 +92,22 @@
  * Every run starts with a check: the WebGL renderer is printed ("gpu" in the .txt and in events.json), and a browser that
  * draws in software (SwiftShader, llvmpipe) stops the run with exit 1 before anything loads, on every OS.
  * FFMPEG_PATH = the ffmpeg to use when it is not the one on PATH.
- * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error", "took"}.
+ * RECORD ONCE, RENDER ANY CAMERA LATER (recorder v13, game endpoint v1264+):
+ *   --tape                also write <name>.replay next to the take: the world as it was drawn, once per simulation tick
+ *                         (every object, particle, light and the sky; 1/30 s at any --fps). Works with --dry: a 10 fps
+ *                         rehearsal records the same ticks as a 30 fps take. Record with the --quality of the final video
+ *   --replay <file>       render a .replay again WITHOUT simulating: the same run to the last shard, from any cameras, at
+ *                         any --fps / --size / --quality. No --scene needed, no preroll, no seed. Cameras:
+ *     --cam "<camera>"      the main video (default: main = the take's own camera as it was recorded)
+ *     --cams "low: at 7 -1868 up 9 look 5 -1790 fov 48; ride: track side dist 8 up 2; hood"
+ *                           more videos, <name>-<cam>.mp4 each. <camera> = main · a camera the take had (its name) ·
+ *                           at X Z up H look X Z up H | look me [to X Z up H over S from T] · track side|behind|front|left
+ *                           dist D up H · orbit dist D up H spin S · chase · hood, each with fov F / roll D.
+ *                           A --scene with "cams add <name> <camera>" lines names the same cameras ("freecam …" = main)
+ *     --start S             begin S seconds into the tape · --seconds N (default: to its end)
+ *                         Outputs like a take: MP4 + contact sheet per camera, .txt, .events.json (the take's events on
+ *                         the new frames, their place in every new camera), the take's .wav / .sfx.wav copied.
+ * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "tape", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
  * 3 = the take ran but a requested output is missing (see "missing").
@@ -102,14 +117,14 @@
  * One headless Chrome at a time on this machine: runs queue on the same lock files as the game's own smoke tests.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { inflateRawSync } from 'node:zlib';
+import { createGunzip, createGzip, inflateRawSync } from 'node:zlib';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 12;
+const RECORDER_VERSION = 13;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -193,10 +208,12 @@ function makeTake(text, own, defName) {
   const src = readScene(text);
   const { opt: o, flag: f } = reader(own, src.own, args);
   const scene = src.scene;
-  if (!scene) fail(`the scene ${defName ? `"${defName}" ` : ''}is empty`);
+  // v13: a replay renders a recorded take: its scene is optional (camera lines only)
+  const replay = o('replay') ? resolve(o('replay')) : null;
+  if (!scene && !replay) fail(`the scene ${defName ? `"${defName}" ` : ''}is empty`);
   const dry = f('dry');
   const fps = Number(o('fps', dry ? 15 : 30));
-  const seconds = Number(o('seconds', 15));
+  const seconds = Number(o('seconds', replay ? 0 : 15));
   const preroll = Number(o('preroll', 0.6));
   const seedArg = o('seed');
   const sizeArg = f('vertical') ? '1080x1920' : f('square') ? '1080x1080' : o('size', '1920x1080');
@@ -206,10 +223,10 @@ function makeTake(text, own, defName) {
     W = Math.round((W * k) / 2) * 2;
     H = Math.round((H * k) / 2) * 2;
   }
-  if (!(W > 0 && H > 0 && fps > 0 && seconds > 0 && preroll >= 0)) fail(`bad --size / --fps / --seconds / --preroll${defName ? ` for "${defName}"` : ''}`);
+  if (!(W > 0 && H > 0 && fps > 0 && (seconds > 0 || (replay && seconds === 0)) && preroll >= 0)) fail(`bad --size / --fps / --seconds / --preroll${defName ? ` for "${defName}"` : ''}`);
   W -= W % 2;
   H -= H % 2;
-  const name = (reader(own, src.own, batch ? [] : args).opt('name') || defName || (dry ? 'rehearsal' : 'scene')).replace(/[^\w.-]+/g, '-');
+  const name = (reader(own, src.own, batch ? [] : args).opt('name') || defName || (replay ? basename(replay).replace(/\.replay$/i, '') + '-replay' : dry ? 'rehearsal' : 'scene')).replace(/[^\w.-]+/g, '-');
   const ownOut = reader(own, src.own, batch ? [] : args).opt('out');
   const dir = o('out-dir', 'videos');
   const out = resolve(ownOut ?? join(dir, batch ? `${name}.mp4` : `${name}-${stamp}.mp4`));
@@ -227,6 +244,9 @@ function makeTake(text, own, defName) {
     logEvery: Number(o('log-every', dry ? 0.5 : 1)),
     out: batch ? stem + '.mp4' : out,
     logFile: stem + '.txt', sheetFile: stem + '.sheet.jpg', eventsFile: stem + '.events.json', wavFile: stem + '.wav', sfxFile: stem + '.sfx.wav',
+    // v13: --tape writes <name>.replay · --replay <file> renders one (cameras: --cam, --cams, the scene's "cams add" lines)
+    tape: (f('tape') || f('record')) && !replay, tapeFile: stem + '.replay', tapeOut: null,
+    replay, start: Math.max(0, Number(o('start', 0)) || 0), camArg: o('cam', ''), camsArg: o('cams', ''),
     log: [], missing: {}, framesDir: null, retakes: 0, result: null, code: 0,
   };
 }
@@ -269,8 +289,8 @@ if (service) {
   }
   if (!takes.length) fail('--batch: no shots');
 } else {
-  const text = opt('scene') ?? (opt('scene-file') ? readText(resolve(opt('scene-file'))) : null);
-  if (!text) fail('missing --scene "<commands>" (or --scene-file). Example: --scene "night; fly jumbo agl 9; wait 3.5; pitch up 1.6; wait 1.6; split"');
+  const text = opt('scene') ?? (opt('scene-file') ? readText(resolve(opt('scene-file'))) : opt('replay') ? '' : null);
+  if (!text && !opt('replay')) fail('missing --scene "<commands>" (or --scene-file). Example: --scene "night; fly jumbo agl 9; wait 3.5; pitch up 1.6; wait 1.6; split"');
   takes.push(makeTake(text, [], null));
 }
 /** --strict: stop the take, keep only the .txt (with the error), exit 2. */
@@ -1196,8 +1216,8 @@ async function serveGame(arg) {
 // ── v10: the frame sink: the page POSTs raw frames to this process, which pipes them into ffmpeg while the shot runs ──
 let sink = null;
 async function openSink() {
-  const k = { url: '', take: null, probes: 0 };
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Cache-Control': 'no-store' };
+  const k = { url: '', take: null, probes: 0, tape: null, tapeFile: null };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Cache-Control': 'no-store' };
   const srv = createServer((req, res) => {
     const reply = (code, text) => {
       res.writeHead(code, cors);
@@ -1205,11 +1225,42 @@ async function openSink() {
     };
     if (req.method === 'OPTIONS') return reply(204);
     const u = new URL(req.url, 'http://127.0.0.1');
-    if (req.method !== 'POST' || u.pathname !== '/frame') return reply(404);
+    if (u.pathname === '/tape' && req.method === 'GET') {
+      // v13: --replay: the tape as a plain stream (un-gzipped here; the page pulls it as it renders)
+      const file = k.tapeFile;
+      if (!file || !existsSync(file)) return reply(404, 'no replay file');
+      let gz = false;
+      try {
+        const fd = openSync(file, 'r');
+        const two = Buffer.alloc(2);
+        gz = readSync(fd, two, 0, 2, 0) === 2 && two[0] === 0x1f && two[1] === 0x8b;
+        closeSync(fd);
+      } catch {
+        return reply(404, 'the replay file cannot be read');
+      }
+      res.writeHead(200, { ...cors, 'Content-Type': 'application/octet-stream' });
+      const src = createReadStream(file, { highWaterMark: 1 << 20 });
+      const body = gz ? src.pipe(createGunzip()) : src;
+      const stop = () => {
+        src.destroy();
+        res.destroy();
+      };
+      src.on('error', stop);
+      body.on('error', stop);
+      res.on('close', () => src.destroy());
+      body.pipe(res);
+      return;
+    }
+    if (req.method !== 'POST' || (u.pathname !== '/frame' && u.pathname !== '/tape')) return reply(404);
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
     req.on('error', () => reply(400));
     req.on('end', () => {
+      if (u.pathname === '/tape') {
+        // v13: --tape: the records of the take's replay file, in order
+        if (!k.tape) return reply(409, 'no tape is being recorded');
+        return k.tape.write(chunks).then(() => reply(204), (e) => reply(500, String(e?.message ?? e)));
+      }
       if (u.searchParams.get('cam') === 'probe') {
         k.probes++;
         return reply(204);
@@ -1239,6 +1290,44 @@ async function sinkReady() {
   } catch {
     return false;
   }
+}
+
+/** v13: the take's replay file, written while the shot runs: gzip of the page's records, <name>.replay.part until complete. */
+function openTape(file) {
+  const part = file + '.part';
+  const gz = createGzip({ level: 1 });
+  const out = createWriteStream(part);
+  const o = { file, part, bytes: 0, records: 0, error: null, write: null, finish: null, abort: null };
+  const closed = new Promise((res) => out.on('close', res));
+  gz.on('error', (e) => (o.error ||= String(e.message)));
+  out.on('error', (e) => (o.error ||= String(e.message)));
+  gz.pipe(out);
+  o.write = (chunks) =>
+    new Promise((res, rej) => {
+      if (o.error) return rej(new Error(o.error));
+      const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+      o.bytes += buf.length;
+      o.records++;
+      gz.write(buf, (e) => (e ? rej(e) : res()));
+    });
+  /** Close the file → true when <name>.replay is complete. */
+  o.finish = async (keep) => {
+    gz.end();
+    await Promise.race([closed, sleep(120000)]);
+    try {
+      rmSync(file, { force: true });
+      if (keep && !o.error && existsSync(part)) {
+        renameSync(part, file);
+        return true;
+      }
+      rmSync(part, { force: true });
+    } catch (e) {
+      o.error ||= String(e.message);
+    }
+    return false;
+  };
+  o.abort = () => o.finish(false);
+  return o;
 }
 
 /**
@@ -1432,6 +1521,16 @@ async function captureTake(t) {
   }
   if (hasLog) await js(`gca.film.log.begin(${fps})`);
   else missing.events = 'this game build has no event log (older than endpoint v' + MIN_VERSION + ')';
+  // v13: --tape: from here on nothing is culled by hand, so the tape holds what any camera could see
+  let tapeOn = false;
+  if (t.tape) {
+    if (!(await js(`!!(gca.film && gca.film.tape)`).catch(() => false))) missing.tape = 'this game build has no replay tape (older than endpoint v' + MIN_TAPE_VERSION + ')';
+    else if (!(await sinkReady())) missing.tape = "the page cannot reach the recorder's port on this machine (use --local or --serve)";
+    else {
+      await js('gca.film.tape.arm(true)');
+      tapeOn = true;
+    }
+  }
   // v6: preroll steps held by the scene's `wait loaded` come on top of the preroll: frame 0 waits for the world
   const holds = /(^|[;\n])\s*wait\s+(until\s+|for\s+)?loaded\b/i.test(t.scene) && (await js(`typeof gca.film.holds === 'function' && gca.film.holds(true)`).catch(() => false));
   let held = 0;
@@ -1552,6 +1651,20 @@ async function captureTake(t) {
     c.dir = join(frames, c.name);
     mkdirSync(c.dir);
   }
+  // v13: the tape starts with frame 0: its first tick is the whole visible world, every later one what changed
+  let tapeOut = null;
+  if (tapeOn) {
+    tapeOut = t.tapeOut = openTape(t.tapeFile);
+    sink.tape = tapeOut;
+    const per = Math.max(1, Math.ceil(dt * 30 - 0.01));
+    const r = await js(`gca.film.tape.begin(${JSON.stringify({ sink: sink.url.replace(/\/frame$/, '/tape'), ticks: total * per, quality, game: version, build, take: { name: t.name, scene: t.scene, seed, fps, seconds, size: `${t.W}x${t.H}`, preroll: t.preroll, dry, recorder: RECORDER_VERSION } })})`);
+    note(`\ntape    ${String(r).replace(/^tape: /, '')}: ${total * per} ticks of 1/${Math.round(per * fps)} s → ${t.tapeFile}`);
+    if (String(r).startsWith('error')) {
+      missing.tape = String(r);
+      await tapeOut.abort();
+      sink.tape = tapeOut = t.tapeOut = null;
+    }
+  }
   const tStart = Date.now();
   let pipe = null;
   let pipeDone = null;
@@ -1620,6 +1733,24 @@ async function captureTake(t) {
   }
   const shotRealS = Math.round((Date.now() - tStart) / 100) / 10;
   tm.shotS = shotRealS;
+  // v13: the tape's last records, then its file
+  let tape = null;
+  if (tapeOut) {
+    const tTape = tmr();
+    const rep = await js('gca.film.tape.end()', 900000).catch((e) => ({ error: String(e.message), ticks: 0, notes: {} }));
+    const ok = await tapeOut.finish(!rep.error);
+    sink.tape = null;
+    t.tapeOut = null;
+    if (rep.error || tapeOut.error || !ok) missing.tape = rep.error || tapeOut.error || 'the replay file was not written';
+    else {
+      tape = { file: t.tapeFile, ticks: rep.ticks, tickS: round3(seconds / Math.max(1, rep.ticks)), bytes: statSync(t.tapeFile).size, rawBytes: rep.bytes, objects: rep.objects, geometries: rep.geometries, materials: rep.materials, textures: rep.textures, lights: rep.lights, recordMs: Math.round(rep.ms), firstTickMs: Math.round(rep.firstMs), notes: rep.notes || {} };
+      const nn = Object.entries(tape.notes);
+      note(`\ntape    ${t.tapeFile} (${(tape.bytes / 1e6).toFixed(1)} MB on disk, ${(rep.bytes / 1e6).toFixed(1)} MB raw) · ${rep.ticks} ticks · ${rep.objects} objects, ${rep.geometries} geometries, ${rep.materials} materials, ${rep.textures} textures, ${rep.lights} lights` +
+        `\n        recording took ${(rep.ms / 1000).toFixed(1)} s of the shot (${(rep.firstMs / 1000).toFixed(1)} s for the first tick) + ${tTape().toFixed(1)} s to close the file` +
+        (nn.length ? `\n        not in the tape: ${nn.map(([k, v]) => `${k}${v > 1 ? ` ×${v}` : ''}`).join(' · ')}` : '') +
+        `\n        render it again: node film.mjs --replay "${t.tapeFile}" --fps 30 --cams "low: at X Z up 2 look me; ride: track side dist 8 up 2"`);
+    }
+  }
   if (!fast) {
     tm.shot = await pageTiming();
     tm.recorder = rec;
@@ -1650,8 +1781,10 @@ async function captureTake(t) {
   }
   tm.finishS = tFin();
   tm.tookS = took();
-  return { tm, pipe, ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, shotRealS, cams, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
+  return { tape, tm, pipe, ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, shotRealS, cams, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
 }
+/** v13: the first endpoint version with the replay tape (gca.film.tape, gca.film.run({ replay })). */
+const MIN_TAPE_VERSION = 1264;
 /** The first endpoint version with extra film cameras (`cams add`, gca.film.cams / shots). */
 const MIN_CAMS_VERSION = 1258;
 /** The most game seconds of `wait loaded` that get sound (cut from the .wav anyway). */
@@ -1803,6 +1936,8 @@ function finishTake(t, c) {
       flags: logData.flags || [],
       counts: logData.counts || {},
       outcome: logData.outcome || null, // FR-0027: what is broken at the end
+      // v13: the take's replay file (--tape): film.mjs --replay <file> renders this run again from any cameras
+      tape: c.tape ? { ...c.tape, file: basename(c.tape.file) } : null,
       // v9: one entry per filmed camera ("main" = the scene's own; events[].where.screen is its frame, where.cams.<name> the others')
       cameras: cams.length ? cameraList() : null,
       repeat,
@@ -1835,13 +1970,183 @@ function finishTake(t, c) {
   written.log = logFile;
   if (!dry && existsSync(out)) written.video = out;
   if (existsSync(sheetFile) && !flag('no-sheet')) written.sheet = sheetFile;
+  if (c.tape && existsSync(c.tape.file)) written.tape = c.tape.file;
   // v9: what each extra camera left behind
   const cameras = cams.length ? Object.fromEntries(cams.map((k) => [k.name, { video: !dry && existsSync(k.out) ? k.out : null, sheet: existsSync(k.sheetFile) && !flag('no-sheet') ? k.sheetFile : null }])) : undefined;
   // requested = the MP4 (not --dry) of every camera, the log, and what this build supports (events; sound unless --no-audio)
-  const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio', ...cams.map((k) => !dry && !existsSync(k.out) && 'video-' + k.name)].filter(Boolean);
+  const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio', t.tape && !written.tape && 'tape', ...cams.map((k) => !dry && !existsSync(k.out) && 'video-' + k.name)].filter(Boolean);
   for (const k of need) missing[k] ??= 'not written';
   t.code = need.length ? 3 : 0;
   return { ok: need.length === 0, ...written, cameras, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined, took: tm.totalS, loop: tm.loop, page: tm.page };
+}
+
+/** v13: the cameras of a replay: --cam (the main video), --cams "name: camera; …", and the camera lines of a --scene. */
+function replayCams(t) {
+  const extra = [];
+  const ignored = [];
+  let main = t.camArg.trim() || 'main';
+  const add = (name, spec) => {
+    const n = name.toLowerCase();
+    if (n === 'main') main = spec;
+    else if (!extra.some((c) => c.name === n)) extra.push({ name: n, spec });
+  };
+  for (const part of String(t.camsArg).split(/[;\n]/)) {
+    const p = part.trim();
+    if (!p) continue;
+    const m = /^([\w-]+)\s*[:=]\s*(.+)$/.exec(p);
+    if (m) add(m[1], m[2].trim());
+    else if (/^[\w-]+$/.test(p)) add(p, p); // a camera the take had, by its name
+    else ignored.push(p);
+  }
+  for (const st of t.scene.split(/[;\n]/)) {
+    const p = st.trim();
+    if (!p) continue;
+    const m = /^(?:cams|multicam|angles)\s+(?:add|new)\s+([\w-]+)\s+(.+)$/i.exec(p);
+    if (m) add(m[1], m[2].trim());
+    else if (/^(freecam|cam|camera)\s+\S/i.test(p)) main = p;
+    else ignored.push(p);
+  }
+  return { list: [{ name: 'main', spec: main }, ...extra.slice(0, 7)], ignored };
+}
+
+/** v13: render a replay file: no simulation, the take's own ticks, any cameras / fps / size / quality. */
+async function replayTake(t) {
+  const { fps, dry, missing, flag } = t;
+  T = t;
+  const took = tmr();
+  note(`GRAND CRASH AUTO recorder v${RECORDER_VERSION} · REPLAY${dry ? ' (contact sheets only)' : ''} · ${t.W}x${t.H} @ ${fps} fps`);
+  note(`replay  ${t.replay} (${(statSync(t.replay).size / 1e6).toFixed(1)} MB)`);
+  if (gpu) note(`gpu     ${gpu.renderer} · mode ${gpu.mode}${gpu.software ? ' · SOFTWARE rendering (--gpu software)' : ''}`);
+  const ready = await preparePage(t);
+  const { js, pageErrors } = page;
+  note(`url     ${page.url}`);
+  note(`game    endpoint version ${page.version} · build ${page.build} · ${ready.page === 'loaded' ? 'loaded' : 'same page, world reset'} in ${ready.s.toFixed(1)} s`);
+  page.clean = false;
+  if (!(await js(`!!(gca.film && gca.film.tape && gca.film.caps && gca.film.caps().raw)`).catch(() => false))) throw new Error('this game build cannot render a replay file (older than endpoint v' + MIN_TAPE_VERSION + ')');
+  if (!(await sinkReady())) throw new Error("the page cannot reach the recorder's port on this machine, and a replay is read through it (use --local or --serve)");
+  sink.tapeFile = t.replay;
+  const tOpen = tmr();
+  const info = await js(`gca.film.tape.open(${JSON.stringify(sink.url.replace(/\/frame$/, '/tape'))})`, 1800000);
+  if (!info || !info.ok) throw new Error('the replay file could not be opened: ' + (info?.error || 'no answer'));
+  const openS = tOpen();
+  const take = info.take || {};
+  note(`tape    ${info.ticks} ticks of ${round3(info.tickS)} s = ${info.seconds.toFixed(2)} s · recorded by game v${info.game} at quality ${info.quality || '?'} · take "${take.name ?? '?'}"${take.seed != null ? `, seed ${take.seed}` : ''} · ${info.objects} objects in its first tick · opened in ${openS.toFixed(1)} s`);
+  if (take.scene) note(`scene   (as recorded) ${String(take.scene).replace(/\s*\n\s*/g, '; ')}`);
+  if (info.recorded.length > 1) note(`        cameras the take had: ${info.recorded.join(', ')}`);
+  const { list, ignored } = replayCams(t);
+  if (ignored.length) note(`        not camera lines, ignored (a replay simulates nothing): ${ignored.join(' · ')}`);
+  const replies = await js(`gca.film.tape.cams(${JSON.stringify(list)})`);
+  for (const r of replies) note(`camera  ${r.name}: ${r.spec} → ${r.reply}`);
+  const bad = replies.filter((r) => !r.ok);
+  if (bad.some((r) => r.name === 'main') || (bad.length && t.strict)) throw new StrictStop(`camera "${bad[0].name}": ${bad[0].reply}`);
+  for (const b of bad) missing['video-' + b.name] = b.reply;
+  const cams = replies.filter((r) => r.ok && r.name !== 'main').map((r) => ({ name: r.name, spec: r.spec, kind: 'replay' }));
+  const start = Math.min(t.start, Math.max(0, info.seconds - 1 / fps));
+  const seconds = t.seconds > 0 ? t.seconds : Math.max(1 / fps, info.seconds - start);
+  const total = Math.max(1, Math.round(seconds * fps));
+  const dt = 1 / fps;
+  if (start + seconds > info.seconds + 1e-6) note(`        the tape ends at ${info.seconds.toFixed(2)} s: frames after it hold its last tick`);
+  // the take's own event log and sound, when they lie next to the tape
+  const stem0 = t.replay.replace(/\.replay$/i, '');
+  let src = null;
+  try {
+    src = JSON.parse(readFileSync(stem0 + '.events.json', 'utf8'));
+  } catch {
+    src = null;
+  }
+  const evs = src ? (src.events || []).filter((e) => e.t >= start - 1e-6 && e.t < start + seconds).map((e) => ({ e, f: Math.min(total - 1, Math.max(0, Math.round((e.t - start) * fps))) })) : [];
+  if (evs.length) await js(`gca.film.tape.marks(${JSON.stringify(evs.map((x) => ({ f: x.f, x: x.e.where?.x ?? 0, y: x.e.where?.y ?? 0, z: x.e.where?.z ?? 0 })))})`);
+  const sheetList = [...new Set(Array.from({ length: 16 }, (_, k) => Math.min(total - 1, Math.round((k * (total - 1)) / 15))))].sort((a, b) => a - b);
+  const pipe = (t.pipe = openPipes(t, cams, sheetList, total));
+  sink.take = pipe.take;
+  await js('gca.film.timing(true)').catch(() => null); // (this render's own times)
+  const tStart = Date.now();
+  let said = Date.now();
+  for (let i = 0; i < total; ) {
+    const r = await js(`gca.film.run(${JSON.stringify({ n: total - i, dt, from: i, grab: dry ? sheetList : 'all', sink: sink.url, cams: cams.length > 0, replay: true, replayFrom: Math.round(start * fps), budgetMs: 1500 })})`, 600000);
+    i += r.done;
+    const pe = pageErrors.filter((e) => !/worker stopped answering/.test(e));
+    if (t.strict && pe.length) throw new StrictStop(`--strict: page error (replay frame ${i}): ${pe[0]}`);
+    if (r.error || pipe.error || !r.done) throw new Error(r.error || pipe.error || 'the replay played nothing');
+    if (!dry && i < total && Date.now() - said > 10000) {
+      said = Date.now();
+      const el = (said - tStart) / 1000;
+      console.error(`[film] replay frame ${i}/${total}${cams.length ? ` × ${cams.length + 1} cameras` : ''} · ${el.toFixed(0)} s · about ${((el / i) * (total - i)).toFixed(0)} s left`);
+    }
+  }
+  const d = await js('gca.film.drain()', 120000);
+  if (!d || d.error || pipe.error) throw new Error(d?.error || pipe.error || 'the frames were not delivered');
+  const marked = evs.length ? await js('gca.film.tape.marked()').catch(() => []) : [];
+  await pipe.finish();
+  sink.take = null;
+  sink.tapeFile = null;
+  t.pipe = null;
+  const state = await js(`gca.json().features.scenetape`).catch(() => null);
+  await js('gca.film.tape.close()').catch(() => {});
+  const shotS = (Date.now() - tStart) / 1000;
+  const stem = t.out.replace(/\.mp4$/i, '');
+  const why = (p) => (p ? p.err.trim().split('\n')[0] || 'no output' : 'no frames');
+  const main = pipe.outs.get('main');
+  if (!dry && !main?.video?.ok) throw new Error('ffmpeg did not write the video: ' + why(main?.video));
+  const written = { video: !dry ? t.out : null, events: null, audio: null, sfx: null, sheet: main?.sheet?.ok ? t.sheetFile : null, log: null };
+  const cameras = {};
+  for (const k of cams) {
+    const o = pipe.outs.get(k.name);
+    k.out = `${stem}-${k.name}.mp4`;
+    k.sheetFile = `${stem}-${k.name}.sheet.jpg`;
+    if (!dry && !o?.video?.ok) missing['video-' + k.name] = 'ffmpeg failed: ' + why(o?.video);
+    cameras[k.name] = { video: !dry && o?.video?.ok ? k.out : null, sheet: o?.sheet?.ok ? k.sheetFile : null };
+  }
+  const d2 = d.timing || {};
+  note(`\ntime    ${took().toFixed(1)} s in all: ${ready.page === 'loaded' ? 'page load' : 'world reset'} ${ready.s.toFixed(1)} s · opening the tape ${openS.toFixed(1)} s · ${total} frames${cams.length ? ` × ${cams.length + 1} cameras` : ''} in ${shotS.toFixed(1)} s (reading the tape + drawing ${((d2.renderMs || 0) / 1000).toFixed(1)} s · reading frames back ${((d2.readMs || 0) / 1000).toFixed(1)} s) · no simulation, no sound render`);
+  // the take's events on the new frames, with their place in every camera of this render
+  if (src) {
+    const camList = [{ name: 'main', spec: list[0].spec, video: dry ? null : basename(t.out), sheet: written.sheet ? basename(t.sheetFile) : null }, ...cams.map((k) => ({ name: k.name, spec: k.spec, video: cameras[k.name].video ? basename(k.out) : null, sheet: cameras[k.name].sheet ? basename(k.sheetFile) : null }))];
+    const byF = new Map();
+    for (const m of marked) (byF.get(m.f) ?? byF.set(m.f, []).get(m.f)).push(m);
+    const used = new Map();
+    const events = evs.map(({ e, f }) => {
+      const n = used.get(f) ?? 0;
+      used.set(f, n + 1);
+      const at = byF.get(f)?.[n]?.at ?? {};
+      const camsAt = {};
+      for (const k of cams) camsAt[k.name] = at[k.name] ?? null;
+      const tt = round3(f / fps);
+      return { ...e, frame: f, t: tt, soundT: tt, boomT: round3(tt + ((e.boomT ?? e.t) - (e.soundT ?? e.t))), where: { x: e.where?.x, y: e.where?.y, z: e.where?.z, screen: at.main ?? null, cams: cams.length ? camsAt : undefined } };
+    });
+    for (const c of camList) c.eventsInFrame = events.filter((e) => (c.name === 'main' ? e.where.screen : e.where.cams?.[c.name])).length;
+    const doc = {
+      ...src, recorder: RECORDER_VERSION, replay: { file: basename(t.replay), of: basename(stem0), start, recordedFps: src.fps, recordedSize: src.size, tape: info }, endpointVersion: page.version, url: page.url, quality, gpu, fps, size: `${t.W}x${t.H}`, width: t.W, height: t.H,
+      seconds, frames: total, dry, events, cameras: camList, timing: { loop: 'replay', totalS: round3(took()), openS: round3(openS), shotS: round3(shotS), shot: d.timing }, pageErrors: pageErrors.slice(),
+    };
+    writeFileSync(t.eventsFile, JSON.stringify(doc, null, 1) + '\n');
+    written.events = t.eventsFile;
+    note(`\nevents  ${t.eventsFile}\n        ${events.length} events of the take on the new frames · in frame: ${camList.map((c) => `${c.name} ${c.eventsInFrame}`).join(' · ')}`);
+    // the take's sound fits every render of its tape that starts at 0 (same run, same times)
+    if (t.wantAudio && start === 0) {
+      for (const [ext, key] of [['.wav', 'audio'], ['.sfx.wav', 'sfx']]) {
+        const from = stem0 + ext;
+        if (!existsSync(from)) continue;
+        const to = key === 'audio' ? t.wavFile : t.sfxFile;
+        if (resolve(from) !== resolve(to)) copyFileSync(from, to);
+        written[key] = to;
+      }
+      if (written.audio) note(`sound   ${written.audio} (the take's own, copied: it is the same run${Math.abs((src.seconds ?? seconds) - seconds) > 0.05 ? `; it is ${src.seconds} s long, this render ${seconds} s` : ''})`);
+    } else if (t.wantAudio) note('sound   not copied: this render starts later in the take (--start): cut the take\'s .wav at that second');
+  } else note(`\nevents  none: ${basename(stem0)}.events.json is not next to the replay file (keep the take's files together to get its events and sound)`);
+  const pe = pageErrors.filter((e) => !/worker stopped answering/.test(e));
+  note(`\nerrors  ${pe.length ? '\n' + pe.join('\n') : 'none'}`);
+  if (state?.error) note(`        tape: ${state.error}`);
+  if (!dry) note(`\nvideo   ${t.out} (${(statSync(t.out).size / 1e6).toFixed(1)} MB, ${seconds.toFixed(2)} s @ ${fps} fps, ${t.W}x${t.H}, rendered in ${shotS.toFixed(0)} s)`);
+  for (const k of cams) if (cameras[k.name].video) note(`video   ${k.out} (${(statSync(k.out).size / 1e6).toFixed(1)} MB, camera ${k.name}: ${k.spec})`);
+  if (main?.sheet?.ok) note(`sheet   ${t.sheetFile}`);
+  if (Object.keys(missing).length) note(`\nmissing ${Object.entries(missing).map(([k, v]) => `${k}: ${v}`).join('\n        ')}`);
+  writeFileSync(t.logFile, t.log.join('\n') + '\n');
+  console.log(`log     ${t.logFile}`);
+  written.log = t.logFile;
+  const need = Object.keys(missing).filter((k) => k.startsWith('video'));
+  t.code = need.length ? 3 : 0;
+  return { ok: need.length === 0, ...written, cameras: cams.length ? cameras : undefined, replay: t.replay, missing: Object.keys(missing).length ? missing : undefined, took: round3(took()), loop: 'replay', page: ready.page };
 }
 
 async function closeBrowser() {
@@ -1885,6 +2190,7 @@ function giveUp(t, e) {
 async function film() {
   if (opt('serve')) base = await serveGame(opt('serve'));
   ff = spawnSync(FFMPEG, ['-version'], { encoding: 'utf8' });
+  for (const t of takes) if (t.replay && !existsSync(t.replay)) fail(`no such replay file: ${t.replay}`);
   if (ff.status !== 0 && takes.some((t) => !t.dry)) fail('ffmpeg not found on PATH (needed to assemble the MP4). Windows: winget install Gyan.FFmpeg · Linux: sudo apt-get install -y ffmpeg (film-cloud-setup.sh does it) · or set FFMPEG_PATH');
   for (const t of takes) mkdirSync(dirname(t.out), { recursive: true });
   for (let k = 0; k < takes.length; k++) {
@@ -1896,6 +2202,13 @@ async function film() {
         await openBrowser();
         t.browserS = page.startS;
       } else await letOthersIn();
+      if (t.replay) {
+        // v13: a replay simulates nothing: its files are complete when its last frame is drawn
+        t.result = await replayTake(t);
+        if (last) await (keepMin ? leaveBrowser() : closeBrowser());
+        if (batch) result({ take: k + 1, of: takes.length, name: t.name, ...t.result });
+        continue;
+      }
       const c = await captureTake(t);
       if (last) await (keepMin ? leaveBrowser() : closeBrowser()); // the machine is free for ffmpeg, the slot for the next run
       t.result = finishTake(t, c);
@@ -1903,7 +2216,9 @@ async function film() {
       // v10: no encoder keeps running, no half-written file stays
       if (t.pipe) await t.pipe.abort().catch(() => {});
       t.pipe = null;
-      if (sink) sink.take = null;
+      if (t.tapeOut) await t.tapeOut.abort().catch(() => {});
+      t.tapeOut = null;
+      if (sink) sink.take = sink.tape = sink.tapeFile = null;
       // the evaluate that was running can fail a moment before the browser reports the navigation
       if (hold && /context was destroyed|Cannot find context|navigated or closed|gca is not defined/.test(String(e?.message))) pageLost = true;
       const lost = pageLost;

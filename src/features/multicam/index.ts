@@ -37,6 +37,8 @@ export interface MulticamApi {
   project(local: THREE.Vector3, W: number, H: number): Record<string, [number, number] | null> | null;
   /** The `cams …` command (words after "cams"). */
   command(args: string[]): string;
+  /** FR-0031: where every extra camera with a picture is right now: name → px py pz qx qy qz qw fov near far (local). */
+  poses(): Record<string, number[]> | null;
 }
 
 declare module '../../game/features' {
@@ -117,6 +119,18 @@ class Multicam implements FeatureSystem, MulticamApi {
   info(): ExtraCamInfo[] {
     const out: ExtraCamInfo[] = [];
     for (const c of this.cams) if (c.ok) out.push({ name: c.name, kind: c.kind, spec: c.spec, moves: c.moves.slice() });
+    return out;
+  }
+
+  poses(): Record<string, number[]> | null {
+    if (!this.cams.length) return null;
+    const out: Record<string, number[]> = {};
+    const far = this.ctx.engine.camera.far;
+    for (const c of this.cams) {
+      if (!c.ok) continue;
+      const p = c.pose.pos, q = c.pose.quat;
+      out[c.name] = [p.x, p.y, p.z, q.x, q.y, q.z, q.w, c.pose.fov, c.near, far];
+    }
     return out;
   }
 

@@ -310,6 +310,14 @@ export class Agent implements IAgent, ICommands {
         drain: () => ctx.features.filming?.drain() ?? Promise.resolve(null),
         timing: (reset = false) => ctx.features.filming?.timing(reset) ?? null,
         /**
+         * T2 hook (FR-0031) · the replay tape (src/features/scenetape): record a take's world per tick (arm before the
+         * scene, begin at frame 0, end after the last frame) · render a tape again without simulating (open, cams, then
+         * gca.film.run({ replay: true, … }), close).
+         */
+        get tape() {
+          return ctx.features.scenetape ?? null;
+        },
+        /**
          * T2 hook (FR-0028) · extra film cameras (`cams add <name> <camera>`): cams() = the ones with a picture
          * ({ name, kind, spec, moves }); shots() = the tick frame() / advance() just played, drawn once more per camera
          * → { name: JPEG data URL }. Nothing is stepped: no update, no physics, no sound.

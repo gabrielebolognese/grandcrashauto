@@ -1977,3 +1977,65 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   feature failing while `anglevk` / `egl` work (then that mode wins by itself).
 - A cloud session has 2–4 vCPUs: sim, sound and x264 are CPU work, so one cloud take may be slower than the laptop's (said in
   FILMING.md §2l). Nothing measured there.
+
+## IN-my1zpl9e44 / FR-0031 · record once, render any camera later (`--tape`, `--replay`, recorder v13) · 2026-12-24
+- **Design: a generic scene tape, no per-feature code.** `src/features/scenetape/`: `Recorder.ts` walks `engine.scene` after every
+  tick the way three's renderer does (visible, camera layers) and writes what a draw depends on, first tick = everything, later
+  ticks = deltas: world matrices (flat: every renderable gets its matrixWorld, no hierarchy), buffers (by `version`, then by content:
+  a shadow copy from the 2nd change on, only the changed range), geometries (attrs / index / drawRange / instanceCount / bounds),
+  InstancedMesh (count, instanceMatrix / Color), BatchedMesh (three's internals: `_matricesTexture`, `_colorsTexture`,
+  `_instanceInfo`, `_geometryInfo`: the replay's own BatchedMesh culls / sorts per camera), SkinnedMesh (bone matrices), materials
+  (every own property by type + a watch list per tick), uniform "cells" (`{ value }` objects by IDENTITY, so shared uniforms stay
+  shared), textures (data / canvas pixels, 2D render targets read back every 15 ticks, the PMREM environment = a cube render target
+  with one mip per roughness, read through a framebuffer of our own, once per texture), lights (32 numbers each), fog / background /
+  environment / exposure / bloom, the camera, multicam's cameras (`MulticamApi.poses()`), the subject (`control.handoff()`), the
+  origin offset, a 129 x 129 ground-height grid (8 m) in the head. `Player.ts` takes the live world out of `engine.scene`, rebuilds
+  the recorded one under one Group and renders through `engine.render` (same post chain). `format.ts` = records (JSON + binary).
+- **`shaderTap.ts`** (imported FIRST by `src/main.ts`, installs only with `?agent` / `?tape`): `Material.prototype.onBeforeCompile`
+  becomes an accessor; the stored wrapper remembers the shader a hook left (unresolved sources + its uniforms object). One wrapper
+  per hook function, `toString()` = the hook's (program cache keys unchanged), unhooked = three's own function (materialVariants /
+  drawAudit compare against it). Uncompiled at capture time → `renderer.compile(obj, camera, scene)`; a custom depth material → a
+  stand-in Mesh; compiled before the tap (live `tape rec` without `?agent`) → `properties.remove(material)` + compile.
+- **While a tape is armed, `THREE.Frustum`'s three leaf tests answer true outside renders** (Recorder `wide`, like multicam's union):
+  hand-made cullers hide nothing, so a replay camera can look anywhere. The recorder arms it BEFORE the scene (`gca.film.tape.arm()`).
+- **Hooks**: `Engine.onTicked(drawn)` (after every tick, film or live) · `main.ts` first import · `Take.ts` (`o.replay` branch,
+  `tape.settle()` AFTER the readback: the picture must be read in the task that drew it) · `filming/types.ts` (`replay`,
+  `replayFrom`) · `Agent.ts` `gca.film.tape` · `multicam` `poses()`.
+- **Recorder v13** (`public/endpoint/film.mjs`): `--tape` → sink `POST /tape?seq=` → gzip level 1 → `<name>.replay` (`openTape`);
+  `--replay <file>` → `replayTake()` (sink `GET /tape` streams it un-gzipped; the page pulls it record by record, forward only),
+  `replayCams()` (`--cam`, `--cams "name: spec; …"`, the scene's `cams add` / `freecam` lines), events of the take re-projected per
+  new camera (`gca.film.tape.marks / marked`), the take's `.wav` copied. `scripts/tape-info.mjs` = what a tape holds (no browser).
+- **Gotchas found by running it** (each cost a run):
+  - three's `isMaterial` / `isMesh…Material` flags are OWN properties set in constructors: test a class with
+    `C.prototype instanceof THREE.Material`, and never copy `is*` keys between materials.
+  - r187's PMREM is a `WebGLCubeRenderTarget` with `texture.mipmaps = [{ width, height } per lod]` + `isPMREMTexture`; its texture has
+    NO `renderTarget` back-reference. Without it every metal is black. The replay builds the same kind of target, `initRenderTarget`,
+    then `texSubImage2D` per face and level into three's `__webglTexture`.
+  - `renderer.compile(child, camera, scene)` with a child of `scene` counts the child's lights twice (wrong programs): prewarm with
+    the scene itself.
+  - The recorder's WeakMaps must be new for every tape: a second tape in a kept page was missing everything the first one knew
+    (0 lights, 159 objects, replay crash on a null vec4).
+  - Replay materials are NOT disposed on close (their programs stay: the next render of the same tape opens in 3 s, not 40);
+    program keys of patched materials are content hashes of their sources.
+  - A frozen live game still reaches `engine.render()`: HeatHaze swaps in `engine.post = direct` while a blast's haze lives, PiP
+    replaces `engine.render`. Replay frames use `Engine.prototype.render` and drop any post processor that is not the bloom chain.
+  - Undrawn ticks (a `--dry` rehearsal draws ~1 tick in 30) never ran object `onBeforeRender` hooks: the sky dome fell back to a
+    unit sphere at the origin (pale sky on most replay frames). The recorder runs own-property hooks itself on undrawn ticks.
+  - `.smoke/` is wiped by something on this machine: test outputs go to `film/` (git-ignored).
+- **Seen in a browser** (own dev server on 6002, one session, GPU, medium, vertical): two scenes (3 tanks + 10 bombs in open country, 8 s; 5 cruise missiles on the Vertigo garage downtown, 14 s), each rehearsed
+  `--dry --fps 10 --seed 7 --tape`, then `--replay` at 30 fps 1080x1920 with `main` + the take's `low` + new `track side` / `orbit`
+  cameras. The replay's main sheet matches the take's sheet tile for tile (smoke, fires, debris, traffic, the director's cut to the
+  missile cam), `low` matches too, the new cameras show the same blasts. Numbers in docs/FILMING.md §2m (tape 31 / 55–78 MB, replay
+  ~0.1 s per picture, 14 s from one camera in 41 s on a kept page). Six record / replay cycles were needed: every gotcha above came
+  out of one. Last look: the only visible difference is the missile cam's picture-in-picture inset (drawn by the live PiP renderer
+  outside the scene: in the take, not in the replay)
+- **NOT seen in a browser**: the live `tape rec / play / cam / save` commands and their god-menu items, `--start`, a moving tripod
+  seen in a picture (`final2` rendered one: exit 0, video not looked at), `--replay` of a file saved by `tape save` (un-gzipped),
+  SkinnedMesh and cube-face (non-render-target) textures in a tape, a tape from `--quality high` (bloom chain) or from a plane /
+  ship / people scene, tapes longer than 14 s, `--classic` with `--tape`, the cloud (Linux) recorder.
+- **Left / ideas**: frames between ticks are not interpolated (60 fps = each tick twice) · LOD / streaming still follow the take's
+  camera and player · screen-space passes (heat, rays, turbo, photo DOF) are off in a replay · 2D render-target textures (portals,
+  live screens) refresh every 0.5 s · morph targets and CompressedTexture / 3D textures are noted, not recorded · the snapshot is
+  made in one synchronous capture (hundreds of MB in memory at once) · a replay could re-render the sound per camera if the tape
+  carried the audio events.
+

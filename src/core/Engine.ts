@@ -346,6 +346,11 @@ export class Engine {
 
   /** T2 hook (FR-0029): after the update of a film step's last tick, before its picture (src/features/filming/Take.ts). */
   onFilmSim: (() => void) | null = null;
+  /**
+   * T2 hook (FR-0031): after EVERY tick, film or live, once its picture (if any) is drawn: the replay tape records the
+   * scene here (src/features/scenetape). drawn = this tick was rendered.
+   */
+  onTicked: ((drawn: boolean) => void) | null = null;
   /** T6 hook (FR-0027): before every film tick (seeded takes: src/core/take.ts). */
   onFilmTick: (() => void) | null = null;
   /** T6 hook (FR-0027): a seeded take starts: no left-over step fraction, the game clock on a round 10 minutes. */
@@ -428,6 +433,7 @@ export class Engine {
         if (this.view.camera.parent === null) this.view.camera.updateMatrixWorld();
       }
     } else if (!this.hidden && !this.filmPartial) this.render(scaled);
+    if (this.onTicked !== null) this.onTicked(!this.filmUndrawn && !this.hidden && !this.filmPartial); // T2 hook (FR-0031)
     const tEnd = performance.now();
     this.lastTickEnd = tEnd;
     this.stats.jsMs += (tEnd - this.lastTickAt - this.stats.jsMs) * 0.05; // Z10: CPU- vs GPU-bound

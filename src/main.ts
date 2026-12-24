@@ -1,3 +1,5 @@
+// T2 hook (FR-0031): first, so every material's shader hook is assigned through the tap (film pages only: ?agent)
+import './features/scenetape/shaderTap';
 import { Engine } from './core/Engine';
 import { Game } from './game/Game';
 

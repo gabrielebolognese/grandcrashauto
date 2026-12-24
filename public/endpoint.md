@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1263 · 2026-12-24
+Endpoint version: 1264 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -504,6 +504,8 @@ KEYS    …
 | `--strict` | | a scene command that replies `error…`, or a page error, stops the take: only the `.txt` (with the error), exit code 2 |
 | `--seed N` | | seeded outcome: a rehearsal and its take get the same paint, traffic and the same things broken, at any `--fps` (FR-0027) |
 | `--like f.events.json` | | compare how the take ended with this rehearsal: `repeat` = `same` / `different` in the result line and `events.json` (recorder v8) |
+| `--tape` | | recorder v13: also write `<name>.replay`, the world as it was drawn on every simulation tick (works with `--dry`). See "FR-0031 · Record once, render any camera later" |
+| `--replay f.replay` · `--cam "…"` · `--cams "low: …; top: …"` · `--start S` | | render a tape again WITHOUT simulating: the same run from any cameras, at any `--fps` / `--size` / `--quality` (no `--scene` needed). FR-0031 |
 | `--sound-sync` | | no speed-of-sound delay in the `.wav`: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · add the game's music · add people's screams / shouts (both left out by default) |
 | `--alarms` | | add car alarms to the `.wav` / `.sfx.wav` (left out by default; only their sound: hazard lights and every other sound stay) |
@@ -558,6 +560,7 @@ Details: "FR-0005 · Takes survive landings".
 | every run waits minutes for "loaded" | add `--keep` to every run: the game stays loaded between runs (FR-0029). Rehearse with `--dry --fps 10 --no-audio` |
 | the log says `loop    classic (…)` | the fast loop was not used; the reason is in the brackets (an older game build, `--classic`, or it failed once and the take was filmed again) |
 | three angles of one crash end differently | they were three takes. Name extra cameras in ONE scene (`cams add <name> <camera>`, FR-0028): one run, one video per camera |
+| the final take must match the rehearsal exactly · only the camera was wrong | rehearse with `--tape`, then render the rehearsal's own run: `film.mjs --replay <rehearsal>.replay --fps 30 --cams "…"` (FR-0031). Nothing is simulated again, so nothing can differ |
 | a take differs from the rehearsal | use the same `--seed` for both, `wait loaded` after a `teleport`, and `--like <rehearsal>.events.json` to see what ended differently. Small details (debris, fire) always vary. Always judge the real take by its own `.sheet.jpg` |
 
 ## 11. Known limits
@@ -6090,6 +6093,103 @@ virtual cores: one cloud take may be no faster than the laptop's. The gain is se
 **Filmable scene** (nothing new in the game; any scene films the same way): `gca-film --serve kit --vertical --seconds 8 --scene "night; fly jumbo agl 9 speed 140; wait 3.5; pitch up 1.6; wait 1.6; split"`
 
 Guide: `docs/FILMING.md` §2l in the game repository.
+
+### FR-0031 · Record once, render any camera later (`--tape`, `--replay`)
+
+**`film.mjs … --tape`** writes `<name>.replay` next to the take: the world exactly as it was drawn, once per simulation tick.
+**`film.mjs --replay <name>.replay`** renders that run again **without simulating**: the same explosion, the same debris, the same
+frame for every event, from any cameras, at any `--fps`, `--size` and `--quality`.
+
+```
+node film.mjs --local --vertical --dry --fps 10 --seed 7 --fast-preroll --preroll 6 --seconds 12 --tape --out takes/crash.mp4 --scene-file crash.scene
+node film.mjs --local --vertical --fps 30 --replay takes/crash.replay --out takes/crash-final.mp4 --cams "low: at 2618 -2676 up 1.5 look 2600 -2660 up 2 fov 40; ride: track side dist 9 up 2; top: orbit dist 40 up 30 spin 8"
+```
+The first line is the usual rehearsal (contact sheet, `events.json`, `.wav`) plus the tape. The second line is the final take: four
+videos of that very run. A bad camera = the second line again with another `--cams`; nothing is simulated, so nothing can end differently.
+
+| Option | What it does |
+|---|---|
+| `--tape` (on a take or a `--dry` rehearsal) | also writes `<name>.replay`. The tape is recorded per simulation tick (1/30 s at 10, 15 and 30 fps), so a 10 fps rehearsal holds every frame of the 30 fps final. Use the `--quality` you want for the final: the tape holds the models, particles and lights of that quality |
+| `--replay <file>` | renders a tape. No `--scene`, no `--preroll`, no `--seed` needed. `--fps`, `--size` / `--vertical`, `--quality`, `--dry` (contact sheets only), `--out`, `--name`, `--keep` work as for a take |
+| `--cam "<camera>"` | the main video (default `main` = the take's own camera, exactly as it moved) |
+| `--cams "name: camera; name: camera; …"` | more videos of the same run: `<out>-<name>.mp4` + a contact sheet each (up to 7). A bare name = a camera the take had (`--cams "low; hood"`) |
+| `--start S` · `--seconds N` | begin S seconds into the tape · length (default: to the end of the tape) |
+| a `--scene` / `--scene-file` with a replay | only its camera lines are used: `cams add <name> <camera>` = an extra video, a `freecam …` / `cam …` line = the main one. Everything else is ignored (it is not simulated) |
+
+**`<camera>` in a replay** (X Z are the game's absolute coordinates, as in `freecam at`; `up H` = metres above the ground there):
+
+| Camera | What you get |
+|---|---|
+| `main` | the take's own camera as recorded (director cuts, shake, crash shots and all). `main fov 30` = the same moves through another lens |
+| `<name>` | an extra camera the take had (`cams add <name> …`), as recorded |
+| `at X Z up H look X Z up H fov F` | a fixed camera. `look me` (or no `look`) = it keeps what you controlled in frame. `X Y Z` (three numbers) = an exact height |
+| `at X Z up H to X Z up H over S [from T] look me` | a tripod that travels from the first point to the second over S seconds, starting at second T |
+| `track side dist 8 up 2` | rides with what you controlled: `side` (its right), `left`, `behind`, `front`, `top`; `low`, `high` |
+| `chase dist 9 up 2.4` · `hood` | behind it, looking at it · on its nose, looking ahead |
+| `orbit dist 14 up 4 spin 10 angle 30` | circles it, `spin` degrees per second, from `angle` |
+| `… fov F` · `… roll D` | on any of them: the lens · a tilted horizon |
+
+`freecam`, `cam` and `camera` in front of a spec are accepted and ignored (`freecam at …` = `at …`), so the camera lines of a multi-camera
+scene (FR-0028) work as they are. `cockpit`, `wing`, `camera frame …` and `here` need the live game: name them in the take
+(`cams add wing cam wing`) and ask the replay for `wing`.
+
+**Outputs of a replay**: `<out>.mp4` + `<out>.sheet.jpg`, `<out>-<cam>.mp4` + sheet per extra camera, `<out>.txt`, and, when the take's
+files lie next to the tape, `<out>.events.json` (the take's events on the new frame numbers, `where.screen` / `where.cams.<name>` = their
+place in each NEW camera's frame, `cameras[].eventsInFrame`, `replay: { file, start, tape }`) and the take's `.wav` / `.sfx.wav` copied
+(the sound of that run; it is not rendered again). Last stdout line as for a take, with `"replay"` and `"loop": "replay"`. The take's
+own result line has `"tape": "<file>"`, and its `events.json` has `tape: { file, ticks, bytes, objects, … , notes }`.
+
+**What it costs** (measured on the builder's GPU laptop, 1080x1920, quality medium): recording adds 3–7 s to a rehearsal. A replay
+takes about 0.1 s per picture and nothing else: 14 s at 30 fps from one camera = 41 s in all on a `--keep` page that had rendered that
+tape before, 75 s from two cameras, 8 s from four cameras = 119 s. The first time a page opens a tape it compiles its shaders (6–21 s);
+the same tape again opens in 1–3 s. No page load (with `--keep`), no preroll, no simulation, no sound render. Table: `docs/FILMING.md` §2m.
+
+**What is in the tape.** Not a list of features: everything the renderer draws, as it is drawn. Every mesh, instanced crowd, batch,
+line and particle cloud with its position per tick; every vertex buffer that changes (crumpled car bodies, cut ground, craters, breaking
+buildings and bridges, ribbons, trails, water); every material with its shader and all its numbers per tick (fire, smoke, explosion and
+particle clocks and seeds, heat, wetness, snow line, wind, lightning); textures; the sun, the moon and every lamp; fog, sky, clouds,
+time of day, exposure, bloom strength; the take's camera and its extra cameras; what you controlled (for `track` / `orbit` / `look me`).
+Things that appear later (debris, wrecks, new traffic) enter the tape on the tick they appear. So vehicles, aircraft, ships, people,
+animals, debris, buildings, bridges, dams, terrain, the ocean, weather and every effect are all recorded by the same mechanism.
+
+**What can still differ from the take** (the take's `.txt` lists what its tape does not hold, under `tape … not in the tape`):
+- **Detail follows the take's camera and player**, as in a multi-camera take: ground, props, people and traffic exist around what you
+  controlled, in the detail they had for the take's camera. Keep replay cameras within a few hundred metres of the action. While a tape
+  is recorded nothing is culled away behind the take's camera, so a replay camera may look in any direction.
+- **Screen effects made for the take's picture are not drawn**: heat shimmer over blasts, god rays, the turbo blur, photo-mode depth
+  of field, and the game's picture-in-picture insets (the small missile / bomb camera in a corner). Bloom, grade, fog, exposure and
+  shadows are. The sun's shadows cover the area around the take's camera.
+- **Models and effects have the quality the tape was recorded with.** `--quality` of a replay changes the picture's post chain
+  (bloom, antialiasing), not the amount of debris or the polygon count. Record with the quality of the final.
+- **Above 30 fps** a replay shows each recorded tick for two frames (60 fps): record the take at 60 fps for a real 60.
+- **Pictures on things in the world** (portals, live screens, mirror ground) are refreshed twice a second in the tape, not every tick.
+- **Sound** is the take's own file: it is right for every camera in time, and heard from the take's camera in space.
+- A tape's first tick holds the whole visible world: 31 MB on disk for 8 s in open country, 55–78 MB for 14 s downtown (medium quality).
+- A tape is rendered by the game version that recorded it (or a later one that says it still reads it): keep the build (`--serve`
+  the same zip) when a replay must be rendered weeks later.
+
+**Live, without the recorder** (command `tape`, god menu World → Camera → *Tape: record the next 10 s* · *Tape: watch it from an
+orbit* · *Tape: back to the game* · *Tape: save the replay file*):
+
+| Command | Effect |
+|---|---|
+| `tape rec [seconds]` | keep the next seconds (10, up to 60) of the world in memory |
+| `tape play [camera]` | freeze the game and watch the tape from `<camera>` (default `orbit`) |
+| `tape cam <camera>` | another angle while it plays |
+| `tape stop` | back to the game where you left it |
+| `tape save` | download the `.replay` file: `film.mjs --replay` renders it |
+| `tape status` | what is recorded / playing |
+
+JS (what the recorder calls): `gca.film.tape.arm()` before the scene, `gca.film.tape.begin({ sink, ticks, … })` at frame 0,
+`gca.film.tape.end()` → `{ ticks, bytes, objects, geometries, materials, textures, lights, ms, firstMs, notes, error }`; replay:
+`gca.film.tape.open(url)` → `{ ok, ticks, tickS, seconds, recorded: [cameras], take }`, `gca.film.tape.cams([{ name, spec }])`,
+`gca.film.run({ replay: true, … })`, `gca.film.tape.close()`. Check: `gca.json().features.scenetape`.
+
+Filmable scene (three tanks bombed in open country), rehearsed with `--dry --fps 10 --tape`, then rendered from four cameras with
+`--replay`, both `--vertical --preroll 6 --seconds 8`:
+```
+director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait loaded; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; cams add low freecam at 2618 -2676 up 1.5 look 2600 -2660 up 2 fov 40; wait 1.5; bombs 10 on spawned; wait 4
+```
 
 ### G01 · God menu
 
@@ -16968,6 +17068,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1264 · 2026-12-24:** FR-0031: film.mjs --tape writes <name>.replay next to a take or a --dry rehearsal (the world as drawn on every simulation tick: vehicles, debris, breaking buildings, fire, smoke, particles, water, sky, lights); film.mjs --replay <file> --cams "low: at X Z up 2 look me; ride: track side dist 8 up 2; top: orbit dist 40 up 30" renders that exact run again without simulating, from any cameras, at any fps / size (recorder v13; 14 s at 30 fps in 41 s). Live: god menu World > Camera > Tape: record the next 10 s, then Tape: watch it from an orbit (commands tape rec 10 · tape play orbit · tape cam track side · tape stop · tape save).
 
 - **v1263 · 2026-12-24:** Recorder v12 (fetch film.mjs again): --serve <folder|zip> films a static build with no dev server (node scripts/film-pack.mjs makes film/gca-film-kit.zip), every run prints the WebGL renderer and stops with exit 1 when the browser would draw in software, --gpu / --gpu-check pick and report the backend (Vulkan or EGL on Linux), and bash endpoint/film-cloud-setup.sh prepares a Kaggle or Colab NVIDIA machine (Chrome, ffmpeg, fonts, Node 22, driver loader files). Linux path built from Chrome's docs, not yet run on a cloud machine. Try: node public/endpoint/film.mjs --gpu-check
 
