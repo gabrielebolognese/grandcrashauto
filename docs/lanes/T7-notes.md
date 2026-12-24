@@ -1862,3 +1862,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   cruise, `spawn` / `airship …` ships have 0), so off leaves scene-made ones alone. God item `aircraft.noAirship`.
 - The FR-0009 batch reset restores CONFIG and god switches, so no `filming.reset` handler. Keep `on|off` in the command doc: the
   reset reads it as a setting and then does not run `airship off` as a "stop".
+
+## IN-my1pdncw38 / FR-0025 (`hit me`, 2026-12-24)
+- `src/features/planehit/` (postCamera): `Plume.ts` = analytic puffs in the frame of the burning part (world particles are 5 m behind per
+  film frame at 144 m/s), one shader, uMode 0 = the hit, 1 = the canopy wash (cockpit view only). `index.ts` = slots (3), glance, command.
+- Sound + fireball = `planeExplosion` with `replay: true`: audio, fx play it, every damage / push / director / log handler skips it. Keep its
+  radius < 4.5 (F01 `decorate` adds a shock ring above that, which shoves the plane). The film log has its own `planehit.hit` hook.
+- The glance turns `engine.camera` after the rig (absolute: from where it looks now to the part), only in view 'cockpit' without an override.
+- `blast … here visual` in flight calls `ctx.features.planehit.fromBlast` (hook in T8's blast command).
+- Smoke run seen (flash over the canopy, chase view, smoke past the canopy). Headless at ~1 fps a frame gives features dt 0.1 but physics one
+  step: visual clocks run up to 6× ahead of the flight there, so a "1 s later" shot shows the effect several seconds old. Film mode is exact.
+  The full 2 s look at the wing and the plume at true airspeed (now from `state.velocity`) were not seen after the last change.

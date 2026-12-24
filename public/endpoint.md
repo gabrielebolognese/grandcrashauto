@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1253 · 2026-12-24
+Endpoint version: 1254 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5771,6 +5771,47 @@ fleet spawn sedan x3 at 3.7 -1802; fleet spawn sedan x3 at 4 -1809; fleet spawn 
 It comes at your own parked car, seen from in front of it (`--preroll 6 --seconds 8`):
 ```
 director off; autoslowmo off; day; car; teleport at 3.7 -1802 heading 3 exact; wait 5; truck runaway logs at 1.6 -1762 heading 3 speed 20; freecam at 9 -1812 up 2.5 look 1.6 -1762 up 2 fov 55 snap; wait 12
+```
+
+### FR-0025 · Hit on your own plane
+
+**`hit me wing right medium`**: something hits the plane you fly and you see it. A flash and a fireball on the part, then fire and black
+smoke that **ride on the plane** at any speed, with a smoke trail in the sky behind it. It works in every camera. In the cockpit view the
+blast washes over the canopy, smoke and sparks stream past on that side, orange light flickers on the panel, and the pilot looks round at
+the burning wing for 2 s, then back to the front.
+
+```
+hit me [wing left | wing right | engine [n] | tail | nose] [small | medium | big] [for S] [look S | nolook] [real]
+hit me off
+```
+
+| Word | Meaning |
+|---|---|
+| `wing left` · `wing right` (default) | the inner wing. The fire stays with you when `wing right half` tears the outer half off |
+| `engine 2` · `tail` · `nose` | engine n (without a number: the last one) · the fuselage in front of the fins · ahead of the windscreen, straight in the pilot's view |
+| `small` · `medium` (default) · `big` | fire radius on a fighter about 0.9 · 1.6 · 2.7 m (more on big planes), burns 14 s · 60 s · 10 min |
+| `for 20` | burns 20 s |
+| `look 4` · `nolook` | cockpit view: the pilot looks at the fire for 4 s · keeps the eyes front. Only for wings and wing engines |
+| `real` | also breaks it: the engine blows up, the tail comes off, `small` = the wingtip, `medium` / `big` = half the wing |
+| `hit me off` | the fires burn out |
+
+- **Visual only** without `real`: nothing breaks, nobody is hurt, the plane keeps its course. Add `engine 1` or `wing right half` for the damage.
+- **`blast small|medium|huge here visual` while you fly is the same hit** (right wing): the blast goes off on the plane, not in the air
+  you just left. `air H`, `ahead N` and `at X Z` still place it in the world.
+- Up to 3 parts burn at once. A new plane, a reset and the sea put the fire out. In airliners the pilot looks out of the side window.
+- `events.json`: an `explosion` with `part`, `cause` "hit me", `detail.size` and the plane as subject.
+- In a script: `gca.json().features.planehit` = `{ hits: [{ part, size, age, burning }], looking }`. Event `planehit.hit`.
+- God menu: Chaos → Air raid → *Hit my left wing / right wing / engine / tail*.
+
+Filmable scenes, `--local --strict --vertical`:
+
+"You're flying a fighter jet when a missile hits", from the cockpit (`--preroll 2 --seconds 14`, the hit is 5.4 s into the scene):
+```
+director off; autoslowmo off; day; weather clear; fly hammerhead agl 600 speed 520 kmh heading w at -10200 -300; wait 1; cam cockpit; wait 4.4; hit me wing right medium look 2.5; engine 1; wing right half; wait 9
+```
+The same moment from behind, the plane flies on with a burning wing (`--preroll 2 --seconds 10`):
+```
+director off; autoslowmo off; day; weather clear; fly hammerhead agl 600 speed 520 kmh heading w at -10200 -300; cam chase; wait 4; hit me wing left big; wait 8
 ```
 
 ### G01 · God menu
@@ -16650,6 +16691,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1254 · 2026-12-24:** **FR-0025 · Hit on your own plane:** `hit me [wing left|wing right|engine|tail|nose] [small|medium|big]` while flying: a flash on the part, then fire and black smoke that ride on the plane and trail behind it. In the cockpit the blast washes over the canopy and the pilot looks round at the burning wing. `blast medium here visual` in flight does the same. Try it: fly a jet, Tab → Chaos → Air raid → Hit my left wing (C = cockpit view).
 
 - **v1253 · 2026-12-24:** FR-0024: `camera frame jets me` now frames only the plane you fly, never a far airliner or fighter; `us` = you and your wingmen. Try: traffic density off; fly hammerhead agl 120 speed 520 kmh heading w at -10200 -300; wait 1; camera frame jets me side fill 0.6 spin 6. God menu: World → Camera → Orbit my plane.
 

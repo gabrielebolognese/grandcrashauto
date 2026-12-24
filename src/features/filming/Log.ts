@@ -504,6 +504,12 @@ export class FilmLog {
       if (e.kind === 'total') this.setState(s, 'destroyed');
       else if (e.kind === 'middle' || e.kind === 'tail') this.setState(s, 'broken up');
     });
+    // T7 hook (FR-0025): `hit me` = an explosion on the plane you fly, and the part burns from then on
+    on('planehit.hit', (e) => {
+      const s = this.planeSubject(e.plane);
+      this.add('explosion', e.position, { subject: s, part: e.part, size: e.radius, cause: 'hit me', hit: true, detail: { size: e.size, real: e.real } });
+      this.setState(s, 'burning');
+    });
     on('engineExplode', (e) => {
       if (e.replay) return;
       const s = this.planeSubject(this.playerPlaneNear(e.position, 120), e.type);

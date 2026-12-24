@@ -146,6 +146,10 @@ teleport leave the scene alone".
 **A braked car stays where it stopped:** `brake 3` (and the S key) brakes to 0 km/h and holds, `stop` does it without a time. Only `reverse 2` or
 `gas -2` backs up. Endpoint "FR-0022 · Brake means stop".
 
+**A hit on the plane you fly:** `hit me wing right medium` (also `wing left`, `engine 2`, `tail`, `nose`; `small`, `big`): flash, then fire and
+black smoke that ride on the plane, seen from the cockpit (the pilot looks round at it, `nolook` = no) and from outside. Visual only: add
+`engine 1` / `wing right half`, or the word `real`. `blast medium here visual` in flight does the same. Endpoint "FR-0025 · Hit on your own plane".
+
 **A truck that clears a traffic queue:** `truck runaway tanker at X Z heading H speed V burst M` (no brakes, throttle stuck) shoves the cars
 aside and blows up after M metres; `queue 8` brings its own queue. `truck convoy` drives normally and jams on a queue. Endpoint
 "FR-0023 · Runaway truck".

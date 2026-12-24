@@ -152,6 +152,11 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
   const sIdx = w.indexOf('style');
   const style = sIdx >= 0 && BLAST_STYLES.includes(w[sIdx + 1] as BlastStyle) ? (w[sIdx + 1] as BlastStyle) : undefined;
   const visual = w.includes('visual') || w.includes('nodamage');
+  // T7 hook (FR-0025): "here" while you fly = on the plane itself (a blast in the air is 100 m behind a second later)
+  if (visual && w.includes('here') && air === undefined && tier !== 'nuke') {
+    const onPlane = ctx.features.planehit?.fromBlast(tier);
+    if (onPlane) return onPlane;
+  }
   const h = ctx.fx.blast({
     position: _p, tier, radius: num('r') ?? num('radius'), fireball: num('fireball'), style,
     damage: !visual, legacy: !visual, source: 'agent',
