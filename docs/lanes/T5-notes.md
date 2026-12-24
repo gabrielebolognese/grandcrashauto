@@ -1619,3 +1619,5 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   physics / roads unchanged, so roads on far mountains can float a little (they are drawn to ~7.4 km, where the fold has barely begun).
   Checked: the logic in node with a fake ctx, the assembled GLSL, one smoke run (game boots and draws, no shader error; the screenshot
   timed out on the busy machine). NOT seen yet: a picture with the switch on. Look at the horizon where the volcano was first.
+- **land.mjs gotcha**: don't pass `--id` with a request number (FR-00NN): `task.mjs done` looks for a land under the lane's task id
+  (IN-…), which is the default. FR-0011 itself is commit a5d11e05 (v1237).

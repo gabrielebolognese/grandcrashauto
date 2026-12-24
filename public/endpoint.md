@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1237 · 2026-12-24
+Endpoint version: 1238 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -16267,6 +16267,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1238 · 2026-12-24:** Lane notes only, nothing new to see: `film normalworld on` arrived in v1237.
 
 - **v1237 · 2026-12-24:** New command `film normalworld on` (god menu: World → Filming → Normal world only): giant arches, masts and other landmarks, discovery beams, wonders, the volcano island, fantasy lands and far mountains are out of the picture for the whole take; `film normalworld off` brings them back, `list` / `hide` / `show` adjust it.
 
