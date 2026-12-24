@@ -58,6 +58,7 @@ import { PlaneSystem } from '../plane/PlaneSystem';
 import { Breakup } from '../plane/breakup/Breakup';
 import { Nav } from '../nav/Nav';
 import { Origin } from '../core/Origin';
+import { PLAYER_TIME_OWNERS } from './timeOwners';
 import { prepareCityDataShift, shiftCityData } from '../core/shiftData';
 import { Terrain } from '../terrain/Terrain';
 import { Highways } from '../highway/Highways';
@@ -110,6 +111,11 @@ export class Game implements GameActions {
   private inputBlocks = new Set<string>();
   /** Part 4: holdTimeScale owners → scale; effective timeScale = min(holds) × slow-mo dip. */
   private timeHolds = new Map<string, number>();
+  /** T4 hook (FR-0015): holds nobody asked for (blasts, waves, dams…); below 1× they don't count with autoSlowMo off. */
+  private autoHolds = new Map<string, number>();
+  private autoSlowMoOn = true;
+  /** The running dip was asked for (`slowmo 0.3 3`): `autoslowmo off` leaves it alone. */
+  private dipAsked = false;
   private dip = 1;
   /** Z01: ctx.perf, and the name each system is timed under (features: their folder name = the owning lane). */
   private readonly perf: Perf;
@@ -1003,6 +1009,7 @@ export class Game implements GameActions {
   private applyTimeScale(): void {
     let hold = Infinity;
     for (const v of this.timeHolds.values()) if (v < hold) hold = v;
+    for (const v of this.autoHolds.values()) if (v < hold && (this.autoSlowMoOn || v >= 1)) hold = v;
     this.ctx.engine.timeScale = (hold === Infinity ? 1 : hold) * this.dip;
   }
 
@@ -1014,8 +1021,20 @@ export class Game implements GameActions {
   }
 
   holdTimeScale(owner: string, scale: number | null): void {
-    if (scale === null || !Number.isFinite(scale)) this.timeHolds.delete(owner);
-    else this.timeHolds.set(owner, Math.max(0, Math.min(4, scale)));
+    const holds = PLAYER_TIME_OWNERS.has(owner) ? this.timeHolds : this.autoHolds;
+    if (scale === null || !Number.isFinite(scale)) holds.delete(owner);
+    else holds.set(owner, Math.max(0, Math.min(4, scale)));
+    this.applyTimeScale();
+  }
+
+  // T4 hook (FR-0015): `autoslowmo off` = the game never slows down on its own
+  get autoSlowMo(): boolean {
+    return this.autoSlowMoOn;
+  }
+  setAutoSlowMo(on: boolean): void {
+    if (on === this.autoSlowMoOn) return;
+    this.autoSlowMoOn = on;
+    if (!on && this.slowMoT >= 0 && !this.dipAsked) this.endSlowMo();
     this.applyTimeScale();
   }
 
@@ -1061,7 +1080,9 @@ export class Game implements GameActions {
     return this.slowMoT >= 0 && this.slowMoScale <= H.cineSlowScale && this.slowMoDuration >= H.cineSlowS;
   }
 
-  slowMo(scale: number, duration: number): void {
+  slowMo(scale: number, duration: number, asked = false): void {
+    if (!asked && !this.autoSlowMoOn) return;
+    this.dipAsked = asked;
     this.slowMoScale = scale;
     this.slowMoDuration = Math.max(0.05, duration);
     this.slowMoT = 0;

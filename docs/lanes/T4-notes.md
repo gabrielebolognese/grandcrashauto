@@ -1681,3 +1681,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   eye), T4-N08 Parting (sea split: extends the Maw hooks to lists `OCEAN_HOLES` / `WATER_LAYERS`, keep old names as
   aliases), T4-N09 Deep Freeze (frost front, sea ice, brittle frozen bodies, `tsunami.freeze/resume` ice wave). N08 and
   N09 share the hook-list extension: whoever builds first adds it in `maw/hooks.ts` + the marked T3 lines.
+- **IN-my1a9uil28 / FR-0015 `autoslowmo off` = no automatic slow-mo at all**: gate in core Game.ts (`setAutoSlowMo / autoSlowMo`),
+  driven by F08's saved switch (SlowMo re-syncs it per frame: film.reset rewrites saves). Off → `game.slowMo()` is ignored unless its
+  3rd argument `asked` is true (agent `slowmo`), and `holdTimeScale` holds < 1 of owners NOT in `src/game/timeOwners.ts` don't count.
+  Unlisted owner = automatic: add an owner there only for a menu / rewind / a speed the player asked for. Also gated:
+  `SlowMo.hitStop` (unless bullet time is on), both replay clocks. Left: the customizer's crash test shares the 'customizer' owner
+  (menu, stays slow). Typechecked only, not run in a browser.

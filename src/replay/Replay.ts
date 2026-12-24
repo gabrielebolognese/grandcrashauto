@@ -668,7 +668,7 @@ export class Replay implements IReplay {
     let slow = 1;
     for (const e of this.keyEvents) {
       const d = Math.abs(this.t - e.t);
-      if (d < R.slowWindow) slow = Math.min(slow, R.slowSpeed + (1 - R.slowSpeed) * (d / R.slowWindow) ** 2);
+      if (d < R.slowWindow && this.ctx.game.autoSlowMo) slow = Math.min(slow, R.slowSpeed + (1 - R.slowSpeed) * (d / R.slowWindow) ** 2);
     }
     this.speed = slow;
     this.t += realDt * slow;

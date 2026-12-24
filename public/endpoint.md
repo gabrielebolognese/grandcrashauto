@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1241 · 2026-12-24
+Endpoint version: 1242 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4498,9 +4498,9 @@ rumbles as time sinks, freezes or snaps back, with a faint heartbeat while it cr
 | `bullettime` | toggle |
 | `bullettime freeze` | total freeze, the camera still moves. **`wait` does not advance during a freeze**: end it with `bullettime off`, or use the timed form below |
 | `bullettime freeze 2` | freeze for 2 real seconds, then back to what was running before (bullet time or full speed) |
-| `autoslowmo on` · `autoslowmo off` | the automatic dips for huge moments (on by default) |
+| `autoslowmo off` · `autoslowmo on` | **off = the game never slows down on its own**: no dip from blasts, crashes, waves reaching land, dams, floods, falling towers, heroes, the director or replays (FR-0015). `slowmo`, `bullettime` and `timescale` still work. On by default, the choice is saved |
 
-`gca.json().features.slowmo` = `{ on, frozen, scale, current, effective, auto, autoActive, autoCount, ghosts }`.
+`gca.json().features.slowmo` = `{ on, frozen, scale, current, effective, auto, autoActive, autoCount, ghosts }`. `auto` is the `autoslowmo` switch.
 `effective` is the time scale actually running (bullet time × any explosion slow-mo, the slowest wins).
 
 Timing: `wait` counts game time, so waits stretch in slow motion. At 10 %, `wait 1` takes about 10 s of real time.
@@ -5459,6 +5459,30 @@ Check in a script: `gca.json().features.aircraft.ambientAirship` is `false`, and
 Filmable scene (a clean sky over the city, `--seconds 12`):
 ```
 airship off; film normalworld on; director off; day; weather clear; fly viper at 0 1500 agl 500 heading 225; wait 12; airship info
+```
+
+### FR-0015 · No slow motion of its own
+
+**`autoslowmo off`** and the game never slows down on its own, whatever happens in the scene. Slow motion is then only what you ask
+for, or what you add in the edit. Say it at the start of the scene.
+
+| Command | Effect |
+|---|---|
+| `autoslowmo off` | no automatic slow motion: blasts, plane crashes, a wave reaching land, a dam breaking, floods, falling towers and bridges, meteors, nukes, lightning failures, near misses, hero moves, impact freeze-frames, the director and replays all run at full speed. One that is running ends at once. God menu: Time & Weather → Slow motion |
+| `autoslowmo on` | the short dips are back (the default) |
+
+- **What you ask for still works:** `slowmo 0.3 3`, `timescale 0.5`, `bullettime on 0.1`, `bullettime freeze 2`, photo mode, the speeds
+  written in a storyboard. Menus, the map, the weapon wheel, rewind and the 3-2-1 of a `try` preset also still slow or stop time.
+- It wins over `director slowmo on` and `shrapnel slowmo 0.3`: for a slow shot there, add `slowmo 0.3 3` at the right moment.
+- The letterbox that came with an automatic dip is gone with it.
+- The choice is saved in the browser. `--batch` turns it on again between shots: put `autoslowmo off` in every scene file.
+
+Check in a script: `gca.json().features.slowmo.auto` is `false` and `effective` stays `1`. In `events.json`, `gameT` then runs as fast
+as `t`.
+
+Filmable scene, `--preroll 8 --seconds 14` (the dam bursts and the flood runs down the valley at full speed):
+```
+autoslowmo off; director off; day; weather clear; dam go; wait 6; wait loaded; dam break nearest; wait 4; watch flood; wait 12
 ```
 
 ### G01 · God menu
@@ -16334,6 +16358,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1242 · 2026-12-24:** `autoslowmo off` now switches off every slow motion the game adds on its own: blasts, waves reaching land, dam bursts, crashes, the director and replays. `slowmo`, `bullettime` and `timescale` still work. Try it: Tab → Time & Weather → Slow motion → Automatic slow-mo off, then `dam go; wait 6; dam break nearest`.
 
 - **v1241 · 2026-12-24:** `airship off` keeps the ambient airship away for the whole take, `airship on` brings it back. Try it: Tab → World → Filming → No ambient airship.
 

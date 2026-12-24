@@ -234,7 +234,9 @@ camera cuts the wings of a close jet.
 - Destruction in the first 2 s: put setup (teleport, spawn, weather) before the shot with `--preroll` (game seconds
   before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3.5 s: `--preroll 4` (else the first frames show the arrival), and `wait loaded` after it (§2c).
   The first bomb of `bombs` lands 1.4 s after the command (from 120 m at 80 m/s).
-- `slowmo 0.3 3` / auto slow-mo (`autoslowmo off` to stop it) / lightning failures (0.45× for 0.8 s) slow the game:
+- **`autoslowmo off` first in every scene file**: the game then never slows down on its own (blasts, waves, dams, crashes, lightning
+  failures, director, replays). `--batch` turns it on again between shots. Endpoint "FR-0015 · No slow motion of its own".
+- `slowmo 0.3 3` / `bullettime` / automatic slow-mo (when it is on) slow the game:
   each video frame still lasts 1 / fps, but advances less game time. In `events.json` `t` / `frame` stay video time,
   `gameT` grows slower. Events during slow motion are further apart in frames than in `gameT`.
 

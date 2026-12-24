@@ -1195,7 +1195,7 @@ export class Agent implements IAgent, ICommands {
           return `replay ${w[1] ?? 'start'}`;
         case 'slowmo': {
           const s = clamp(num(1, 0.3), 0.05, 1), d = clamp(num(2, 2), 0.1, 30);
-          ctx.game.slowMo(s, d);
+          ctx.game.slowMo(s, d, true); // T4 hook (FR-0015): asked for, runs with autoslowmo off too
           return `slow motion ×${s} easing back over ${t1(d)} s`;
         }
         case 'timescale': {

@@ -145,6 +145,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   // ─────────────────────────────── lifecycle ───────────────────────────────
   init(): void {
     const { ctx } = this;
+    ctx.game.setAutoSlowMo(this.auto); // the saved choice rules every feature's slow motion (FR-0015)
     this.ghosts.init();
     this.grade.init();
     this.chip.init();
@@ -274,6 +275,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   setAuto(on: boolean): void {
     this.settings.update((d) => (d.auto = on));
     if (!on) this.endAuto(true);
+    this.ctx.game.setAutoSlowMo(on);
   }
 
   /** Freeze-frame for `seconds` of real time on top of everything (slow-mo detonation's first flash). */
@@ -283,6 +285,7 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
   }
 
   hitStop(seconds: number): void {
+    if (!this.auto && !this.on) return; // FR-0015: no freeze-frame the player didn't ask for
     this.hitStopLeft = Math.max(this.hitStopLeft, seconds);
     this.ctx.game.holdTimeScale(OWNER_STOP, 0);
   }
@@ -293,6 +296,8 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     const rdt = Math.min(0.1, Math.max(0, ctx.engine.realDt));
     this.clock += rdt;
     const playing = ctx.game.state === 'driving';
+    // a restored save (gca.film.reset between batch shots) changes the switch without setAuto()
+    if (ctx.game.autoSlowMo !== this.auto) this.setAuto(this.auto);
 
     // K toggles on the press (snappy); Shift+K = freeze ⇄ crawl. Pad SLOWMO: LT held at the press = freeze ⇄ crawl,
     // else tap = on/off (decided on the release) and hold = the pad speed sheet. The ⏱ chip calls toggle() itself.
@@ -664,6 +669,8 @@ export class SlowMo implements FeatureSystem, SlowMoApi {
     const a0 = args[0] ?? '';
     const on = a0 === 'on' ? true : a0 === 'off' ? false : !this.auto;
     this.setAuto(on);
-    return `auto slow-mo ${on ? 'on' : 'off'}`;
+    return on
+      ? 'auto slow-mo on: huge moments slow the game down for a moment'
+      : 'auto slow-mo off: the game never slows down on its own (blasts, waves, dams, crashes, replays); slowmo, bullettime and timescale still work';
   }
 }

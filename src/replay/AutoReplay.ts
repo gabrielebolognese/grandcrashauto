@@ -312,7 +312,7 @@ export class AutoReplay {
       return;
     }
     // slow motion on the key moment (0.25×, 0.1× closer)
-    const S = this.closer ? R.slowCloser : R.slowAuto;
+    const S = !this.ctx.game.autoSlowMo ? 1 : this.closer ? R.slowCloser : R.slowAuto; // T4 hook (FR-0015)
     const w0 = this.tK - 0.2, w1 = this.tK + 0.8;
     let sp = 1;
     if (this.t >= w0 && this.t <= w1) sp = S;

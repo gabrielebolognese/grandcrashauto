@@ -49,7 +49,7 @@ registerGodItem({
   onPress: () => sys?.toggleFreeze(), command: 'bullettime freeze',
 });
 registerGodItem({
-  id: 'slowmo.auto', tab: 'time', section: 'Slow motion', label: 'Auto slow-mo on huge moments', icon: '🎞', feature: NAME, kind: 'toggle',
+  id: 'slowmo.auto', tab: 'time', section: 'Slow motion', label: 'Automatic slow-mo (off = never on its own)', icon: '🎞', feature: NAME, kind: 'toggle',
   get: () => !!sys?.auto, set: (v) => sys?.setAuto(!!v), command: 'autoslowmo on',
 });
 
@@ -59,7 +59,7 @@ registerAgentCommand(
   'bullettime on|off [scale 0..0.5] · bullettime <scale> · bullettime freeze [seconds] — bullet time: the camera keeps full speed; `wait` counts game time (it stops during a freeze)',
   { feature: NAME },
 );
-registerAgentCommand('autoslowmo', (args) => sys?.cmdAuto(args) ?? 'error: slow-mo is not running', 'autoslowmo on|off — automatic 0.25× dips for huge blasts, plane crashes, meteors', {
+registerAgentCommand('autoslowmo', (args) => sys?.cmdAuto(args) ?? 'error: slow-mo is not running', 'autoslowmo on|off — off = the game never slows down on its own (blasts, crashes, waves, dams, replays…); slowmo / bullettime / timescale still work', {
   feature: NAME,
 });
 registerAgentState(NAME, () => sys?.json() ?? null);

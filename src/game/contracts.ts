@@ -171,8 +171,15 @@ export interface GameActions {
   readonly mode: PlayerMode;
   /** Switch control between the car and a plane (called by the plane system on board/exit). Emits 'modeChanged'. */
   setMode(mode: PlayerMode): void;
-  /** Slow-motion dip: timeScale drops to `scale` and eases back to 1 over `duration` real seconds. */
-  slowMo(scale: number, duration: number): void;
+  /**
+   * Slow-motion dip: timeScale drops to `scale` and eases back to 1 over `duration` real seconds. Ignored while
+   * `autoslowmo off` (FR-0015) unless `asked`: the player / a command wants exactly this dip.
+   */
+  slowMo(scale: number, duration: number, asked?: boolean): void;
+  /** FR-0015: may the game slow down on its own? Off = automatic dips and holds below 1× are ignored (game/timeOwners.ts). */
+  readonly autoSlowMo: boolean;
+  /** Called by F08 (`autoslowmo on|off`), which saves the choice. */
+  setAutoSlowMo(on: boolean): void;
   /** U03: a deep, long slow-mo dip is running (a big moment: the HUD goes cinematic). */
   readonly slowMoCinematic?: boolean;
   /** Teleport the CAR to a pose with a fade (map teleport). Ignored while the car is exploded. */
@@ -182,6 +189,7 @@ export interface GameActions {
   /**
    * Part 4 (Z00): hold a time scale (slow-mo, photo mode, menu backdrop, sliders); null releases the hold.
    * Effective engine.timeScale = min(all holds) × the explosion slow-mo dip. Nobody writes engine.timeScale directly.
+   * An owner not listed in game/timeOwners.ts is automatic: its holds below 1× don't count while `autoslowmo off`.
    */
   holdTimeScale(owner: string, scale: number | null): void;
   /**
