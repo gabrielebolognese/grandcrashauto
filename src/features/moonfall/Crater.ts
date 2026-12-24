@@ -72,9 +72,10 @@ void main() {
   col = mix(col, uFogColor, clamp(d / max(1.0, uFogFar * 3.0), 0.0, 0.75) * (1.0 - glow * 0.5));
   // the rim blends into the bowl
   float a = 1.0 - smoothstep(0.82, 1.0, u);
-  gl_FragColor = vec4(col * a, a);
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= a; // premultiply LAST (FR-0021): encode(col * a) is too bright without bloom
 }
 `;
 

@@ -35,6 +35,7 @@ uniform float uPx;
 varying vec2 vUV;
 varying vec3 vCol;
 varying float vA;
+varying float vK;
 varying float vStreak;
 varying float vSeed;
 
@@ -107,6 +108,7 @@ void main() {
   if (age < 0.0 || age > life) {
     gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
     vA = 0.0;
+    vK = 0.0;
     vCol = vec3(0.0);
     vUV = vec2(0.0);
     vStreak = 0.0;
@@ -140,7 +142,9 @@ void main() {
   float a = smoke * (1.0 - 0.6 * heat);
   vec3 col = lit * a + heatCol(heat) * heat * (0.5 + 0.5 * smoke);
   float hz = clamp(dist / 90000.0, 0.0, 0.5);
-  vCol = mix(col, uHazeCol * a, hz);
+  // straight colour + its coverage (smoke or heat): the fragment premultiplies AFTER the encode (FR-0021)
+  vK = clamp(max(a, heat * (0.5 + 0.5 * smoke)), 0.001, 1.0);
+  vCol = mix(col, uHazeCol * a, hz) / vK;
   vA = a;
   vUV = q;
   vStreak = streak;
@@ -151,6 +155,7 @@ const FRAG = /* glsl */ `
 varying vec2 vUV;
 varying vec3 vCol;
 varying float vA;
+varying float vK;
 varying float vStreak;
 varying float vSeed;
 float pH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -172,9 +177,10 @@ void main() {
     m = 1.0 - smoothstep(0.3 + 0.38 * n, 1.0, r);
   }
   if (m <= 0.002) discard;
-  gl_FragColor = vec4(vCol * m, vA * m);
+  gl_FragColor = vec4(vCol, vA * m);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= vK * m; // premultiply LAST
 }
 `;
 

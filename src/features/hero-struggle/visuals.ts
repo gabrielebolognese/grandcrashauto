@@ -80,9 +80,10 @@ export class ClashBall {
           float flick = 0.75 + 0.25 * sin(uTime * 53.0 + vL.x * 9.0);
           vec3 col = vec3(1.0, 0.97, 0.92) * core * 3.2 + ki * (rim * 2.4 + 0.5) + (vec3(0.8, 0.9, 1.0) + ki) * vein * flick * 2.2;
           float a = clamp(core * 0.95 + rim * 0.7 + vein * 0.8, 0.0, 1.0) * uI;
-          gl_FragColor = vec4(col * a, a);
+          gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
+          gl_FragColor.rgb *= a; // premultiply LAST (FR-0021): encode(col * a) is too bright without bloom
         }`,
       transparent: true,
       blending: THREE.AdditiveBlending,

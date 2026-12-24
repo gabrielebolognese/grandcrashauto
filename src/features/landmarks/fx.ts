@@ -190,9 +190,10 @@ void main() {
   float hz = hazeAmount(vDist, cameraPosition.y, vY, uFogFar);
   col = mix(col, uFogColor, hz * 0.9);
   a *= 1.0 - hz * 0.4;
-  gl_FragColor = vec4(col * a, a);
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= a; // premultiply LAST (FR-0021): encode(col * a) is too bright without bloom
 }`;
 
 interface Column {

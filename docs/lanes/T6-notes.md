@@ -1778,3 +1778,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   for Uint16), `writeHead` lifts vertices over bumps between them / between rows (`drapeMax`, `drapeNear`), `ctx.fire.bury(ax, az)` (ABSOLUTE)
   drops the scar of a cell under lava and keeps later ones away; `unbury()` on `lava clear` / restore.
 - Not seen on screen (build rule): diagnosis from the channel's takes at full resolution, code reading, a Node check of both formulas.
+
+## IN-my1cm2s234-b (premultiply LAST in 7 more shaders, 2026-12-24)
+- FR-0021's rule applied to biome-volcanic/plumes, islands/Plumes, landmarks/fx (RuinSmoke), meteors/Trail, moonfall/Crater, hero-struggle/visuals
+  and, found on the way, moonfall/Puffs (its colour was premultiplied in the VERTEX shader: now straight colour + coverage `vK`).
+- With bloom (linear target, encode = no-op) the output is unchanged; low / medium get darker, softer layers. ClashBall is AdditiveBlending
+  (three multiplies by alpha again): the extra `rgb *= a` is kept on purpose so it matches the bloom look.
+- Left alone: purely additive glows (`vec4(col * a, 1.0)`: beams, sparks, auroras, AshPuffs' own glow branch) and shaders where only an edge fade is premultiplied
+  (hero-forms/Cracks, skybreak/Shell).
+- Not seen on screen (build rule): typecheck and code reading only.

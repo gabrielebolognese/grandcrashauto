@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1249 · 2026-12-24
+Endpoint version: 1250 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5662,6 +5662,10 @@ director off; autoslowmo off; day; weather clear; wait 2; dam go; wait loaded 20
 |---|---|---|
 | a glowing fireball standing at the edge of the frame for the whole shot (a causeway collapsing against an island cliff) | the dust of a landslide: the falling bridge blew up the cliff foot and the rock face came down. On low / medium quality the overlapping dust clouds were drawn far too bright | brown dust that drifts off and fades in 10–25 s, the same on every quality. Ash columns, pyroclastic flows and steam use the same clouds: a little darker and softer on low / medium |
 | pale jagged shards standing in the road where lava crosses it | the lava itself: it sank into the road embankment and under the black burn marks of its own fires, only sharp corners stuck out | the lava lies over the road as one closed, crusted flow |
+
+The same brightness fault is fixed in seven more effects (low / medium quality only, high looks as before): volcano steam and
+ash (volcanic land and the islands), smoke over landmark ruins, meteor trails, the moon crash's lava crater and debris clouds, and the ball of
+light in a hero beam struggle. They look a little darker and softer there, no longer washed out.
 
 New command, for a clean cliff behind a blast or a collapse:
 
@@ -16560,6 +16564,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1250 · 2026-12-24:** On low / medium quality, volcano steam, ruin smoke, meteor trails, the moon crash's lava crater and debris clouds, and the hero beam-struggle ball were drawn too bright; they now have the same soft, dark layers as on high. Try it: set quality to low, then run a meteor shower or the moon crash from the god menu.
 
 - **v1249 · 2026-12-24:** Landslide dust no longer glows like a stuck fireball on low / medium quality, and lava crossing a road is one closed flow instead of pale jagged shards. New: `slide auto off` (Chaos → Avalanches & landslides) keeps blasts and falling bridges from releasing landslides; try `lava crosshair 2 90` on a road.
 

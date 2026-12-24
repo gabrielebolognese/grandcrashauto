@@ -64,9 +64,10 @@ void main() {
   if (a < 0.002) discard;
   vec3 col = mix(vCol.rgb, uFogColor, vFog * (1.0 - vHot));
   // premultiplied: the hot part is additive (alpha → 0), the smoke occludes
-  gl_FragColor = vec4(col * a, a * (1.0 - vHot));
+  gl_FragColor = vec4(col, a * (1.0 - vHot));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  gl_FragColor.rgb *= a; // premultiply LAST (FR-0021): encode(col * a) is too bright without bloom
 }
 `;
 
