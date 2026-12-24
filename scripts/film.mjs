@@ -7,6 +7,8 @@
  *   node scripts/film.mjs --scene "night; fly jumbo agl 9 speed 140; wait 3.5; pitch up 1.6; wait 1.6; split" --seconds 15
  *   node scripts/film.mjs --dry --scene "…"        (rehearsal: state timeline + contact sheet, no video)
  *   node scripts/film.mjs --url https://grandcrashauto.netlify.app/ --scene "…"   (film the deployed build)
+ *   node scripts/film.mjs --serve dist --scene "…"   (FR-0030: a static build, no dev server; also the kit zip of
+ *                                                    scripts/film-pack.mjs; cloud GPUs: docs/FILMING.md §2l)
  */
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -14,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
-if (!args.includes('--url') && !args.includes('--local')) args.push('--local');
+if (!args.includes('--url') && !args.includes('--local') && !args.includes('--serve')) args.push('--local');
 if (!args.includes('--out')) {
   const i = args.indexOf('--name');
   const name = i >= 0 ? args[i + 1] : args.includes('--dry') ? 'rehearsal' : 'scene';

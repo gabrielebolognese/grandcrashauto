@@ -10,6 +10,7 @@ commands §6, proven scenes §8, the text view §9, the recorder §10, limits §
 |---|---|---|
 | Live site | `https://grandcrashauto.netlify.app/` (recorder default) | only once it has Z13: `gca.version` ≥ **1213** and `gca.build` exists |
 | Local dev server | `--local` = `http://localhost:5999/` | the builder's checkout; has every landed change at once |
+| A static build, no server | `--serve <folder \| zip>` (recorder v12) | `dist/` of `npm run build`, or the kit zip of `node scripts/film-pack.mjs`: the recorder serves it itself on 127.0.0.1. Films anywhere, offline (§2l) |
 
 - Check before filming: the recorder prints `game endpoint version N · build <commit>` (also in `events.json`:
   `endpointVersion`, `build`). In a page: `gca.version` (number) and `gca.build` (git commit, `-dirty` = built with
@@ -56,6 +57,8 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--alarms` | off | include car alarms in `.wav` / `.sfx.wav` (left out by default, §4) |
 | `--load-timeout S` | 300 | seconds to wait for the game to boot |
 | `--log-every S` · `--no-sheet` · `--keep-frames` · `--no-open` · `--chrome path` | | as before (endpoint §10) |
+| `--serve dir\|zip` · `--serve-port N` | | film a static build (a folder with `index.html`, or the kit zip, read without unpacking) instead of a URL (§2l) |
+| `--gpu mode` · `--gpu-check` · `--no-sandbox` | `auto` | the browser's GPU backend (`vulkan`, `anglevk`, `egl`, `gl`, `d3d11`, `metal`, `default`, `software`) · print every mode's WebGL renderer and exit (0 = one draws on the GPU) · Chrome without its sandbox (automatic as root on Linux) (§2l) |
 
 **Outputs** (all next to the MP4, same stem): `.mp4` (H.264 CRF 17, yuv420p full range; `<name>.part.mp4` while it is written) ·
 `.sheet.jpg` (4×4 frames) · `.txt` (scene, replies, text view every `--log-every` s, page errors, event summary, `time`: where the
@@ -225,6 +228,82 @@ node public/endpoint/film.mjs --local --vertical --fps 30 --quality medium --fas
   for dead and closed under the run that uses it (its idle watchdog now looks at the process), and a browser or page that does
   die during a take is noticed at once: the take starts over in a new browser (2 times at most, `retake` in the `.txt`)
   instead of waiting out `--load-timeout`.
+
+## 2l. Film on a cloud GPU, or anywhere from one zip (recorder v12)
+
+For Kaggle (T4) and Google Colab (T4 / L4): Ubuntu, an NVIDIA GPU, no display. Also any other machine: the kit needs no
+dev server, no checkout and no internet once Chrome, ffmpeg and Node 22+ are there.
+
+**On the builder's laptop: make the kit** (11.8 MB at v1262; again after every game version you want to film)
+```
+node scripts/film-pack.mjs                      # npm run build + zip → film/gca-film-kit.zip
+```
+The zip is the static build with `index.html` at its root, so it carries `endpoint/film.mjs` (the recorder),
+`endpoint/film-cloud-setup.sh`, `endpoint.md` and a `README-FILM.txt`. `--no-build` zips the `dist/` that is there.
+
+**On the cloud machine: three commands**
+```
+python3 -m zipfile -e gca-film-kit.zip kit      # Kaggle unpacks an uploaded dataset zip by itself: skip this there
+bash kit/endpoint/film-cloud-setup.sh           # once per machine / session; ends with READY or NOT READY
+gca-film --serve kit --vertical --fps 30 --quality medium --fast-preroll --strict --seed 7 --sound-sync --no-open \
+         --out-dir takes --batch s1.scene s2.scene
+```
+- Kaggle: Settings → Accelerator **GPU T4 x2**, Internet **on** (the setup uses apt). Upload the zip as a Dataset: it appears
+  unpacked (read-only, which is fine) under `/kaggle/input/<name>/` → `bash /kaggle/input/<name>/endpoint/film-cloud-setup.sh`,
+  `--serve /kaggle/input/<name> --out-dir /kaggle/working/takes`.
+- Colab: Runtime → Change runtime type → **T4 GPU** (or L4). Upload the zip to `/content`, prefix each line with `!`.
+- `gca-film` = `film.mjs` with the Node, Chrome and ffmpeg the setup found (`CHROME_PATH`, `FFMPEG_PATH`). Every option of
+  §2 works; `--keep` too (rehearse and film in the same loaded page).
+- `--serve` also takes the zip itself (`--serve gca-film-kit.zip`, read from the file, nothing unpacked) and works the same on
+  Windows and macOS: `node public/endpoint/film.mjs --serve dist …` films a build with no dev server. The port follows from
+  the path (same build = same URL, so `--keep` finds its page); `--serve-port N` fixes it.
+
+**What the setup script does** (`bash film-cloud-setup.sh [--cft] [--check]`, safe to run again, installs only what is missing):
+1. `nvidia-smi`: the GPU and its driver version (no GPU = a warning: the session has no accelerator).
+2. apt: `ffmpeg` (one with libx264: a conda ffmpeg without it is passed over), `libvulkan1`, `vulkan-tools`, the EGL / GLES
+   loaders, and fonts (`fonts-liberation`, `fonts-dejavu-core`, `fonts-noto-core`, `fonts-noto-color-emoji`): the game paints
+   signs, plates and instruments with `system-ui` / `sans-serif` / `serif` / `monospace` / Arial / Georgia, and a machine with
+   no fonts draws that text as empty boxes.
+3. Chrome: `google-chrome-stable` from Google's `.deb` (apt resolves its libraries); `--cft`, or a failed `.deb`, = Chrome for
+   Testing unpacked under `/opt/gca-film` plus the libraries it needs.
+4. Node 22 unpacked under `/opt/gca-film/node` when the machine's node is older (the system's node is not touched).
+5. **The part that decides GPU or software:** cloud containers mount NVIDIA's libraries (Colab: `/usr/lib64-nvidia`) but
+   not the two loader files that point at them. The script finds `libEGL_nvidia.so.0` / `libGLX_nvidia.so.0` and, when no
+   such file exists, writes `/usr/share/glvnd/egl_vendor.d/10_nvidia.json` and `/usr/share/vulkan/icd.d/nvidia_icd.json`.
+   If the libraries themselves are missing it takes them from `libnvidia-gl-<major>` (only when apt has exactly the driver's
+   version) or from NVIDIA's driver package of that exact version (350 MB download, only the GL / Vulkan libraries kept, in
+   `/opt/gca-film/nvidia-gl`). Then `vulkaninfo --summary`.
+6. Writes `gca-film` (`/opt/gca-film/bin`, linked into `/usr/local/bin`).
+7. Runs the GPU check. Exit 0 = READY.
+
+**The GPU check, at the start of every run, on every OS** (and alone: `gca-film --gpu-check`)
+- The recorder starts the browser, opens a WebGL 2 context in a blank page and reads its renderer. First lines of a run:
+  `[film] gpu     ANGLE (NVIDIA, Vulkan 1.3.x (NVIDIA Tesla T4 …), NVIDIA-…) · mode vulkan · Chrome/…`; the same line is
+  `gpu` in the `.txt`, and `events.json` has `gpu: { mode, renderer, vendor, version, software, browser }`.
+- A renderer named SwiftShader, llvmpipe, lavapipe, softpipe or "Basic Render Driver", or no WebGL 2 at all, is software. In
+  `auto` the next mode is tried; when none draws on the GPU the run **stops with exit 1 before the game loads**, listing every
+  mode's renderer and what the browser's GPU process said. `--gpu software` films on the CPU all the same (hours).
+- Modes on Linux, in this order: `vulkan` (`--use-angle=vulkan --enable-features=Vulkan --disable-vulkan-surface`: Chrome's
+  own recipe for a Colab T4) · `anglevk` (`--use-angle=vulkan` alone: WebGL on Vulkan, the browser's compositing not) · `egl`
+  (`--use-gl=angle --use-angle=gl-egl`: the driver's OpenGL ES through EGL) · `gl` (only with `DISPLAY`) · `default`.
+  Windows: `d3d11`, `default`. macOS: `metal`, `default`. The mode that worked is remembered per browser
+  (`<tmp>/gca-film-gpu.json`) and tried first next time. `--gpu <mode>` (or `GCA_FILM_GPU`) forces one, without fallback.
+- Linux as root (Kaggle, Colab): `--no-sandbox` by itself; elsewhere it is added when Chrome refuses to start with its
+  sandbox. `--disable-dev-shm-usage` always on Linux. With no `DISPLAY` the video is not opened.
+
+**What is proven and what is not.** Run on the builder's Windows laptop: `--gpu-check` (D3D11 = GPU; the same Vulkan
+flags = GPU on the AMD driver; `egl` there = "Microsoft Basic Render Driver" = caught as software; `software` = SwiftShader =
+caught), a take stopped with exit 1 by a software renderer before the page loaded, and a rehearsal filmed straight from
+`gca-film-kit.zip` (fast loop, no errors, 152 s of which 112 s page load). **Not run: anything on Linux.** No Linux machine,
+WSL or Docker was available; the flags come from Chrome's documentation for headless Chrome on a Colab T4 and the loader
+files from how Colab mounts the driver. The first cloud run is the test. **When it fails, send back** the whole output of
+`film-cloud-setup.sh` and the last line of `gca-film --gpu-check` (JSON: per mode the renderer, the GPU devices Chrome sees and
+its GPU process's error lines).
+
+**What to expect from the speed.** The GPU only draws and hands frames over. Simulation, the offline sound, the colour
+conversion and x264 are CPU work (§8), and a Colab T4 session typically has 2 vCPUs, a Kaggle one 4, against the laptop's 16 threads:
+a single cloud take may be no faster than the laptop's. The gain is several machines filming at once. Read the `time` line
+of the first cloud take before planning around it. One recorder per machine (the lock of §2).
 
 ## 3. `<name>.events.json`
 

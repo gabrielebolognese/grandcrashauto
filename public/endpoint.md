@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1262 · 2026-12-24
+Endpoint version: 1263 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -20,6 +20,7 @@ read the Changelog first. Re-download the recorder too.
 | The game | https://grandcrashauto.netlify.app/ |
 | This document | https://grandcrashauto.netlify.app/endpoint.md |
 | The recorder (one file, no dependencies) | https://grandcrashauto.netlify.app/endpoint/film.mjs |
+| Setup for a cloud GPU (Ubuntu + NVIDIA, no display: Kaggle, Colab) | https://grandcrashauto.netlify.app/endpoint/film-cloud-setup.sh |
 | Agent mode (text view + command API) | add `?agent` to the game URL. Add `&autostart` to skip the title screen and `&rec` for a clean screen |
 | Version check, live | `gca.version` in the page equals the "Endpoint version" above (both ship in the same build) |
 
@@ -498,6 +499,8 @@ KEYS    …
 | `--url URL` / `--local` | the live site | `--local` = http://localhost:5999/, the builder's dev server |
 | `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames (with `--classic`) |
 | `--chrome path` | auto | the browser executable (or set `CHROME_PATH`) |
+| `--serve dir\|zip` | | recorder v12: film a static build (the folder of `npm run build`, or the kit zip without unpacking it) with no dev server and no internet; the recorder serves it on 127.0.0.1. See "FR-0030 · Film on a cloud GPU" |
+| `--gpu mode` · `--gpu-check` | `auto` | recorder v12: the browser's GPU backend (`vulkan` / `anglevk` / `egl` on Linux, `d3d11`, `metal`, `software`) · print every mode's WebGL renderer and exit. Every run prints its renderer first and stops with exit 1 when the browser would draw in software |
 | `--strict` | | a scene command that replies `error…`, or a page error, stops the take: only the `.txt` (with the error), exit code 2 |
 | `--seed N` | | seeded outcome: a rehearsal and its take get the same paint, traffic and the same things broken, at any `--fps` (FR-0027) |
 | `--like f.events.json` | | compare how the take ended with this rehearsal: `repeat` = `same` / `different` in the result line and `events.json` (recorder v8) |
@@ -6044,6 +6047,49 @@ teleport at 2600 -2600; wait loaded
 spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1
 wait 1.6; bombs 10 on spawned; wait 6; bombs 30 on spawned
 ```
+
+### FR-0030 · Film on a cloud GPU, or anywhere from one zip (recorder v12)
+
+**The recorder now films on a Linux machine with an NVIDIA GPU and no display (Kaggle T4, Google Colab T4 / L4), from a
+zip of the game, with no dev server.** Fetch `film.mjs` again if you keep a copy (its first line prints `recorder v12`).
+
+**The command** (on the cloud machine, after the kit zip is there):
+```
+python3 -m zipfile -e gca-film-kit.zip kit      # Kaggle unpacks an uploaded dataset zip by itself
+bash kit/endpoint/film-cloud-setup.sh           # once per machine: ends with READY (exit 0) or NOT READY
+gca-film --serve kit --vertical --fps 30 --quality medium --fast-preroll --strict --seed 7 --sound-sync --no-open --out-dir takes --batch s1.scene s2.scene
+```
+The kit is made in the game repository: `node scripts/film-pack.mjs` → `film/gca-film-kit.zip` (the static build with the
+recorder, the setup script and this page inside; about 12 MB).
+
+| New | What it does |
+|---|---|
+| `--serve <folder \| zip>` | films a static build instead of a URL: the recorder serves the folder (`dist/` of `npm run build`), or the zip without unpacking it, on 127.0.0.1 for the run. No dev server, no internet. Works on every OS. `--serve-port N` fixes the port |
+| the GPU check (always on) | every run first prints the WebGL renderer: `[film] gpu     ANGLE (NVIDIA, Vulkan 1.3 (NVIDIA Tesla T4 …)) · mode vulkan`. It is the `gpu` line of the `.txt` and `gpu` in `events.json`. A browser that draws in software (SwiftShader, llvmpipe, "Basic Render Driver") or has no WebGL 2 **stops the run with exit 1 before the game loads**, with every mode's renderer and what the browser's GPU process said |
+| `--gpu auto` | which backend the browser starts with. `auto` tries this machine's modes in turn and keeps the first that draws on the GPU (remembered for the next run). Linux: `vulkan`, `anglevk`, `egl` (`gl` with a display). Windows: `d3d11`. macOS: `metal`. `--gpu <mode>` forces one; `--gpu software` films on the CPU all the same |
+| `--gpu-check` | no take: starts the browser in every mode and prints each renderer, the GPU devices Chrome sees and its GPU errors. Exit 0 = one mode draws on the GPU. Last line: JSON |
+| `film-cloud-setup.sh` | one command for an Ubuntu cloud machine: Chrome, ffmpeg with libx264, fonts, Node 22, the Vulkan loader and the two files that tell Vulkan / EGL where NVIDIA's driver is (cloud containers leave them out: without them Chrome draws in software). Writes the command `gca-film`, then runs the GPU check. `--cft` = Chrome for Testing instead of Google's apt package, `--check` = change nothing |
+| `--no-sandbox` | Chrome without its sandbox. Automatic when the recorder runs as root on Linux (Kaggle, Colab) |
+| `FFMPEG_PATH` | the ffmpeg to use when the one on PATH is not the right one |
+
+- Kaggle: Accelerator **GPU T4 x2**, Internet **on**; upload the zip as a Dataset → `bash /kaggle/input/<name>/endpoint/film-cloud-setup.sh`,
+  then `gca-film --serve /kaggle/input/<name> --out-dir /kaggle/working/takes …`. Colab: runtime type **T4 GPU**, zip in `/content`.
+- Everything else is unchanged: the same scenes, options, output files, result line and exit codes; `--keep` and `--batch` work with `--serve`.
+- On a Linux machine with no display the video is not opened at the end (`--no-open` is not needed).
+
+**Tested** on the builder's Windows laptop: the GPU check (D3D11 and the Vulkan flags draw on the GPU; a "Basic Render
+Driver" and SwiftShader are caught), a take stopped with exit 1 by a software renderer before the page loaded, and a
+rehearsal filmed straight from the kit zip (fast loop, no errors). **Not tested: the Linux path itself** (no Linux machine
+was available). It is built from Chrome's documentation for headless Chrome on a Colab T4. If the setup ends with NOT
+READY or a take fails there, send back the whole output of `film-cloud-setup.sh` and the last line of `gca-film --gpu-check`.
+
+**Speed:** the GPU only draws. Simulation, sound and encoding are CPU work, and a cloud GPU session typically has 2 to 4
+virtual cores: one cloud take may be no faster than the laptop's. The gain is several machines filming at once; read the
+`time` line of the first cloud take.
+
+**Filmable scene** (nothing new in the game; any scene films the same way): `gca-film --serve kit --vertical --seconds 8 --scene "night; fly jumbo agl 9 speed 140; wait 3.5; pitch up 1.6; wait 1.6; split"`
+
+Guide: `docs/FILMING.md` §2l in the game repository.
 
 ### G01 · God menu
 
@@ -16922,6 +16968,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1263 · 2026-12-24:** Recorder v12 (fetch film.mjs again): --serve <folder|zip> films a static build with no dev server (node scripts/film-pack.mjs makes film/gca-film-kit.zip), every run prints the WebGL renderer and stops with exit 1 when the browser would draw in software, --gpu / --gpu-check pick and report the backend (Vulkan or EGL on Linux), and bash endpoint/film-cloud-setup.sh prepares a Kaggle or Colab NVIDIA machine (Chrome, ffmpeg, fonts, Node 22, driver loader files). Linux path built from Chrome's docs, not yet run on a cloud machine. Try: node public/endpoint/film.mjs --gpu-check
 
 - **v1262 · 2026-12-24:** Recorder v10 round 2 measured on game v1261: a --dry --no-audio rehearsal takes 39 s and a 15 s 1080x1920 30 fps take with sound 1 min 53 s on a kept page (2 min 14 s when the page loaded the place only once before). Recorder v11 (fetch film.mjs again): a kept browser is no longer closed under a busy run and a lost browser is retaken at once; the loaded line of a take's .txt and the reply of wait loaded now say what held the scene and for how long.
 

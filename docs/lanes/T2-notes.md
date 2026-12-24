@@ -1945,3 +1945,35 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   running during the 83 s shot.
 - Left: the take's walls are now drawing (17–19 s), the GPU handing frames over (13–24 s), simulation (13–17 s), sound (16–22 s);
   a rehearsal's is the sound (17–32 s). A draft sound for rehearsals is still the idea with the most seconds in it.
+
+## IN-my1yu7xr43 / FR-0030 · film on a cloud GPU, `--serve`, recorder v12 · 2026-12-24
+- **Recorder v12** (`public/endpoint/film.mjs`), no game code touched:
+  - GPU section above `openBrowser`: `GPU_MODES` (d3d11, metal, vulkan, anglevk, egl, gl, default, software), `launchBrowser(exe,
+    mode, detach)` (the old launch, both the piped and the `--keep` detached one), `tryGpuMode` (start + a WebGL 2 context in a
+    blank page + `Browser.getVersion`), `startBrowser` (asked mode, else the OS's modes in turn; winner remembered in
+    `<tmp>/gca-film-gpu.json`), `dropBrowser`, `gpuCheck` (`--gpu-check`). Software = `SOFTWARE_GL` regex or no WebGL 2 →
+    `gpuError`, thrown again by every later take of the run. `gpu` goes into the `.txt`, `events.json` and the kept-page file.
+  - `serveGame` / `readZip`: `--serve <folder | zip>` (zip read from its central directory, stored + deflate; port = 20000 +
+    hash(path) % 12000 so `--keep` finds its page, any free port when taken). `base` is a `let` now, set at the top of `film()`.
+  - Linux: `--no-sandbox` as root (or after a start that fails on the sandbox), `--disable-dev-shm-usage`, no `xdg-open` without
+    a display, `FFMPEG_PATH`, Chrome looked for in `/usr/bin/google-chrome-stable`, `/opt/gca-film/chrome-linux64`.
+  - Chrome keeps only the LAST `--enable-features` switch: `Vulkan` is the only one; add to that one list, never a second switch.
+- `public/endpoint/film-cloud-setup.sh` (ships in every build; `scripts/film-cloud-setup.sh` = a 1-line wrapper): apt packages,
+  Chrome .deb or `--cft`, Node 22 under `/opt/gca-film/node`, the NVIDIA EGL vendor / Vulkan ICD json (absolute library paths
+  found through ldconfig, LD_LIBRARY_PATH, `/usr/lib64-nvidia`…), a last-resort unpack of NVIDIA's `.run` of the exact driver
+  version, the `gca-film` wrapper, then `--gpu-check`. `set -u` without `-e` on purpose: a failed optional step is a warning.
+- `scripts/film-pack.mjs`: `npm run build` + its own zip writer → `film/gca-film-kit.zip` (git-ignored, 11.8 MB at v1262; `.sh`
+  forced to LF and mode 755; `.map` left out). The zip root IS the build.
+- **Seen working (Windows laptop, the task's one game page load)**: `--gpu-check` (d3d11 GPU; `--gpu vulkan` = GPU on the AMD
+  driver; `--gpu egl` = Basic Render Driver = caught; `--gpu software` = SwiftShader = caught, exit 1), a take stopped with exit 1
+  before the page loaded (piped and `--keep` detached start), the zip checked with Python's zipfile, and a `--dry` rehearsal
+  filmed from the zip (fast loop, sheet looked right, `gpu` line + field there).
+- **NOT run: anything on Linux** (no WSL, no Docker here), nor the setup script beyond `bash -n`. Flags = Chrome's documented
+  recipe for headless Chrome on a Colab T4; loader files = how Colab mounts the driver. Also not run: `--serve` with `--keep`
+  across two runs, `--serve <folder>` (only the zip), `--cft`, the `.run` unpack.
+- When the channel sends back a failure: the `modes[].log` lines of `--gpu-check` are the browser's GPU process errors; the
+  setup output says which of libEGL_nvidia / libGLX_nvidia was found and which json it wrote. Likely suspects in order: the
+  libraries not mounted (NVIDIA_DRIVER_CAPABILITIES without `graphics`), `vulkaninfo` listing no device, Chrome's Vulkan
+  feature failing while `anglevk` / `egl` work (then that mode wins by itself).
+- A cloud session has 2–4 vCPUs: sim, sound and x264 are CPU work, so one cloud take may be slower than the laptop's (said in
+  FILMING.md §2l). Nothing measured there.

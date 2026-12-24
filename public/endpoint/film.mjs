@@ -14,6 +14,10 @@
  *   --size 1920x1080      landscape (default) · --vertical = 1080x1920 (Reels/TikTok/Shorts) · --square = 1080x1080
  *   --name low-split      file name → videos/low-split-<time>.mp4        --out <file.mp4>  exact output path
  *   --url <game url>      default https://grandcrashauto.netlify.app/ · --local = http://localhost:5999/ (dev server)
+ *   --serve <dir | .zip>  film a static build of the game with no dev server and no internet: the recorder serves the
+ *                         folder (or the zip, straight from the file) on 127.0.0.1 for the run. The folder = dist/ of
+ *                         "npm run build"; the zip = "node scripts/film-pack.mjs" in the game repo (it carries this
+ *                         recorder and the cloud setup script too). --serve-port N = that exact port
  *   --quality medium      low|medium|high (high's bloom can come out half-drawn in headless Chrome)
  *   --preroll 0.6         game seconds played before the first frame (spawn settles, world streams)
  *   --fast-preroll        play the preroll as fast as the machine allows: not drawn (but its last second), no waiting unless
@@ -31,6 +35,13 @@
  *   --no-open             don't open the video          --no-sheet  no contact sheet        --keep-frames
  *   --log-every 1         game seconds between state snapshots in the .txt timeline
  *   --chrome <path>       browser executable (else CHROME_PATH, else Chrome / Edge in the usual places)
+ *   --gpu auto            how WebGL reaches the graphics card: auto (default: d3d11 on Windows, metal on a Mac, on Linux
+ *                         vulkan, anglevk, egl in turn: the first that draws on the GPU, remembered for the next run)
+ *                         | vulkan | anglevk | egl | gl (needs a display) | d3d11 | metal | default
+ *                         | software (film on the CPU all the same)
+ *   --gpu-check           no take: starts the browser in every mode of this machine and prints each WebGL renderer.
+ *                         Exit 0 = one of them draws on the GPU (last line: JSON with the mode the takes will use)
+ *   --no-sandbox          Chrome without its sandbox (always when the recorder runs as root on Linux: Kaggle, Colab)
  *   --load-timeout 300    seconds to wait for the game to boot (exit 1 after that)
  *   --strict              a scene command that replies "error…" or a page error (after the scene started; the game's
  *                         "worker stopped answering" notice excepted) stops the take: only the .txt is written (with
@@ -75,6 +86,12 @@
  * Recorder v11: a kept browser that is slow to answer while it loads a page is in use, not dead (its idle watchdog looks at
  * the process, not at one unanswered call), and a browser or page that dies during a take is noticed at once: the take
  * starts over in a new browser (2 times at most) instead of waiting out --load-timeout.
+ * FILM ON A CLOUD GPU (recorder v12: Linux, NVIDIA, no display; Kaggle T4, Colab T4 / L4): "bash film-cloud-setup.sh" once per
+ * machine (Chrome, ffmpeg, fonts, Node 22, the NVIDIA Vulkan / EGL loader files, then --gpu-check), then
+ *   gca-film --serve gca-film-kit.zip --vertical --fast-preroll --strict --seed 7 --out-dir takes --batch s1.scene s2.scene
+ * Every run starts with a check: the WebGL renderer is printed ("gpu" in the .txt and in events.json), and a browser that
+ * draws in software (SwiftShader, llvmpipe) stops the run with exit 1 before anything loads, on every OS.
+ * FFMPEG_PATH = the ffmpeg to use when it is not the one on PATH.
  * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
@@ -88,10 +105,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { inflateRawSync } from 'node:zlib';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 11;
+const RECORDER_VERSION = 12;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -113,16 +131,19 @@ if (flag('help') || flag('h')) {
 /** Seconds to wait for the game to boot (a machine shared with other GPU jobs can take minutes). */
 const loadTimeout = Math.max(30, Number(opt('load-timeout', 300)) || 300);
 const quality = opt('quality', 'medium');
-const base = (() => {
+/** (let: --serve sets it to its own local server once that listens) */
+let base = (() => {
   const u = opt('url') ?? (flag('local') ? 'http://localhost:5999/' : 'https://grandcrashauto.netlify.app/');
   return u.includes('://') ? u : 'https://' + u;
 })();
+/** v12: the ffmpeg to run (FFMPEG_PATH when the one on PATH is not the right one: no libx264, an old build). */
+const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const batch = flag('batch');
 /** v10: --keep [minutes] = the loaded page stays open for the next run (0 = off). */
 const keepMin = flag('keep') ? Math.max(1, Number(opt('keep', 15)) || 15) : 0;
 /** Not a take: --keep-stop (close the kept page) or the kept page's own idle watchdog. */
-const service = flag('keep-stop') || args[0] === '--kept-watchdog';
+const service = flag('keep-stop') || flag('gpu-check') || args[0] === '--kept-watchdog';
 const tmr = () => {
   const t0 = Date.now();
   return () => (Date.now() - t0) / 1000;
@@ -372,6 +393,7 @@ async function letOthersIn() {
 function findBrowser() {
   const c = opt('chrome') || process.env.CHROME_PATH;
   if (c) return c;
+  const home = process.env.HOME || '';
   const L = process.env.LOCALAPPDATA || '';
   const list =
     process.platform === 'win32'
@@ -384,7 +406,11 @@ function findBrowser() {
         ]
       : process.platform === 'darwin'
         ? ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge', '/Applications/Chromium.app/Contents/MacOS/Chromium']
-        : ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'];
+        : [
+            // (film-cloud-setup.sh: the apt package, or Chrome for Testing under /opt/gca-film or ~/.gca-film)
+            '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/opt/google/chrome/chrome', '/opt/gca-film/chrome-linux64/chrome',
+            join(home, '.gca-film/chrome-linux64/chrome'), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium',
+          ];
   return list.find((p) => existsSync(p));
 }
 
@@ -579,9 +605,271 @@ let ff = null;
 /** The open page: S = a DevTools call, js = evaluate, plus what the takes share. */
 let page = null;
 
+// ── v12: the GPU: which ANGLE backend the browser starts with, and the check that WebGL is not drawn in software ──
+const NO_BROWSER = 'no Chrome / Edge found — pass --chrome <path to chrome.exe> or set CHROME_PATH (Linux: "bash film-cloud-setup.sh" installs Chrome)';
+/** Chrome's switches per mode. */
+const GPU_MODES = {
+  d3d11: ['--use-angle=d3d11'],
+  metal: ['--use-angle=metal'],
+  // Linux with no display (Chrome's own recipe for a Colab T4): ANGLE on Vulkan, no window surface (+ the Vulkan feature)
+  vulkan: ['--use-angle=vulkan', '--disable-vulkan-surface'],
+  // the same for WebGL alone: the browser's own compositing stays off Vulkan (for drivers where the full recipe fails)
+  anglevk: ['--use-angle=vulkan'],
+  // ANGLE on the driver's own OpenGL ES through EGL (NVIDIA's libEGL needs no X server)
+  egl: ['--use-gl=angle', '--use-angle=gl-egl'],
+  // ANGLE on desktop OpenGL: only with an X display
+  gl: ['--use-gl=angle', '--use-angle=gl'],
+  default: [],
+  software: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
+};
+/** Renderer names that mean "the CPU draws this". */
+const SOFTWARE_GL = /swiftshader|llvmpipe|lavapipe|softpipe|swrast|software|basic render/i;
+const gpuAsk = String(opt('gpu', process.env.GCA_FILM_GPU || 'auto')).toLowerCase();
+if (gpuAsk !== 'auto' && !GPU_MODES[gpuAsk]) fail(`--gpu ${gpuAsk}: unknown mode (auto | ${Object.keys(GPU_MODES).join(' | ')})`);
+/** The modes of this OS, best first. */
+const gpuModes = () =>
+  process.platform === 'win32' ? ['d3d11', 'default'] : process.platform === 'darwin' ? ['metal', 'default'] : ['vulkan', 'anglevk', 'egl', ...(process.env.DISPLAY ? ['gl'] : []), 'default'];
+/** The mode that drew on the GPU last time on this machine, per browser: the next run starts with it. */
+const gpuMemoFile = () => join(tmpdir(), 'gca-film-gpu.json');
+function gpuMemo(exe, mode) {
+  try {
+    if (mode) return writeFileSync(gpuMemoFile(), JSON.stringify({ exe, mode, at: Date.now() }));
+    const m = JSON.parse(readFileSync(gpuMemoFile(), 'utf8'));
+    return m.exe === exe && GPU_MODES[m.mode] ? m.mode : null;
+  } catch {
+    return null;
+  }
+}
+/** Linux: root (Kaggle, Colab) and most containers cannot run Chrome's sandbox. */
+let noSandbox = flag('no-sandbox') || !!process.env.GCA_FILM_NO_SANDBOX || (process.platform === 'linux' && process.getuid?.() === 0);
+/** What this run's browser draws with: { mode, renderer, vendor, version, software, browser } (null = an older kept browser). */
+let gpu = null;
+/** Why no browser on this machine can film: said once, every later take of the run fails with it at once. */
+let gpuError = null;
+/** The end of the browser's own stderr (its GPU process says there why a backend failed). */
+let browserLog = '';
+const gpuLines = () => [...new Set(browserLog.split(/\r?\n/).filter((l) => /gpu|vulkan|egl|angle|gles|opengl|swiftshader|sandbox|display|libGL/i.test(l) && !/dbus|DevTools listening|PersistentCache/i.test(l)).map((l) => l.trim().slice(0, 260)))].slice(-8);
+/** Runs in a blank page: the renderer behind a WebGL 2 context. */
+const GPU_PROBE = `(() => {
+  try {
+    const g = document.createElement('canvas').getContext('webgl2');
+    if (!g) return { webgl2: false, renderer: '', vendor: '', version: '' };
+    const e = g.getExtension('WEBGL_debug_renderer_info');
+    const o = { webgl2: true, renderer: String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)), vendor: String(g.getParameter(e ? e.UNMASKED_VENDOR_WEBGL : g.VENDOR)), version: String(g.getParameter(g.VERSION)), maxTexture: g.getParameter(g.MAX_TEXTURE_SIZE) };
+    const l = g.getExtension('WEBGL_lose_context');
+    if (l) l.loseContext();
+    return o;
+  } catch (err) {
+    return { webgl2: false, renderer: '', vendor: '', version: '', error: String(err) };
+  }
+})()`;
+
+/** Start the browser in one GPU mode: `chrome` + `profile` are set, returns its DevTools websocket (and port). */
+async function launchBrowser(exe, mode, detach) {
+  profile = mkdtempSync(join(tmpdir(), 'gca-film-profile-'));
+  browserLog = '';
+  const size = takes[0] ? `${takes[0].W},${takes[0].H}` : '1280,720';
+  const flags = [
+    '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${size}`,
+    '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
+    '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
+    // CalculateNativeWinOcclusion / ApplyNativeOcclusionToCompositor: a locked or sleeping Windows screen must not
+    // mark the page occluded (no frames → the render stalls). The last three: the page may POST its frames to the
+    // recorder's own port on this machine (v10) from a public site too.
+    '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,ApplyNativeOcclusionToCompositor,LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests',
+    // (Chrome keeps only the LAST --enable-features switch: one list)
+    ...(mode === 'vulkan' ? ['--enable-features=Vulkan'] : []),
+    '--enable-gpu', '--ignore-gpu-blocklist', ...GPU_MODES[mode],
+    // Linux: a container's /dev/shm (64 MB) is too small for the frames of a 1080p page
+    ...(process.platform === 'linux' ? ['--disable-dev-shm-usage'] : []),
+    ...(noSandbox ? ['--no-sandbox'] : []),
+    'about:blank',
+  ];
+  if (detach) {
+    // it outlives this run: no pipe to this process, its DevTools port is read from its profile folder
+    chrome = spawn(exe, flags, { stdio: 'ignore', detached: true, windowsHide: true });
+    chrome.unref();
+    const portFile = join(profile, 'DevToolsActivePort');
+    let died = null;
+    chrome.on('exit', (code) => (died = code ?? 'killed'));
+    chrome.on('error', (e) => (died = `cannot start ${exe}: ${e.message}`));
+    for (const t0 = Date.now(); ; ) {
+      if (died !== null) throw new Error(`the browser exited (${died})`);
+      if (Date.now() - t0 > 30000) throw new Error('the browser did not start within 30 s');
+      await sleep(100);
+      try {
+        const [port, path] = readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+        if (Number(port) > 0 && path) return { wsUrl: `ws://127.0.0.1:${port}${path}`, port: Number(port) };
+      } catch {
+        /* not written yet */
+      }
+    }
+  }
+  const c = (chrome = spawn(exe, flags, { stdio: ['ignore', 'ignore', 'pipe'] }));
+  const wsUrl = await new Promise((res, rej) => {
+    let found = false;
+    const timer = setTimeout(() => rej(new Error('the browser did not start within 30 s')), 30000);
+    // (kept draining after the start so the browser never blocks on a full pipe)
+    c.stderr.on('data', (d) => {
+      if (chrome === c) browserLog = (browserLog + d).slice(-12000);
+      if (found) return;
+      const m = /DevTools listening on (ws:\/\/\S+)/.exec(browserLog);
+      if (m) {
+        found = true;
+        clearTimeout(timer);
+        res(m[1]);
+      }
+    });
+    c.on('error', (e) => rej(new Error(`cannot start the browser ${exe}: ${e.message}`)));
+    c.on('exit', (code) => !found && rej(new Error(`the browser exited (${code}): ${browserLog.slice(-1500)}`)));
+  });
+  return { wsUrl, port: 0 };
+}
+
+/** Close a browser this run started and will not use (its GPU mode draws in software). */
+async function dropBrowser() {
+  try {
+    await cdp?.send('Browser.close', {}, undefined, 5000);
+  } catch {
+    /* killed below */
+  }
+  if (cdp) {
+    cdp.ws.onclose = null;
+    try {
+      cdp.ws.close();
+    } catch {
+      /* closed */
+    }
+  }
+  cdp = null;
+  const c = chrome;
+  chrome = null;
+  if (c && c.exitCode === null) {
+    await Promise.race([new Promise((r) => c.once('exit', r)), sleep(3000)]);
+    try {
+      c.kill();
+    } catch {
+      /* gone */
+    }
+  }
+  if (profile) {
+    try {
+      rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+    } catch {
+      /* the browser may still hold a file for a moment: it is in the temp dir */
+    }
+    profile = null;
+  }
+}
+
+/**
+ * One start in one mode, and what a WebGL 2 context reports there. The browser is left running (`cdp` open) when it
+ * started: the caller keeps it or drops it. `error` = it did not start.
+ */
+async function tryGpuMode(exe, mode, detach) {
+  for (;;) {
+    try {
+      const b = await launchBrowser(exe, mode, detach);
+      cdp = new Cdp(b.wsUrl);
+      await cdp.open();
+      const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+      let g = null;
+      for (let i = 0; i < 2 && !g?.webgl2; i++) {
+        if (i) await sleep(800); // the GPU process may just have started again in another backend
+        g = (await cdp.send('Runtime.evaluate', { expression: GPU_PROBE, returnByValue: true }, sessionId, 30000)).result?.value ?? { webgl2: false, renderer: '' };
+      }
+      await cdp.send('Target.closeTarget', { targetId }).catch(() => {});
+      const browser = (await cdp.send('Browser.getVersion', {}, undefined, 10000).catch(() => null))?.product ?? '';
+      const software = !g.webgl2 || SOFTWARE_GL.test(g.renderer);
+      return { mode, webgl2: !!g.webgl2, renderer: g.renderer || '', vendor: g.vendor || '', version: g.version || '', software, browser, port: b.port, log: software ? gpuLines() : undefined };
+    } catch (e) {
+      const msg = String(e?.message ?? e);
+      const log = gpuLines();
+      await dropBrowser();
+      // Linux without user namespaces (a container, a hardened kernel): Chrome will not start with its sandbox
+      if (!noSandbox && process.platform === 'linux' && /sandbox/i.test(msg + browserLog)) {
+        noSandbox = true;
+        console.error('[film] the browser cannot use its sandbox here: starting it with --no-sandbox');
+        continue;
+      }
+      return { mode, webgl2: false, renderer: '', software: true, error: msg.split('\n')[0].slice(0, 300), log };
+    }
+  }
+}
+const gpuRow = (t) => `${t.mode.padEnd(8)} ${t.error ? 'did not start: ' + t.error : !t.webgl2 ? 'no WebGL 2 context' : t.renderer}`;
+const GPU_HELP =
+  process.platform === 'linux'
+    ? 'Linux: "bash film-cloud-setup.sh" installs the NVIDIA Vulkan / EGL loader files Chrome needs; then check "nvidia-smi", "vulkaninfo --summary" and "node film.mjs --gpu-check" (it prints what the browser\'s GPU process said).'
+    : 'Check the graphics driver, and that no remote-desktop session or other program took the GPU; "node film.mjs --gpu-check" prints every mode.';
+
+/** v12: a browser whose WebGL is on the graphics card: the asked mode, else this OS's modes in turn. Returns its DevTools port (detached). */
+async function startBrowser(exe, detach) {
+  if (gpuError) throw new Error(gpuError);
+  let modes = gpuAsk === 'auto' ? gpuModes() : [gpuAsk];
+  const last = gpuAsk === 'auto' ? gpuMemo(exe) : null;
+  if (last && modes.includes(last)) modes = [last, ...modes.filter((m) => m !== last)];
+  const tried = [];
+  for (const mode of modes) {
+    const t = await tryGpuMode(exe, mode, detach);
+    tried.push(t);
+    if (t.error) continue;
+    if (t.webgl2 && (!t.software || mode === 'software')) {
+      gpu = { mode, renderer: t.renderer, vendor: t.vendor, version: t.version, software: t.software, browser: t.browser };
+      if (gpuAsk === 'auto') gpuMemo(exe, mode);
+      console.error(`[film] gpu     ${t.renderer} · mode ${mode}${t.software ? ' · SOFTWARE rendering (asked for with --gpu software)' : ''}${t.browser ? ' · ' + t.browser : ''}`);
+      return t.port;
+    }
+    await dropBrowser();
+  }
+  // it never started at all: that is not a GPU question
+  if (tried.every((t) => t.error)) throw new Error(`${tried[0].error}${browserLog ? '\n' + browserLog.slice(-800) : ''}`);
+  const said = tried.flatMap((t) => t.log || []);
+  gpuError =
+    `WebGL is not on the graphics card: this browser draws in software, a take would need hours instead of minutes (${exe}).\n` +
+    tried.map((t) => '  ' + gpuRow(t)).join('\n') +
+    (said.length ? '\nthe browser said:\n' + [...new Set(said)].slice(-8).map((l) => '  ' + l).join('\n') : '') +
+    `\n${GPU_HELP}\nTo film on the CPU all the same: --gpu software`;
+  throw new Error(gpuError);
+}
+
+/** --gpu-check: every mode of this machine, what WebGL reports in each, and the one the takes will use. */
+async function gpuCheck() {
+  const exe = findBrowser();
+  if (!exe) fail(NO_BROWSER);
+  console.error(`[film] recorder v${RECORDER_VERSION} · GPU check · ${process.platform} ${process.arch} · node ${process.versions.node} · ${exe}`);
+  const rows = [];
+  for (const mode of gpuAsk === 'auto' ? gpuModes() : [gpuAsk]) {
+    const t = await tryGpuMode(exe, mode, false);
+    if (!t.error) {
+      // what the browser itself says about its GPU process (chrome://gpu, in short)
+      const info = await cdp.send('SystemInfo.getInfo', {}, undefined, 15000).catch(() => null);
+      if (info?.gpu) {
+        t.devices = (info.gpu.devices || []).map((d) => [d.vendorString, d.deviceString, d.driverVersion].filter(Boolean).join(' ').trim() || `${d.vendorId}:${d.deviceId}`);
+        const f = info.gpu.featureStatus || {};
+        t.features = Object.fromEntries(['gpu_compositing', 'webgl', 'webgl2', 'vulkan', 'webgpu'].filter((k) => f[k]).map((k) => [k, f[k]]));
+      }
+      t.log = gpuLines();
+      await dropBrowser();
+    }
+    delete t.port;
+    t.ok = !t.error && t.webgl2 && !t.software;
+    rows.push(t);
+    console.log(`${t.ok ? 'GPU     ' : t.error || !t.webgl2 ? 'FAILED  ' : 'SOFTWARE'}  ${gpuRow(t)}${t.browser && rows.length === 1 ? `   (${t.browser})` : ''}`);
+    if (t.devices?.length) console.log(`            devices: ${t.devices.join(' | ')}${t.features ? ' · ' + Object.entries(t.features).map(([k, v]) => `${k} ${v}`).join(', ') : ''}`);
+    if (!t.ok) for (const l of t.log || []) console.log('            ' + l);
+  }
+  const best = rows.find((r) => r.ok) ?? null;
+  if (best && gpuAsk === 'auto') gpuMemo(exe, best.mode);
+  console.log(best ? `the takes will use: --gpu ${best.mode} (found by itself, nothing to pass)` : `no mode draws on the graphics card. ${GPU_HELP}`);
+  result({ ok: !!best, gpu: best ? { mode: best.mode, renderer: best.renderer, vendor: best.vendor, browser: best.browser } : null, modes: rows, chrome: exe, platform: process.platform, recorder: RECORDER_VERSION });
+  return best ? 0 : 1;
+}
+
 async function openBrowser() {
   const exe = findBrowser();
-  if (!exe) throw new Error('no Chrome / Edge found — pass --chrome <path to chrome.exe> or set CHROME_PATH');
+  if (!exe) throw new Error(NO_BROWSER);
   await acquireSlot();
   const started = tmr();
   // v10 (--keep): the browser an earlier run left open, with the game loaded
@@ -595,67 +883,20 @@ async function openBrowser() {
     }
   }
   if (!wsUrl) {
-    profile = mkdtempSync(join(tmpdir(), 'gca-film-profile-'));
-    const gpu = ['--enable-gpu', '--ignore-gpu-blocklist'];
-    if (process.platform === 'win32') gpu.push('--use-angle=d3d11');
-    if (process.platform === 'darwin') gpu.push('--use-angle=metal');
-    const flags = [
-      '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${takes[0].W},${takes[0].H}`,
-      '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
-      '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
-      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-      // CalculateNativeWinOcclusion / ApplyNativeOcclusionToCompositor: a locked or sleeping Windows screen must not
-      // mark the page occluded (no frames → the render stalls). The last three: the page may POST its frames to the
-      // recorder's own port on this machine (v10) from a public site too.
-      '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,ApplyNativeOcclusionToCompositor,LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests', ...gpu, 'about:blank',
-    ];
+    // v12: started in the GPU mode that draws on the graphics card (throws when none does)
+    const port = await startBrowser(exe, !!keepMin);
     if (keepMin) {
-      // it outlives this run: no pipe to this process, its DevTools port is read from its profile folder
-      chrome = spawn(exe, flags, { stdio: 'ignore', detached: true, windowsHide: true });
-      chrome.unref();
-      const portFile = join(profile, 'DevToolsActivePort');
-      let died = null;
-      chrome.on('exit', (code) => (died = code));
-      for (const t0 = Date.now(); !wsUrl; ) {
-        if (died !== null) throw new Error(`the browser exited (${died})`);
-        if (Date.now() - t0 > 30000) throw new Error('the browser did not start within 30 s');
-        await sleep(100);
-        try {
-          const [port, path] = readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
-          if (Number(port) > 0 && path) {
-            wsUrl = `ws://127.0.0.1:${port}${path}`;
-            kept = { pid: chrome.pid, port: Number(port), profile, ttlMin: keepMin };
-            writeFileSync(keptFile(), JSON.stringify(kept));
-            spawn(process.execPath, [fileURLToPath(import.meta.url), '--kept-watchdog', keptFile(), String(chrome.pid)], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
-          }
-        } catch {
-          /* not written yet */
-        }
-      }
-    } else {
-      chrome = spawn(exe, flags, { stdio: ['ignore', 'ignore', 'pipe'] });
-      wsUrl = await new Promise((res, rej) => {
-        let buf = '';
-        const timer = setTimeout(() => rej(new Error('the browser did not start within 30 s')), 30000);
-        chrome.stderr.on('data', (d) => {
-          if (buf === null) return; // keep draining stderr so the browser never blocks on a full pipe
-          buf += d;
-          const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
-          if (m) {
-            clearTimeout(timer);
-            buf = null;
-            res(m[1]);
-          }
-        });
-        chrome.on('exit', (code) => buf !== null && rej(new Error(`the browser exited (${code}): ${buf.slice(-1500)}`)));
-      });
+      kept = { pid: chrome.pid, port, profile, ttlMin: keepMin, gpu };
+      writeFileSync(keptFile(), JSON.stringify(kept));
+      spawn(process.execPath, [fileURLToPath(import.meta.url), '--kept-watchdog', keptFile(), String(chrome.pid)], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
     }
   } else {
     kept = { ...was, ttlMin: keepMin };
     profile = was.profile;
+    gpu = was.gpu ?? null; // checked by the run that started it
+    cdp = new Cdp(wsUrl);
+    await cdp.open();
   }
-  cdp = new Cdp(wsUrl);
-  await cdp.open();
   let targetId = null;
   if (was) {
     const { targetInfos } = await cdp.send('Target.getTargets');
@@ -848,6 +1089,110 @@ async function preparePage(t) {
 /** A page that grew past this is loaded again instead of reset (MB of JS heap). */
 const MAX_HEAP_MB = 1800;
 
+// ── v12: --serve: a static build of the game (a folder, or a zip read straight from the file) on 127.0.0.1 ──
+const MIME = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  json: 'application/json', map: 'application/json', md: 'text/markdown; charset=utf-8', txt: 'text/plain; charset=utf-8', sh: 'text/plain; charset=utf-8',
+  wasm: 'application/wasm', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', ico: 'image/x-icon',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', mp4: 'video/mp4', webm: 'video/webm',
+  webmanifest: 'application/manifest+json', glb: 'model/gltf-binary',
+};
+/** The files of a zip: name → () => its bytes (stored or deflated entries, read from the central directory). */
+function readZip(file) {
+  const buf = readFileSync(file);
+  let e = buf.length - 22;
+  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+  if (e < 0) fail(`--serve: ${file} is not a zip file (pass the folder of the build, or a .zip)`);
+  const count = buf.readUInt16LE(e + 10);
+  let p = buf.readUInt32LE(e + 16);
+  if (count === 0xffff || p === 0xffffffff) fail(`--serve: ${file} is a zip64 archive: unpack it and pass the folder`);
+  const files = new Map();
+  for (let i = 0; i < count && buf.readUInt32LE(p) === 0x02014b50; i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const local = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen).replace(/\\/g, '/');
+    p += 46 + nameLen + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    if (name.endsWith('/')) continue;
+    files.set(name, () => {
+      const at = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+      const raw = buf.subarray(at, at + size);
+      if (method === 0) return raw;
+      if (method === 8) return inflateRawSync(raw);
+      throw new Error(`zip method ${method}`);
+    });
+  }
+  return files;
+}
+/** Serves the build for this run; returns its URL. The port follows from the path, so --keep finds its page again. */
+async function serveGame(arg) {
+  const src = resolve(arg);
+  if (!existsSync(src)) fail(`--serve: ${src} does not exist (a folder with the build's index.html, or the kit zip)`);
+  let get;
+  if (statSync(src).isFile()) {
+    const files = readZip(src);
+    // the build may sit in a folder of the zip: the shortest path to an index.html is its root
+    const index = [...files.keys()].filter((n) => n === 'index.html' || n.endsWith('/index.html')).sort((a, b) => a.length - b.length)[0];
+    if (index === undefined) fail(`--serve: no index.html in ${src}`);
+    const root = index.slice(0, -'index.html'.length);
+    const cache = new Map();
+    get = (p) => {
+      if (!cache.has(p)) cache.set(p, files.get(root + p)?.() ?? null);
+      return cache.get(p);
+    };
+  } else {
+    const root = [src, join(src, 'dist'), join(src, 'game')].find((r) => existsSync(join(r, 'index.html')));
+    if (!root) fail(`--serve: no index.html in ${src} (run "npm run build" and pass its dist folder)`);
+    get = (p) => {
+      const file = resolve(root, p);
+      // (never a file outside the build)
+      if (!file.startsWith(root + sep) || !existsSync(file) || !statSync(file).isFile()) return null;
+      return readFileSync(file);
+    };
+  }
+  const srv = createServer((req, res) => {
+    let p = '';
+    let body = null;
+    try {
+      p = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname).replace(/^\/+/, '');
+      if (p === '' || p.endsWith('/')) p += 'index.html';
+      body = p.split('/').includes('..') ? null : get(p);
+    } catch {
+      body = null;
+    }
+    if (!body) {
+      res.writeHead(404, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+      return res.end('not found');
+    }
+    res.writeHead(200, { 'Content-Type': MIME[extname(p).slice(1).toLowerCase()] ?? 'application/octet-stream', 'Content-Length': body.length, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*' });
+    res.end(req.method === 'HEAD' ? undefined : body);
+  });
+  const listen = (port) =>
+    new Promise((res) => {
+      const bad = () => res(false);
+      srv.once('error', bad);
+      srv.listen(port, '127.0.0.1', () => {
+        srv.off('error', bad);
+        res(true);
+      });
+    });
+  let h = 5381;
+  for (const c of src) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  const asked = Number(opt('serve-port', 0)) || 0;
+  if (!(await listen(asked || 20000 + (h % 12000)))) {
+    if (asked) fail(`--serve-port ${asked}: that port is taken`);
+    // (another recorder serves the same build right now: any free port; only a --keep page would not be found again)
+    if (!(await listen(0))) fail('--serve: cannot open a local port');
+  }
+  srv.unref();
+  const url = `http://127.0.0.1:${srv.address().port}/`;
+  const md = get('endpoint.md');
+  const v = md ? /^Endpoint version:\s*(\d+)/m.exec(md.toString('utf8', 0, Math.min(md.length, 4000))) : null;
+  console.error(`[film] serving ${src} at ${url}${v ? ` (game endpoint v${v[1]})` : ''}`);
+  return url;
+}
+
 // ── v10: the frame sink: the page POSTs raw frames to this process, which pipes them into ffmpeg while the shot runs ──
 let sink = null;
 async function openSink() {
@@ -917,7 +1262,7 @@ function openPipes(t, cams, sheetList, total) {
   const P = { error: null, pipeMs: 0, tailS: 0, frames: 0, outs: new Map(), take: null, finish: null, abort: null };
   const proc = (argv, file) => {
     const part = file.replace(/(\.[a-z0-9]+)$/i, '.part$1');
-    const c = spawn('ffmpeg', [...argv, part], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const c = spawn(FFMPEG, [...argv, part], { stdio: ['pipe', 'ignore', 'pipe'] });
     const o = { c, file, part, err: '', ok: false, done: null };
     c.stderr.on('data', (d) => (o.err = (o.err + d).slice(-2000)));
     c.stdin.on('error', (e) => (o.err ||= String(e.message))); // ffmpeg went away: its exit code says so
@@ -1054,6 +1399,7 @@ async function captureTake(t) {
   const tm = { loop: 'classic', browserS: t.browserS || 0, page: '', pageS: 0, settleS: 0, bakesS: 0, sceneS: 0, prerollS: 0, shotS: 0, finishS: 0, preroll: null, shot: null, recorder: null, pipe: null };
   note(`GRAND CRASH AUTO recorder v${RECORDER_VERSION} · ${dry ? 'DRY RUN (no video)' : 'filming'} · ${t.W}x${t.H} @ ${fps} fps · ${seconds} s${takes.length > 1 ? ` · shot ${takes.indexOf(t) + 1} of ${takes.length}: ${t.name}` : ''}`);
   note(`scene   ${t.scene.replace(/\s*\n\s*/g, '; ')}`);
+  if (gpu) note(`gpu     ${gpu.renderer} · mode ${gpu.mode}${gpu.software ? ' · SOFTWARE rendering (--gpu software)' : ''}${gpu.browser ? ' · ' + gpu.browser : ''}`);
   const ready = await preparePage(t);
   const { version, build, served, url } = page;
   note(`url     ${url}`);
@@ -1357,12 +1703,12 @@ function finishTake(t, c) {
     const sheetDir = mkdtempSync(join(tmpdir(), 'gca-film-sheet-'));
     list.forEach((s, k) => copyFileSync(s.file, join(sheetDir, `s${String(k).padStart(2, '0')}.jpg`)));
     const tw = Math.round(Math.min(W, 1920) / 4 / 2) * 2;
-    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(sheetDir, 's%02d.jpg'), '-vf', `scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3', file], { encoding: 'utf8' });
+    const r = spawnSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', join(sheetDir, 's%02d.jpg'), '-vf', `scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3', file], { encoding: 'utf8' });
     rmSync(sheetDir, { recursive: true, force: true });
     if (r.status === 0) note(`\nsheet   ${file}${label ? ` (camera ${label})` : ''}\n        tiles left→right, top→bottom at t = ${list.map((s) => s.t.toFixed(1)).join(', ')} s`);
     else note(`\nsheet   ${label ? `camera ${label}: ` : ''}failed: ` + r.stderr);
   };
-  const encode = (dir, file) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', t.preset || 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
+  const encode = (dir, file) => spawnSync(FFMPEG, ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', t.preset || 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
   const tEnc = Date.now();
   const why = (p) => (p ? p.err.trim().split('\n')[0] || 'no output' : 'no frames');
   if (pipe) {
@@ -1442,7 +1788,7 @@ function finishTake(t, c) {
   ];
   if (logData) {
     const doc = {
-      recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
+      recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, gpu, fps, size: `${W}x${H}`, width: W, height: H,
       seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, shotRealSeconds: c.shotRealS, encodeRealSeconds: encodeRealS, loop: tm.loop, timing: tm, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
@@ -1537,8 +1883,9 @@ function giveUp(t, e) {
 
 /** Films every take. One whose page was lost all the same starts over at once instead of failing. */
 async function film() {
-  ff = spawnSync('ffmpeg', ['-version'], { encoding: 'utf8' });
-  if (ff.status !== 0 && takes.some((t) => !t.dry)) fail('ffmpeg not found on PATH (needed to assemble the MP4). Windows: winget install Gyan.FFmpeg');
+  if (opt('serve')) base = await serveGame(opt('serve'));
+  ff = spawnSync(FFMPEG, ['-version'], { encoding: 'utf8' });
+  if (ff.status !== 0 && takes.some((t) => !t.dry)) fail('ffmpeg not found on PATH (needed to assemble the MP4). Windows: winget install Gyan.FFmpeg · Linux: sudo apt-get install -y ffmpeg (film-cloud-setup.sh does it) · or set FFMPEG_PATH');
   for (const t of takes) mkdirSync(dirname(t.out), { recursive: true });
   for (let k = 0; k < takes.length; k++) {
     const t = (T = takes[k]);
@@ -1599,6 +1946,11 @@ async function film() {
 if (args[0] === '--kept-watchdog') {
   // the kept page's own idle timer (started by --keep, detached)
   watchdog(args[1], Number(args[2]) || 0).then(() => process.exit(0), () => process.exit(0));
+} else if (flag('gpu-check')) {
+  gpuCheck().then(
+    (code) => process.exit(code),
+    (e) => fail(String(e?.message || e)),
+  );
 } else if (flag('keep-stop')) {
   // every kept page of this machine (whatever its --url / --quality)
   (async () => {
@@ -1623,7 +1975,9 @@ if (args[0] === '--kept-watchdog') {
     if (!batch) result(takes[0].result);
     else result({ ok: takes.every((t) => t.result.ok), takes: takes.map((t) => ({ name: t.name, code: t.code, ...t.result })) });
     const codes = takes.map((t) => t.code);
-    if (!batch && takes[0].result.video && !takes[0].dry && !flag('no-open')) {
+    // (a Linux machine with no display has nothing to open it with)
+    const screen = process.platform !== 'linux' || !!(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+    if (!batch && takes[0].result.video && !takes[0].dry && !flag('no-open') && screen) {
       const opener = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open';
       spawn(opener, [takes[0].out], { detached: true, stdio: 'ignore' }).unref();
     }
