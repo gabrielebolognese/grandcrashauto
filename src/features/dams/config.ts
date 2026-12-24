@@ -9,6 +9,8 @@ export const DAMS = defineFeatureConfig('dams', {
   /** D01 hit points of one block segment (a rocket ≈ 200 dp; a jumbo crash a few thousand). Spec 6,000; lowered so a
    *  missile barrage can open a dam in god mode. */
   blockHp: 3000,
+  /** FR-0020: × blockHp (`dam strength N`); built dams are registered with it, so change it through the command. */
+  strength: 1,
   /** Water pressure: an open column fails its neighbours after this many seconds, until `breachCols` are open. */
   pressureS: 2.2,
   breachCols: 6,

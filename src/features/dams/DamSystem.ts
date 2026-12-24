@@ -18,12 +18,17 @@ import { Dam, damBlockGeometry, R_LOW, R_UP, type DamKit } from './Dam';
 import { DAM_GEN, damOfLakeSteps, floodPathSteps, newFloodPath, type DamSite, type FloodPath } from './gen';
 import { Flood } from './Flood';
 import { patchChainMaterial } from '../chain/farMaterial';
+import { damMaterial } from './woundMaterial';
+import { STAGES } from './Wounds';
+import type { BlastHandle, BlastOpts } from '../../fx/blast/types';
 
 declare module '../../core/events' {
   interface GameEvents {
     /** S08: a dam cracked (first column open) / breached (the flood starts). LOCAL position of the breach. */
     'dams.crack': { id: string; position: THREE.Vector3 };
     'dams.breach': { id: string; position: THREE.Vector3; height: number };
+    /** FR-0020: a dam that still stands went up to damage stage 1..4 (scorched, cracks, chunks falling, leaking). */
+    'dams.damage': { id: string; name: string; position: THREE.Vector3; stage: number; label: string; hits: number };
   }
 }
 
@@ -73,12 +78,11 @@ export class DamSystem implements FeatureSystem {
   init(): void {
     const kit: DamKit = {
       lower: damBlockGeometry(R_LOW, 0.66, 0.9, false),
-      upper: damBlockGeometry(R_UP, 0.9, 0.97, true),
-      mat: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 }),
+      upper: damBlockGeometry(R_UP, 0.9, 0.97, true, 1),
+      mat: damMaterial().mat, // warm-up + far silhouettes; every built dam has its own with the same program (FR-0020)
       water: new THREE.MeshStandardMaterial({ color: 0x1f5f6e, roughness: 0.08, metalness: 0.15, side: THREE.DoubleSide }),
     };
     // seen from 6 km: W04 far squash + haze (the ground far plane is only ~2–4 km)
-    patchChainMaterial(kit.mat, 's08-dam');
     patchChainMaterial(kit.water, 's08-res');
     this.kit = kit;
     this.flood = new Flood(this.ctx);
@@ -104,6 +108,22 @@ export class DamSystem implements FeatureSystem {
     } catch {
       /* warm-up is best effort */
     }
+    // FR-0020: every hit that reached something may have reached a wall
+    this.ctx.events.on('damage.hit', (e) => {
+      if (!e.reached || !this.built.size) return;
+      for (const d of this.built.values()) if (d.state === 'standing') this.wounded(d, d.wounds.hit(e.input));
+    });
+    this.ctx.damage?.onRestore((o) => {
+      for (const d of this.built.values()) {
+        if (d.state !== 'standing' || !d.wounds.stage) continue; // a broken one: D03 restores it (onDamEvent)
+        const a = d.toeLocal(d.kMax, _p);
+        if (!o?.near || a.distanceTo(o.near) <= (o.radius ?? Infinity)) d.wounds.clear();
+      }
+    });
+    this.ctx.events.on('filming.reset', () => {
+      this.shells.length = 0;
+      this.setStrength(1);
+    });
     this.ctx.events.on('originShift', () => {
       this.flood?.onOriginShift();
       this.farDirty = true;
@@ -134,7 +154,8 @@ export class DamSystem implements FeatureSystem {
     if (!d) return 'standing (far)';
     if (d.state === 'breached') return this.flood?.active && this.floodDam === d ? `BREACHED · flood ${Math.round(this.flood.front)} m down the valley, ${Math.round(this.flood.height)} m high` : 'breached';
     if (d.state === 'cracked') return `cracked (${d.openCount} column${d.openCount > 1 ? 's' : ''} open)`;
-    return 'standing';
+    const w = d.wounds;
+    return w.stage ? `standing · damage ${w.stage} of 4: ${STAGES[w.stage]} (${w.hits} hit${w.hits > 1 ? 's' : ''}, worst block ${Math.round(w.worst * 100)} %)` : 'standing';
   }
 
   // ─────────────────────────────── scan + build ───────────────────────────────
@@ -269,6 +290,7 @@ export class DamSystem implements FeatureSystem {
   // ─────────────────────────────── breaks ───────────────────────────────
   private onDamEvent(d: Dam, what: 'fall' | 'restore', _segs?: number[]): void {
     if (what === 'restore') {
+      d.wounds.clear();
       d.state = 'standing';
       d.open.fill(0);
       d.openCount = 0;
@@ -285,6 +307,47 @@ export class DamSystem implements FeatureSystem {
     }
   }
 
+  // ─────────────────────────────── FR-0020 · damage before the break ───────────────────────────────
+  private wounded(d: Dam, stage: number): void {
+    if (!stage) return;
+    const w = d.wounds;
+    w.face(w.lastX, w.lastY, _p, _v);
+    this.ctx.events.emit('dams.damage', { id: d.site.id, name: d.site.name, position: _p.clone(), stage, label: STAGES[stage], hits: w.hits });
+    if (stage === 4) this.ctx.events.emit('toast', { text: `💧 ${d.site.name} is leaking: it won't take much more`, ms: 2400 });
+  }
+
+  /** `dam hit N`: shells still on their way (game seconds left). */
+  private shells: { d: Dam; t: number; dp: number; r: number; N: number }[] = [];
+
+  shell(d: Dam, N: number, over: number, dp: number, r: number): void {
+    for (let i = 0; i < N; i++) this.shells.push({ d, t: 0.3 + (N > 1 ? (over * i) / (N - 1) : 0), dp, r, N });
+  }
+
+  private stepShells(dt: number): void {
+    for (let i = 0; i < this.shells.length; ) {
+      const s = this.shells[i];
+      s.t -= dt;
+      if (s.t > 0) {
+        i++;
+        continue;
+      }
+      this.shells.splice(i, 1);
+      if (s.d.disposed) continue;
+      const position = s.d.wounds.aimShell(s.N, new THREE.Vector3(), _v);
+      const fx = this.ctx.fx as unknown as { blast?: (o: BlastOpts) => BlastHandle };
+      if (fx.blast) fx.blast({ position, radius: s.r, fireball: s.r * 0.42, tier: s.r > 18 ? 'huge' : s.r < 10 ? 'small' : 'medium', impulse: 22, dp: s.dp, fires: false, source: 'dams.shell' });
+      else this.ctx.damage?.apply({ position, radius: s.r, impulse: 22, damage: s.dp, kind: 'explosion', source: 'dams.shell', legacyEvent: true });
+    }
+  }
+
+  /** Blocks hold `k` × the normal damage. Standing dams are built again with it (clean). */
+  setStrength(k: number): void {
+    if (DAMS.strength === k) return;
+    DAMS.strength = k;
+    for (const [key, d] of [...this.built]) this.unbuild(key, d);
+    this.farDirty = true;
+  }
+
   /** Scripted break (`dam break`): a notch in the crest now (water jets), the centre columns give way 1.8 s later. */
   breakDam(d: Dam): string {
     if (!d.h) return 'error: that dam is not breakable (D03 off)';
@@ -298,7 +361,7 @@ export class DamSystem implements FeatureSystem {
   resetAll(): number {
     let n = 0;
     for (const d of this.built.values()) {
-      if (d.state === 'standing' && d.drop <= 0.01) continue;
+      if (d.state === 'standing' && d.drop <= 0.01 && !d.wounds.hits) continue;
       try {
         d.h?.restore();
       } catch {
@@ -351,6 +414,7 @@ export class DamSystem implements FeatureSystem {
       }
     }
     const open = d.poll();
+    d.wounds.step(dt, open === 0 && d.state === 'standing');
     if (open > 0 && d.state === 'standing') {
       d.state = 'cracked';
       d.crackT = 0;
@@ -488,6 +552,7 @@ export class DamSystem implements FeatureSystem {
     this.plan();
     if (this.built.size !== nb) this.farDirty = true;
     this.updateFar(dt);
+    if (this.shells.length) this.stepShells(dt);
     for (const d of this.built.values()) this.stepDam(d, dt);
     // flood path job (≤ 2 ms per frame)
     if (this.pathJob && this.pathDam) {

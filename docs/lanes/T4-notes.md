@@ -1692,3 +1692,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   and Game calls `fx.carMoved()` instead of `fx.clearAll()`. Callers with keepScene: agent `reset`, auto-reset, falls / sinking. Full clear:
   R, buttons, `reset all`, film.reset. Teleport: `opts.rest` (set by the command unless `speed` / `roll`; Try presets and the menu's
   `… roll` still roll in; Nav / API calls never set it); hops < `TP.sameSceneM` keep the fx. Typechecked only, not run in a browser.
+- **IN-my1bxqf633 / FR-0020 damage on the dam before it breaks** (T5's `src/features/dams/`): `Wounds.ts` (one per built dam) listens through
+  DamSystem to `damage.hit`, projects the hit on the arch (m along it × m under the crest), counts a dose per block like D01 (linear falloff,
+  concrete resist; D01 measures AABBs, so it is close, not equal) and paints a 1024 × 128 RGBA field (R soot, G cracks, B holes, A wet; created on
+  the first hit). `woundMaterial.ts` draws it: one material per dam, ONE program (key 's08-dam|fr20-wounds'), geometry attribute `aTier`,
+  column = gl_InstanceID. No extra draw calls. Clears on D03 restore, `damage.onRestore`, `dam reset`. `dam strength` re-registers the dams
+  (hp is fixed at registration). Film log: `dam_damage` + `collapse` (hook in filming/Log.ts). Left: a dam unloaded beyond 7.5 km comes back
+  whole, scars and breach alike (bridges remember, FR-0006: `bridges/Memory.ts` is the pattern); rewind does not take scars back.
+- FR-0020: one smoke run: boots clean, the wound program compiles. The LOOK on the wall (sizes, contrast at film distance) was never seen: tune woundMaterial.ts / Wounds.wound() if a take shows it too weak.

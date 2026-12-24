@@ -142,6 +142,12 @@ scene fails a `--strict` take unless exactly 30 landed. Endpoint "FR-0018 · Bom
 `teleport` puts the car down standing still on the nearest road: `exact` = on the point, `speed 16` = moving. Endpoint "FR-0019 · Reset and
 teleport leave the scene alone".
 
+## 2i. A dam that shows every hit
+
+`dam hit 1`, `dam hit 10`, `dam hit 50` put real shells into the wall of the nearest dam: soot, then cracks, falling chunks, leaks, then it
+bursts. `dam strength 4` makes it hold longer (bombs, jets), `dam stage 0..4` sets a look at once, `dam view` puts the camera in front of the
+wall, `dam expect standing` / `stage 2` / `broken` checks a `--strict` take. Endpoint "FR-0020 · The dam shows its damage".
+
 ## 3. `<name>.events.json`
 
 ```json
@@ -179,7 +185,7 @@ Event fields:
   clock (`engine.time`) when it happened; `shotStart.gameT` = the game clock at frame 0. Under slow motion `t` runs
   at video speed and `gameT` slower (§6).
 - `type`: `explosion` · `engine_explode` · `engine_fire` · `fire_start` · `fire_spread` · `lightning_strike` ·
-  `part_torn_off` · `breakup` · `crash` · `destroyed` · `collapse` · `cook_off` · `nuke`.
+  `part_torn_off` · `breakup` · `crash` · `destroyed` · `collapse` · `cook_off` · `nuke` · `dam_damage` (`detail.stage` 1–4).
 - `subject` `{ id, kind }`: stable within the take. Planes `jet-N` (kind `fighter` / `business jet`) or `plane-N`
   (`airliner`, `bomber`, …; `model` in `subjects`), bomb targets `target-N` (kind = what was spawned), destroyed
   world things `<kind>-N` (`vehicle-1`, `building-2`…), the player's car `car-1`. `null` = nothing in particular.

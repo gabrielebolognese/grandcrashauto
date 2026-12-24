@@ -15,6 +15,7 @@ import type { DamageHit } from '../damage/types';
 import type { SegmentDef, StructureHandle } from '../collapse/types';
 import { DAMS } from './config';
 import { DAM_GEN, type DamSite } from './gen';
+import { Wounds } from './Wounds'; // FR-0020 (T4)
 
 export type DamState = 'standing' | 'cracked' | 'breached';
 
@@ -35,7 +36,7 @@ export const R_UP = DAM_GEN.TOP / R_LOW;
  * Unit trapezoid prism: x ∈ ±0.5 (along the arch), y ∈ ±0.5, upstream face z = −0.5 vertical, downstream face from
  * z = +0.5 (bottom) to z = −0.5 + rTop (top). Flat normals, vertex colours (bottom → top shade, crest road on top).
  */
-export function damBlockGeometry(rTop: number, shade0: number, shade1: number, crest: boolean): THREE.BufferGeometry {
+export function damBlockGeometry(rTop: number, shade0: number, shade1: number, crest: boolean, tier = 0): THREE.BufferGeometry {
   const zt = -0.5 + rTop;
   // corners: b = bottom, t = top; u = upstream, d = downstream; l/r = x −/+
   const C = {
@@ -66,6 +67,8 @@ export function damBlockGeometry(rTop: number, shade0: number, shade1: number, c
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  // FR-0020: 0 = lower block, 1 = upper (woundMaterial.ts: metres under the crest)
+  g.setAttribute('aTier', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(tier), 1));
   g.computeVertexNormals();
   return g;
 }
@@ -85,6 +88,8 @@ export class Dam {
   private waterMesh: THREE.Mesh;
   private body: RAPIER_T.RigidBody | null = null;
   h: StructureHandle | null = null;
+  /** FR-0020: soot, cracks, holes and leaks of the hits so far (its own material, the shared program). */
+  readonly wounds: Wounds;
   /** per segment (0..n−1 lower, n..2n−1 upper): instance scale (w, h, t) */
   private sw: Float32Array;
   private sh: Float32Array;
@@ -134,8 +139,9 @@ export class Dam {
       }
     }
     const scene = ctx.engine.scene;
-    this.lowerMesh = new THREE.InstancedMesh(kit.lower, kit.mat, n);
-    this.upperMesh = new THREE.InstancedMesh(kit.upper, kit.mat, n);
+    this.wounds = new Wounds(ctx, site);
+    this.lowerMesh = new THREE.InstancedMesh(kit.lower, this.wounds.mat, n);
+    this.upperMesh = new THREE.InstancedMesh(kit.upper, this.wounds.mat, n);
     for (const m of [this.lowerMesh, this.upperMesh]) {
       m.name = 'dams.blocks';
       m.userData.owner = 'dams';
@@ -244,7 +250,7 @@ export class Dam {
         ctx.physics.tag(c, { kind: 'building', material: 'concrete' });
         cols.push([c.handle]);
         const vol = colW * hh * T * (1 + r) * 0.5;
-        segDefs.push({ center, half, quat, mass: vol * 2400, hp: DAMS.blockHp, material: 'concrete', write, colliders: [c.handle] });
+        segDefs.push({ center, half, quat, mass: vol * 2400, hp: DAMS.blockHp * DAMS.strength, material: 'concrete', write, colliders: [c.handle] });
         // the rest pose now (D03 writes only when something changes)
         _m.compose(center, quat, _w.set(1, 1, 1));
         this.write(i, _m);
@@ -373,6 +379,7 @@ export class Dam {
       m.removeFromParent();
       m.dispose();
     }
+    this.wounds.dispose();
     this.waterMesh.removeFromParent();
     this.waterMesh.geometry.dispose();
   }

@@ -592,6 +592,18 @@ export class FilmLog {
       this.add(big ? 'collapse' : 'destroyed', e.position, { subject: s, size: e.size, cause: e.source || 'damage' });
       if (big && /plane|jet|crash|wreck|jumbo|airliner/i.test(e.source)) this.flag('aircraft_structure', `aircraft destroyed a ${e.kind}`, e.position, `dd:${s.id}`, 5);
     });
+    // T4 hook (FR-0020): a dam's damage stages before it breaks, and the breach
+    on('dams.damage', (e) => {
+      const s = this.subject(`dam:${e.id}`, 'dam', 'dam');
+      s.hits = e.hits;
+      this.add('dam_damage', e.position, { subject: s, size: 8 * e.stage, cause: 'hits', detail: { stage: e.stage, what: e.label, hits: e.hits } });
+      this.setState(s, 'damaged');
+    });
+    on('dams.breach', (e) => {
+      const s = this.subject(`dam:${e.id}`, 'dam', 'dam');
+      this.add('collapse', e.position, { subject: s, size: e.height, cause: 'dam breach' });
+      this.setState(s, 'destroyed');
+    });
     on('traffic.carFire', (e) => this.add('fire_start', e.position, { size: 3, cause: 'car fire' }));
     on('wildfire.ignite', (e) => {
       if (this.ctx.engine.camera.position.distanceToSquared(e.position) < 600 * 600) this.add('fire_start', e.position, { subject: this.runAt(e.position)?.subject, size: Math.min(6, Math.max(3, e.radius * 0.5)), cause: e.source || 'wildfire' });
