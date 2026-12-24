@@ -27,8 +27,8 @@ export interface FrameWant {
   ids?: number[];
   /** How many (nearest first); 0 = the whole group. */
   n: number;
-  /** Your own plane belongs in the picture. */
-  me: boolean;
+  /** 'only' = the plane you fly and nothing else (FR-0024); 'with' = you and the planes flying with you. */
+  me?: 'only' | 'with';
 }
 
 export interface FrameShot {
@@ -81,7 +81,7 @@ export class SkyFrame implements CameraOverride {
   readonly rawFov = true;
   active = false;
   angle: FrameAngle = 'side';
-  want: FrameWant = { what: 'jets', n: 0, me: false };
+  want: FrameWant = { what: 'jets', n: 0 };
 
   private readonly members: Member[] = [];
   private readonly pool: Member[] = [];
@@ -129,6 +129,15 @@ export class SkyFrame implements CameraOverride {
     let n = 0;
     for (const m of this.members) if (!m.out && !m.gone && m.hitT <= 0) n++;
     return n;
+  }
+  /** Only the plane you fly is in the picture. */
+  get mine(): boolean {
+    let own = false;
+    for (const m of this.members) {
+      if (m.id === ME) own = true;
+      else if (!m.out && !m.gone) return false;
+    }
+    return own;
   }
   get distance(): number {
     return this.angle === 'zoom' ? this.eye.distanceTo(this.anchor) : this.dist;
@@ -213,6 +222,7 @@ export class SkyFrame implements CameraOverride {
   }
 
   private nothing(w: FrameWant): string {
+    if (w.me) return 'you are not flying a plane (first: fly hammerhead agl 300, then camera frame jets me)';
     const what = w.what === 'jets' ? 'fighter jet' : w.what === 'type' ? w.type : w.what === 'formation' ? 'formation' : w.what === 'ids' ? 'plane with that number' : 'aircraft';
     return `no ${what} in the sky (send one first: formation 5 jets v at me flyby, then camera frame jets)`;
   }
@@ -250,11 +260,19 @@ export class SkyFrame implements CameraOverride {
     return this.ctx.game.mode === 'plane' && p.active ? p.visual : null;
   }
 
+  /** Your plane while it still flies (not its wreck). */
+  private flying(): boolean {
+    return !!this.myPlane() && !this.ctx.planes.crashed;
+  }
+
   /** The aircraft this wish means now, nearest first (`staged` = only planes a scene put there). */
   private pick(w: FrameWant, staged: boolean): number[] {
     const { ctx } = this;
     const sky = ctx.skyTraffic;
     const list: readonly SkyPlaneInfo[] = ctx.missiles?.sky ?? [];
+    // "me" is never anybody else's plane, however near
+    if (w.me === 'only' && w.what !== 'ids') return this.myPlane() ? [ME] : [];
+    if (w.me === 'with' && !this.myPlane()) return [];
     if (w.what === 'ids') {
       const own = (w.ids ?? []).filter((id) => sky?.info(id));
       if (w.me && this.myPlane()) own.push(ME);
@@ -274,10 +292,13 @@ export class SkyFrame implements CameraOverride {
       c.push({ id: p.id, x, y: p.alt, z, d: len3(x - me.x, p.alt - me.y, z - me.z) + (ambient ? SF.ambientPenalty : 0) });
     }
     const own = this.myPlane();
-    const ownFits = !!own && (w.me || this.fits(w, own.type)) && w.what !== 'formation';
-    if (!c.length) return own && (ownFits || w.me) && !staged ? [ME] : [];
+    if (own && w.me) return this.wing(own.root.position, w.n, c);
+    const ownFits = !!own && this.fits(w, own.type) && w.what !== 'formation';
+    if (!c.length) return ownFits && !staged ? [ME] : [];
     c.sort((a, b) => a.d - b.d);
     const lead = c[0];
+    // the jet you fly comes before airline traffic somewhere over the horizon
+    if (ownFits && !w.n && lead.d > SF.ambientPenalty + SF.link) return [ME];
     const out: number[] = [];
     if (members) for (const p of c) out.push(p.id);
     else if (w.n > 0) {
@@ -296,10 +317,26 @@ export class SkyFrame implements CameraOverride {
         }
       }
       for (const p of grp) out.push(p.id);
-      if (ownFits && own && !w.me && grp.some((p) => len3(p.x - own.root.position.x, p.y - own.root.position.y, p.z - own.root.position.z) < SF.link)) out.push(ME);
+      if (ownFits && own && grp.some((p) => len3(p.x - own.root.position.x, p.y - own.root.position.y, p.z - own.root.position.z) < SF.link)) out.push(ME);
     }
     out.length = Math.min(out.length, w.n > 0 ? w.n : MAX - 1);
-    if (own && w.me) out.push(ME);
+    return out;
+  }
+
+  /** You and the planes flying with you: chained to yours by gaps under `link`, or the `n` nearest within `groupR`. */
+  private wing(at: THREE.Vector3, n: number, c: readonly { id: number; x: number; y: number; z: number }[]): number[] {
+    const near = c.map((p) => ({ p, d: len3(p.x - at.x, p.y - at.y, p.z - at.z) })).filter((e) => e.d < SF.groupR).sort((a, b) => a.d - b.d);
+    if (n > 0) return [ME, ...near.slice(0, n).map((e) => e.p.id)];
+    const out = [ME];
+    const grp: { x: number; y: number; z: number }[] = [at];
+    for (let i = 0; i < grp.length && out.length < MAX; i++) {
+      for (const { p } of near) {
+        if (out.includes(p.id) || len3(p.x - grp[i].x, p.y - grp[i].y, p.z - grp[i].z) > SF.link) continue;
+        out.push(p.id);
+        grp.push(p);
+      }
+    }
+    out.length = Math.min(out.length, MAX);
     return out;
   }
 
@@ -335,22 +372,25 @@ export class SkyFrame implements CameraOverride {
     const live = this.count;
     if (!live) {
       if (w.what === 'ids' || this.emptyT < SF.hitHoldS) return;
-      const next = this.pick(w, true);
-      if (next.length && !(next.length === 1 && next[0] === ME)) {
+      let next = this.pick(w, true);
+      // your plane went down: its wreck stays in the picture until you fly again
+      if (!next.some((id) => id !== ME) || w.me) next = this.flying() && this.members.some((m) => m.id === ME) ? (w.me ? next : [ME]) : [];
+      if (next.length) {
         this.take(next);
         for (let i = 0; i < 3; i++) this.compose(0);
       }
       return;
     }
-    if (w.what === 'ids') return;
+    if (w.what === 'ids' || w.me === 'only') return;
     if (live > 2) {
       for (const m of this.members) if (!m.out && !m.gone && m.id !== ME && m.pos.distanceTo(this.anchor) > SF.strayR && w.what !== 'formation') m.out = true;
     }
-    if (w.n > 0 && live >= w.n) return;
+    const cap = w.n > 0 ? w.n + (w.me ? 1 : 0) : 0; // "3 jets with me" = you and three
+    if (cap && live >= cap) return;
     // those of the same kind flying with the ones in the picture
     const off = this.ctx.origin.offset;
-    const wing = w.what === 'formation' ? this.ctx.features.formation?.flying() ?? [] : null;
-    let room = w.n > 0 ? w.n - live : MAX;
+    const wing = w.what === 'formation' && !w.me ? this.ctx.features.formation?.flying() ?? [] : null;
+    let room = cap ? cap - live : MAX;
     const known = this.members.length;
     for (const p of this.ctx.missiles?.sky ?? []) {
       if (room <= 0) break;

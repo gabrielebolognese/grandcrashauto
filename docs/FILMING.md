@@ -123,8 +123,9 @@ Once, at the start of the scene: the ambient airship goes and none drifts in for
 
 `formation 5 jets v at me flyby in 35; wait 1; camera frame jets side fill 0.5` — the camera flies with the formation and keeps it at
 that share of the frame from frame 0 (`side`, `chase`, `below`, `front`, `above`; `zoom` = a long lens from where the camera is). Send it
-in the preroll. `camera frame below over 3` swings round, `camera frame fill 0.8 over 4` pushes in, `camera frame off` ends it. The
-reply and `gca.json().features.skyframe.each` say how large one plane is. Endpoint "FR-0016 · Frame a formation of aircraft".
+in the preroll. `camera frame below over 3` swings round, `camera frame fill 0.8 over 4` pushes in, `camera frame off` ends it.
+The plane you fly yourself: `camera frame jets me side fill 0.6 spin 6` (`me` = only yours, `us` = you and your wingmen).
+The reply and `gca.json().features.skyframe.each` say how large one plane is. Endpoint "FR-0016 · Frame a formation of aircraft".
 
 ## 2g. The big crater stays
 

@@ -1845,3 +1845,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   'skyframe': a new automatic aircraft camera should do the same.
 - Checked: typecheck, and the real Frame.ts bundled with vite against fake planes (fill exact at every angle, 1 / 5 / 15 jets, 9:16
   and 16:9, losses, a new group). NOT seen in a browser.
+
+## IN-my1p6crg37 / FR-0024 · `camera frame jets me` = only my plane · 2026-12-24
+- Cause: `me` ADDED your plane to the nearest group, and with nothing staged that group was ambient traffic (36 km off; density off
+  thins out over seconds), so the anchor sat between the two. Now `FrameWant.me`: `only` (me / mine / my) returns [ME] in
+  `Frame.pick` and never takes newcomers; `with` (us / with me) = `Frame.wing()`, seeded at your plane.
+- Plain `camera frame jets` while you fly a jet takes yours before ambient ones. After a crash it holds the wreck, then your next flight.
+- God item `skyframe.me`, json `mine`. Checked by typecheck and reading only, NOT seen in a browser.

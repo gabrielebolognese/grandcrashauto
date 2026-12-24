@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1252 · 2026-12-24
+Endpoint version: 1253 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5508,7 +5508,8 @@ first frame on. No more dots at the start of a shot. Works for one jet or fiftee
 | `zoom` | the camera stays where it is and the lens does it: from the ground, a long lens on them as they approach |
 | `fill 0.5` | share of the frame the group takes on its larger side, 0.05–0.95 (`fill 50` = the same). Default 0.5, in vertical video 0.75 |
 | `fov 40` · `up 20` · `az 90` · `spin 10` | lens · degrees over (−: under) them · degrees from the nose toward the right wing · orbit them, degrees per second |
-| `me` | your own plane belongs in the picture (`camera frame jets me`) |
+| `me` | **only the plane you fly**, never another one (`camera frame jets me` = `camera frame me`; an error when you fly none) |
+| `us` · `with me` | you and the planes flying with you, linked by gaps under 500 m (`camera frame jets us`) · `3 jets with me` = you and the 3 nearest within 3 km |
 | `camera frame fill 0.8 over 4` · `camera frame below over 3` | change the shot you have, eased over S seconds: push in, swing round. Without `over` = a cut |
 | `camera frame off` · `camera frame status` | back to the game camera · how many, how far, how large |
 
@@ -5525,10 +5526,17 @@ lens 40°, each ≈ 17 % of the width`.
   1.2° lens, so a single jet 8 km out is still small; five together fill the frame.
 - The director, the formation, bomber and strike cameras leave it alone. Any other camera command (`cam chase`, `freecam …`), C or a
   drag ends it. The ground under planes many kilometres from you is coarse: for low shots let them fly to you (`at me`).
-- God menu: World → Camera → *Frame the formation* (Side / Behind / Below / Front / Above / Long lens).
+- **Your own jet (FR-0024):** when you fly a jet, `camera frame jets` without `me` also takes yours before airline traffic far away. If it
+  crashes, the camera stays on the wreck and takes your next plane by itself.
+- God menu: World → Camera → *Frame the formation* (Side / Behind / Below / Front / Above / Long lens) · *Orbit my plane (cinematic)*.
 
-Check in a script: `gca.json().features.skyframe` = `{ on, angle, count, fill, shown, each, dist, fov, radius }`: `shown` = the share
-the group has now, `each` = one plane's share of the width.
+Check in a script: `gca.json().features.skyframe` = `{ on, angle, count, mine, fill, shown, each, dist, fov, radius }`: `shown` = the share
+the group has now, `each` = one plane's share of the width, `mine` = true when only your own plane is framed.
+
+Filmable scene, your own fighter low over the land, the camera circling it slowly, `--preroll 3 --seconds 25`:
+```
+director off; autoslowmo off; airship off; day; weather clear; traffic density off; fly hammerhead agl 120 speed 520 kmh heading w at -10200 -300; wait 1; camera frame jets me side fill 0.6 spin 6; wait 25
+```
 
 Filmable scene, `--vertical --preroll 3 --seconds 14` (five jets beside the lens, then from below, then a push in):
 ```
@@ -16642,6 +16650,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1253 · 2026-12-24:** FR-0024: `camera frame jets me` now frames only the plane you fly, never a far airliner or fighter; `us` = you and your wingmen. Try: traffic density off; fly hammerhead agl 120 speed 520 kmh heading w at -10200 -300; wait 1; camera frame jets me side fill 0.6 spin 6. God menu: World → Camera → Orbit my plane.
 
 - **v1252 · 2026-12-24:** FR-0023: `truck runaway tanker ahead 30 speed 18 queue 8 burst 160` (or Tab ▸ Chaos ▸ Vehicles ▸ Runaway tanker into a queue): a truck with no brakes holds its line, shoves the cars aside or over and ends in a fireball. `truck convoy` still drives normally and jams.
 

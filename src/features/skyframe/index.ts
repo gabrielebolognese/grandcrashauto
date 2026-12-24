@@ -76,8 +76,15 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
   ui(angle: FrameAngle | 'off'): void {
     if (angle === 'off') return this.stop();
     const keep = this.cam.active;
-    const err = this.cam.start(keep ? null : { what: 'planes', n: 0, me: false }, { angle, over: keep ? 1.2 : 0 });
+    const err = this.cam.start(keep ? null : { what: 'planes', n: 0 }, { angle, over: keep ? 1.2 : 0 });
     this.ctx.events.emit('toast', { text: err ? `⚠ ${err.split(' (')[0]}` : '🎯 Framing the formation · C = your camera', ms: 2200 });
+  }
+
+  /** God menu: a slow orbit of the plane you fly. */
+  mine(on: boolean): void {
+    if (!on) return this.stop();
+    const err = this.cam.start({ what: 'planes', n: 0, me: 'only' }, { angle: 'side', fill: 0.6, spin: 6 });
+    this.ctx.events.emit('toast', { text: err ? '⚠ Fly a plane first' : '🎯 Framing your plane · C = your camera', ms: 2200 });
   }
 
   command(args: string[]): string {
@@ -90,7 +97,7 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
     }
     if (w[0] === 'status') return `camera frame: ${this.line()}`;
     const shot: FrameShot = {};
-    const want: FrameWant = { what: 'planes', n: 0, me: false };
+    const want: FrameWant = { what: 'planes', n: 0 };
     let named = false;
     const ids: number[] = [];
     for (let i = 0; i < w.length; i++) {
@@ -119,7 +126,9 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
         named = true;
         continue;
       }
-      if (k === 'me' || k === 'us') want.me = true;
+      // FR-0024: "me" = the plane you fly and nothing else; "us" / "with me" = you and those flying with you
+      if (k === 'me' || k === 'mine' || k === 'my') want.me = w[i - 1] === 'with' || want.me === 'with' ? 'with' : 'only';
+      else if (k === 'us') want.me = 'with';
       else if (k === 'jets' || k === 'jet' || k === 'fighters' || k === 'fighter') want.what = 'jets';
       else if (k === 'formation' || k === 'group') want.what = 'formation';
       else {
@@ -144,7 +153,7 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
     const err = cam.start(named || !cam.active ? want : null, shot);
     if (err) {
       const f = this.ctx.features.formation;
-      if (want.what !== 'ids' && f?.pending) {
+      if (want.what !== 'ids' && !want.me && f?.pending) {
         this.waiting = { want, shot, t: WAIT_S };
         return 'camera frame: the formation is on its way, the camera takes it as soon as it is in the sky';
       }
@@ -159,7 +168,7 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
     const pc = (v: number) => `${Math.round(v * 1000) / 10} %`;
     const small = c.shownEach < 0.03 && c.count > 1;
     return (
-      `${c.count} aircraft, ${c.angle}, filling ${pc(c.goalFill)} of the frame, ${Math.round(c.distance)} m away, lens ${Math.round(c.lensDeg * 10) / 10}°, ` +
+      `${c.mine ? 'your own plane' : `${c.count} aircraft`}, ${c.angle}, filling ${pc(c.goalFill)} of the frame, ${Math.round(c.distance)} m away, lens ${Math.round(c.lensDeg * 10) / 10}°, ` +
       `each ≈ ${pc(c.shownEach)} of the width${small ? ' (small: they fly far apart; fewer of them, "side", or a higher fill makes them bigger)' : ''}`
     );
   }
@@ -169,7 +178,7 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
     if (!c.active) return { on: false, waiting: !!this.waiting };
     const r3 = (v: number) => Math.round(v * 1000) / 1000;
     return {
-      on: true, angle: c.angle, count: c.count, fill: c.goalFill, shown: r3(c.shownFill), each: r3(c.shownEach),
+      on: true, angle: c.angle, count: c.count, mine: c.mine, fill: c.goalFill, shown: r3(c.shownFill), each: r3(c.shownEach),
       dist: Math.round(c.distance), fov: Math.round(c.lensDeg * 10) / 10, radius: Math.round(c.radius),
     };
   }
@@ -190,8 +199,8 @@ registerFeature({
 });
 
 const DOC =
-  'camframe [jets | planes | formation | <type> | #id …] [n] [side|left|chase|below|front|above|zoom] [fill 0.5] [fov 40] [up deg] [az deg] [spin deg/s] [me] [over s] · camframe off · camframe status — ' +
-  'the camera flies with a group of aircraft and keeps it at that share of the frame from the first frame on (also: camera frame …). A number = the n nearest; zoom = the camera stays put and the lens does it; ' +
+  'camframe [jets | planes | formation | <type> | #id …] [n] [side|left|chase|below|front|above|zoom] [fill 0.5] [fov 40] [up deg] [az deg] [spin deg/s] [me | us] [over s] · camframe off · camframe status — ' +
+  'the camera flies with a group of aircraft and keeps it at that share of the frame from the first frame on (also: camera frame …). A number = the n nearest; me = only the plane you fly, us = you and the planes flying with you; zoom = the camera stays put and the lens does it; ' +
   'without a group: change the shot you have (camera frame fill 0.8 over 4)';
 
 registerAgentCommand('camframe', (a) => sys?.command(a) ?? 'error: the framing camera is not running', DOC, { feature: NAME, aliases: [NAME] });
@@ -208,6 +217,13 @@ registerGodItem({
   command: 'camera frame jets side',
 });
 
+registerGodItem({
+  id: 'skyframe.me', tab: 'world', section: 'Camera', label: 'Orbit my plane (cinematic)', icon: '🛩️', feature: NAME, kind: 'toggle',
+  get: () => !!sys?.cam.active && sys.cam.mine,
+  set: (on) => sys?.mine(!!on),
+  command: 'camera frame me side fill 0.6 spin 6',
+});
+
 registerCodex({
   id: 'FR-0016',
   title: 'Formation camera',
@@ -215,7 +231,7 @@ registerCodex({
   category: 'Camera & time',
   feature: NAME,
   controls: {
-    pc: 'Tab → World → Camera → Frame the formation: Side / Behind / Below / Front / Above / Long lens · C = your camera back',
+    pc: 'Tab → World → Camera → Frame the formation: Side / Behind / Below / Front / Above / Long lens · Orbit my plane · C = your camera back',
     pad: 'GOD → World → Camera → Frame the formation · CAM = your camera back',
     phone: '☰ GOD → World → Camera → Frame the formation · drag the screen = your camera back',
   },
