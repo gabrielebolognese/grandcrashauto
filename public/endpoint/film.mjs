@@ -59,7 +59,18 @@
  * one .events.json ("cameras" + every event's place in each frame: where.cams), one .wav (heard from the scene's own camera).
  * Every tick is simulated once and drawn once per camera. Name the cameras before frame 0 (in the preroll). Works with
  * --dry and --batch (each shot names its own cameras). Up to 3 extra cameras.
- * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error"}.
+ * FASTER TAKES (recorder v10, game endpoint v1260+; nothing to add to the command line): the frame loop runs in the page, a
+ * frame is read back from the GPU while the next one is simulated, raw frames go straight into ffmpeg while the shot still
+ * runs (no image files, no encode afterwards), a --dry rehearsal draws only the 16 pictures of its contact sheet, and real
+ * time is given to loading only while something loads. Same steps, same events, same sound as before.
+ *   --keep [minutes]      leave the loaded game open for the next run of this recorder (same --url and --quality): that run
+ *                         starts with a world reset (seconds) instead of a page load (minutes). The page closes by itself
+ *                         after that many idle minutes (default 15) · --keep-stop closes it now
+ *   --classic             the old frame loop (a JPEG per frame through DevTools, image files, encode at the end). The
+ *                         recorder falls back to it by itself on an older game build or when the fast loop fails
+ *   --preset slow         x264 preset of the MP4 (CRF 17 either way; "medium" / "fast" = less CPU, bigger file)
+ * Every take's .txt ends with "time": where its real seconds went (events.json "timing").
+ * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
  * 3 = the take ran but a requested output is missing (see "missing").
@@ -69,11 +80,13 @@
  * One headless Chrome at a time on this machine: runs queue on the same lock files as the game's own smoke tests.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 9;
+const RECORDER_VERSION = 10;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -101,6 +114,15 @@ const base = (() => {
 })();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const batch = flag('batch');
+/** v10: --keep [minutes] = the loaded page stays open for the next run (0 = off). */
+const keepMin = flag('keep') ? Math.max(1, Number(opt('keep', 15)) || 15) : 0;
+/** Not a take: --keep-stop (close the kept page) or the kept page's own idle watchdog. */
+const service = flag('keep-stop') || args[0] === '--kept-watchdog';
+const tmr = () => {
+  const t0 = Date.now();
+  return () => (Date.now() - t0) / 1000;
+};
+const r1 = (v) => Math.round(v * 10) / 10;
 
 /** The take being filmed (note() writes into its log). */
 let T = null;
@@ -175,6 +197,7 @@ function makeTake(text, own, defName) {
     like: o('like') ? resolve(o('like')) : null,
     wantAudio: !f('no-audio'),
     fastPreroll: f('fast-preroll'),
+    classic: f('classic'), preset: o('preset', 'slow'), fellBack: '',
     logEvery: Number(o('log-every', dry ? 0.5 : 1)),
     out: batch ? stem + '.mp4' : out,
     logFile: stem + '.txt', sheetFile: stem + '.sheet.jpg', eventsFile: stem + '.events.json', wavFile: stem + '.wav', sfxFile: stem + '.sfx.wav',
@@ -207,7 +230,9 @@ function listTakes(file) {
 }
 
 const takes = [];
-if (batch) {
+if (service) {
+  /* no scene */
+} else if (batch) {
   const files = [];
   for (let i = args.indexOf('--batch') + 1; i < args.length && !args[i].startsWith('--'); i++) files.push(resolve(args[i]));
   if (!files.length) fail('--batch needs scene files: --batch a.scene b.scene … (or a .json list of shots)');
@@ -224,6 +249,8 @@ if (batch) {
 }
 /** --strict: stop the take, keep only the .txt (with the error), exit 2. */
 class StrictStop extends Error {}
+/** v10: the fast frame loop failed (a frame not read / not delivered): the take is filmed again the classic way. */
+class FastFail extends Error {}
 
 // ── immune to landings: the dev server reloads its pages when a game version lands ──
 /** On while the take runs: the page may not navigate. */
@@ -267,12 +294,15 @@ let lockPath = null;
 let lockedAt = 0;
 // a long batch keeps its lock fresh: other runs take a lock for dead when its file is 20–40 minutes old
 setInterval(() => {
-  if (!lockPath) return;
-  try {
-    const now = new Date();
-    utimesSync(lockPath, now, now);
-  } catch {
-    /* gone */
+  const now = new Date();
+  // (a kept page in use is not idle: its watchdog reads this file's age)
+  for (const f of [lockPath, kept ? keptFile() : null]) {
+    if (!f) continue;
+    try {
+      utimesSync(f, now, now);
+    } catch {
+      /* gone */
+    }
   }
 }, 60000).unref();
 const pidAlive = (pid) => {
@@ -394,10 +424,105 @@ class Cdp {
   }
 }
 
+// ── v10: the kept page (--keep): one loaded game for every run of the recorder on this machine ──
+/** The kept browser this run started or took over: { pid, port, profile, … } (null = none: the browser dies with the run). */
+let kept = null;
+const keptFile = () => {
+  let h = 5381;
+  for (const c of `${base}|${quality}`) h = ((h * 33) ^ c.charCodeAt(0)) >>> 0;
+  return join(tmpdir(), `gca-film-kept-${h.toString(16)}.json`);
+};
+function readKept(file = keptFile()) {
+  try {
+    const k = JSON.parse(readFileSync(file, 'utf8'));
+    return k && k.pid && k.port ? k : null;
+  } catch {
+    return null;
+  }
+}
+/** Its DevTools websocket, or null when that browser is gone. */
+async function keptAlive(k) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${k.port}/json/version`, { signal: AbortSignal.timeout(3000) });
+    const v = r.ok ? await r.json() : null;
+    return v && /Chrome|Edg/i.test(String(v.Browser)) && v.webSocketDebuggerUrl ? v.webSocketDebuggerUrl : null;
+  } catch {
+    return null;
+  }
+}
+/** Close a kept browser for good (asked to quit; killed only if it is still there after that). Returns whether one was open. */
+async function dropKept(k, file = keptFile()) {
+  if (!k) return false;
+  const ws = await keptAlive(k);
+  if (ws) {
+    try {
+      const c = new Cdp(ws);
+      await c.open();
+      await c.send('Browser.close', {}, undefined, 5000).catch(() => {});
+      c.ws.close();
+    } catch {
+      /* killed below */
+    }
+    await sleep(800);
+    if (await keptAlive(k)) {
+      try {
+        process.kill(k.pid);
+      } catch {
+        /* gone */
+      }
+    }
+  }
+  for (const f of [file]) {
+    try {
+      unlinkSync(f);
+    } catch {
+      /* gone */
+    }
+  }
+  try {
+    rmSync(k.profile, { recursive: true, force: true, maxRetries: 3 });
+  } catch {
+    /* the browser may still hold a file for a moment: it is in the temp dir */
+  }
+  return !!ws;
+}
+/** The kept page's own process (`film.mjs --kept-watchdog <state file>`): closes it when no recorder used it for its minutes. */
+async function watchdog(file) {
+  for (;;) {
+    await sleep(20000);
+    const k = readKept(file);
+    if (!k) return; // a recorder closed it
+    let idle = Infinity;
+    try {
+      idle = Date.now() - statSync(file).mtimeMs;
+    } catch {
+      return;
+    }
+    if (!(await keptAlive(k)) || idle > (k.ttlMin || 15) * 60000) {
+      await dropKept(k, file);
+      return;
+    }
+  }
+}
+
 let chrome = null;
 let profile = null;
 let cdp = null;
 function cleanup() {
+  if (kept) {
+    // the run ends without handing the kept page on (a failure, Ctrl+C): it goes with the run
+    try {
+      process.kill(kept.pid);
+    } catch {
+      /* gone */
+    }
+    try {
+      unlinkSync(keptFile());
+    } catch {
+      /* gone */
+    }
+    kept = null;
+  }
   try {
     chrome?.kill();
   } catch {
@@ -432,41 +557,85 @@ async function openBrowser() {
   const exe = findBrowser();
   if (!exe) throw new Error('no Chrome / Edge found — pass --chrome <path to chrome.exe> or set CHROME_PATH');
   await acquireSlot();
-  profile = mkdtempSync(join(tmpdir(), 'gca-film-profile-'));
-  const gpu = ['--enable-gpu', '--ignore-gpu-blocklist'];
-  if (process.platform === 'win32') gpu.push('--use-angle=d3d11');
-  if (process.platform === 'darwin') gpu.push('--use-angle=metal');
-  chrome = spawn(
-    exe,
-    [
+  const started = tmr();
+  // v10 (--keep): the browser an earlier run left open, with the game loaded
+  let wsUrl = null;
+  let was = keepMin ? readKept() : null;
+  if (was) {
+    wsUrl = await keptAlive(was);
+    if (!wsUrl) {
+      await dropKept(was);
+      was = null;
+    }
+  }
+  if (!wsUrl) {
+    profile = mkdtempSync(join(tmpdir(), 'gca-film-profile-'));
+    const gpu = ['--enable-gpu', '--ignore-gpu-blocklist'];
+    if (process.platform === 'win32') gpu.push('--use-angle=d3d11');
+    if (process.platform === 'darwin') gpu.push('--use-angle=metal');
+    const flags = [
       '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, `--window-size=${takes[0].W},${takes[0].H}`,
       '--hide-scrollbars', '--mute-audio', '--no-first-run', '--no-default-browser-check', '--disable-extensions',
       '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
       // CalculateNativeWinOcclusion / ApplyNativeOcclusionToCompositor: a locked or sleeping Windows screen must not
-      // mark the page occluded (no frames → the render stalls).
-      '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,ApplyNativeOcclusionToCompositor', ...gpu, 'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  const wsUrl = await new Promise((res, rej) => {
-    let buf = '';
-    const timer = setTimeout(() => rej(new Error('the browser did not start within 30 s')), 30000);
-    chrome.stderr.on('data', (d) => {
-      if (buf === null) return; // keep draining stderr so the browser never blocks on a full pipe
-      buf += d;
-      const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
-      if (m) {
-        clearTimeout(timer);
-        buf = null;
-        res(m[1]);
+      // mark the page occluded (no frames → the render stalls). The last three: the page may POST its frames to the
+      // recorder's own port on this machine (v10) from a public site too.
+      '--renderer-process-limit=1', '--disable-features=Translate,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion,ApplyNativeOcclusionToCompositor,LocalNetworkAccessChecks,PrivateNetworkAccessSendPreflights,BlockInsecurePrivateNetworkRequests', ...gpu, 'about:blank',
+    ];
+    if (keepMin) {
+      // it outlives this run: no pipe to this process, its DevTools port is read from its profile folder
+      chrome = spawn(exe, flags, { stdio: 'ignore', detached: true, windowsHide: true });
+      chrome.unref();
+      const portFile = join(profile, 'DevToolsActivePort');
+      let died = null;
+      chrome.on('exit', (code) => (died = code));
+      for (const t0 = Date.now(); !wsUrl; ) {
+        if (died !== null) throw new Error(`the browser exited (${died})`);
+        if (Date.now() - t0 > 30000) throw new Error('the browser did not start within 30 s');
+        await sleep(100);
+        try {
+          const [port, path] = readFileSync(portFile, 'utf8').trim().split(/\r?\n/);
+          if (Number(port) > 0 && path) {
+            wsUrl = `ws://127.0.0.1:${port}${path}`;
+            kept = { pid: chrome.pid, port: Number(port), profile, ttlMin: keepMin };
+            writeFileSync(keptFile(), JSON.stringify(kept));
+            spawn(process.execPath, [fileURLToPath(import.meta.url), '--kept-watchdog', keptFile()], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
+          }
+        } catch {
+          /* not written yet */
+        }
       }
-    });
-    chrome.on('exit', (code) => buf !== null && rej(new Error(`the browser exited (${code}): ${buf.slice(-1500)}`)));
-  });
+    } else {
+      chrome = spawn(exe, flags, { stdio: ['ignore', 'ignore', 'pipe'] });
+      wsUrl = await new Promise((res, rej) => {
+        let buf = '';
+        const timer = setTimeout(() => rej(new Error('the browser did not start within 30 s')), 30000);
+        chrome.stderr.on('data', (d) => {
+          if (buf === null) return; // keep draining stderr so the browser never blocks on a full pipe
+          buf += d;
+          const m = /DevTools listening on (ws:\/\/\S+)/.exec(buf);
+          if (m) {
+            clearTimeout(timer);
+            buf = null;
+            res(m[1]);
+          }
+        });
+        chrome.on('exit', (code) => buf !== null && rej(new Error(`the browser exited (${code}): ${buf.slice(-1500)}`)));
+      });
+    }
+  } else {
+    kept = { ...was, ttlMin: keepMin };
+    profile = was.profile;
+  }
   cdp = new Cdp(wsUrl);
   await cdp.open();
-  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
+  let targetId = null;
+  if (was) {
+    const { targetInfos } = await cdp.send('Target.getTargets');
+    targetId = (targetInfos.find((x) => x.targetId === was.targetId) ?? targetInfos.find((x) => x.type === 'page'))?.targetId ?? null;
+  }
+  if (!targetId) ({ targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' }));
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const S = (m, p, t) => cdp.send(m, p, sessionId, t);
   let mainFrame = null;
@@ -500,7 +669,41 @@ async function openBrowser() {
     if (r.exceptionDetails) throw new Error('in the page: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
   };
-  page = { S, js, pageErrors, loaded: false, clean: false, size: '', url: '', served: null, version: 0, build: '', loadS: 0 };
+  page = { S, js, pageErrors, targetId, loaded: false, clean: false, size: '', url: '', served: null, version: 0, build: '', loadS: 0, startS: 0, kept: false };
+  // the kept page is used as it is when the game in it is still the version the server serves
+  if (was && was.url && was.targetId === targetId) {
+    const there = await js(`typeof gca === 'object' && !!gca.film && gca.ready() && typeof gca.film.reset === 'function'`, 15000).catch(() => false);
+    const now = await servedVersion();
+    if (there && (now === null || was.served === null || now === was.served)) {
+      hold = true;
+      await S('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+      await js('window.__gcaHold = true', 15000);
+      pageErrors.length = 0;
+      Object.assign(page, { loaded: true, clean: false, kept: true, url: was.url, served: was.served, version: was.version, build: was.build });
+    } else console.error(`[film] the kept page ${there ? `has endpoint v${was.served}, the server now serves v${now}` : 'is not usable'}: loading the game again`);
+  }
+  page.startS = started();
+}
+
+/** v10 (--keep): hand the loaded page on to the next run: the browser stays, this run lets go of it. */
+async function leaveBrowser() {
+  if (!kept || !page) return closeBrowser();
+  try {
+    writeFileSync(keptFile(), JSON.stringify({ ...kept, ttlMin: keepMin, targetId: page.targetId, url: page.url, served: page.served, version: page.version, build: page.build, at: Date.now() }));
+    cdp.ws.onclose = null;
+    cdp.ws.close();
+  } catch {
+    return closeBrowser();
+  }
+  console.error(`[film] the loaded game stays open for the next run (closes after ${keepMin} idle min · --keep-stop closes it now)`);
+  kept = null;
+  chrome = null;
+  profile = null;
+  cdp = null;
+  cleanup(); // the browser slot
+  page = null;
+  hold = pageLost = false;
+  heldNavigations = 0;
 }
 
 /** The canvas size of this take. */
@@ -560,9 +763,16 @@ async function loadPage() {
   page.version = await js('gca.version');
   page.build = await js(`gca.build || 'unknown'`).catch(() => 'unknown');
   page.loadS = (Date.now() - t0) / 1000;
-  await sleep(2500); // world settles + first streaming
+  // world settles + first streaming: up to 2.5 s, and (v10) no longer than the ground under the car takes
+  const settle = tmr();
+  const canAsk = await js(`typeof gca.film.waiting === 'function' && typeof gca.film.caps === 'function'`).catch(() => false);
+  for (let k = 0; k < 10; k++) {
+    await sleep(250);
+    if (canAsk && k >= 1 && (await js('gca.film.waiting()').catch(() => 1)) === 0) break;
+  }
+  page.settleS = settle();
   await js('gca.film.start()');
-  if (batch && !flag('batch-fresh') && (await js(`typeof gca.film.baseline === 'function'`))) await js('gca.film.baseline()');
+  if ((batch || keepMin) && !flag('batch-fresh') && (await js(`typeof gca.film.baseline === 'function'`))) await js('gca.film.baseline()');
   page.loaded = page.clean = true;
 }
 
@@ -591,8 +801,10 @@ async function preparePage(t) {
       if (!why.length) {
         page.clean = true;
         const s = (Date.now() - t0) / 1000;
-        note(`reset   the world is back as it was after loading (${s.toFixed(1)} s, ${heap} MB)`);
-        return { page: 'reset', s: round3(s) };
+        note(`reset   the world is back as it was after loading (${s.toFixed(1)} s${r.gameSeconds ? ` for ${r.gameSeconds} s of game time, ${(r.waitedMs / 1000).toFixed(1)} s of it waiting for loading` : ''}, ${heap} MB)`);
+        const how = page.kept ? 'kept' : 'reset';
+        page.kept = false;
+        return { page: how, s: round3(s) };
       }
       note(`reset   not clean (${why.join(' · ')}): loading a fresh page`);
     } catch (e) {
@@ -601,30 +813,225 @@ async function preparePage(t) {
     }
   }
   if (!page.loaded || !page.clean) await loadPage();
-  return { page: 'loaded', s: round3(page.loadS) };
+  page.kept = false;
+  return { page: 'loaded', s: round3(page.loadS), settleS: round3(page.settleS || 0) };
 }
 /** A page that grew past this is loaded again instead of reset (MB of JS heap). */
 const MAX_HEAP_MB = 1800;
+
+// ── v10: the frame sink: the page POSTs raw frames to this process, which pipes them into ffmpeg while the shot runs ──
+let sink = null;
+async function openSink() {
+  const k = { url: '', take: null, probes: 0 };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': '*', 'Cache-Control': 'no-store' };
+  const srv = createServer((req, res) => {
+    const reply = (code, text) => {
+      res.writeHead(code, cors);
+      res.end(text);
+    };
+    if (req.method === 'OPTIONS') return reply(204);
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (req.method !== 'POST' || u.pathname !== '/frame') return reply(404);
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('error', () => reply(400));
+    req.on('end', () => {
+      if (u.searchParams.get('cam') === 'probe') {
+        k.probes++;
+        return reply(204);
+      }
+      if (!k.take) return reply(409, 'no take is being filmed');
+      k.take(u.searchParams, chunks).then(() => reply(204), (e) => reply(500, String(e?.message ?? e)));
+    });
+  });
+  // a rehearsal sends a frame per game second: the connection stays open between them
+  srv.keepAliveTimeout = 0;
+  srv.requestTimeout = 0;
+  await new Promise((res, rej) => {
+    srv.once('error', rej);
+    srv.listen(0, '127.0.0.1', res);
+  });
+  srv.unref();
+  k.url = `http://127.0.0.1:${srv.address().port}/frame`;
+  return k;
+}
+/** Can the page deliver frames to the sink (a public https page, a content policy or an old browser may not)? */
+async function sinkReady() {
+  try {
+    sink ??= await openSink();
+    const n = sink.probes;
+    const ok = await page.js(`fetch(${JSON.stringify(sink.url + '?cam=probe&i=0')}, { method: 'POST', body: new Uint8Array(64), cache: 'no-store' }).then((r) => r.ok, () => false)`, 15000);
+    return ok === true && sink.probes > n;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * v10: the outputs of a fast take, fed while the shot runs: per camera one x264 encoder (not --dry) and one contact sheet,
+ * each an ffmpeg that reads raw RGBA frames (bottom row first) on stdin. Files are written as <name>.part.<ext> and
+ * renamed when they are complete.
+ */
+function openPipes(t, cams, sheetList, total) {
+  const { W, H, fps, dry } = t;
+  const size = W * H * 4;
+  const stem = t.out.replace(/\.mp4$/i, '');
+  const noSheet = t.flag('no-sheet') || ff.status !== 0;
+  const tw = Math.round(Math.min(W, 1920) / 4 / 2) * 2;
+  const rawIn = ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', 'rgb0', '-video_size', `${W}x${H}`];
+  const sheetNo = new Map(sheetList.map((i, k) => [i, k]));
+  const P = { error: null, pipeMs: 0, tailS: 0, frames: 0, outs: new Map(), take: null, finish: null, abort: null };
+  const proc = (argv, file) => {
+    const part = file.replace(/(\.[a-z0-9]+)$/i, '.part$1');
+    const c = spawn('ffmpeg', [...argv, part], { stdio: ['pipe', 'ignore', 'pipe'] });
+    const o = { c, file, part, err: '', ok: false, done: null };
+    c.stderr.on('data', (d) => (o.err = (o.err + d).slice(-2000)));
+    c.stdin.on('error', (e) => (o.err ||= String(e.message))); // ffmpeg went away: its exit code says so
+    o.done = new Promise((res) => {
+      c.on('error', (e) => {
+        o.err ||= String(e.message);
+        res(1);
+      });
+      c.on('close', (code) => res(code ?? 1));
+    });
+    return o;
+  };
+  const out = (name) => {
+    let o = P.outs.get(name);
+    if (o) return o;
+    const s = name === 'main' ? stem : `${stem}-${name}`;
+    o = { name, video: null, sheet: null, next: 0, tiles: 0, last: null, repeated: 0, frames: 0, stills: [], videoFile: s + '.mp4', sheetFile: s + '.sheet.jpg' };
+    if (!dry) o.video = proc([...rawIn, '-framerate', String(fps), '-i', 'pipe:0', '-vf', 'vflip', '-c:v', 'libx264', '-preset', t.preset, '-crf', '17', '-pix_fmt', 'yuvj420p', '-movflags', '+faststart'], o.videoFile); // full range, like the classic loop's JPEG frames
+    if (!noSheet) o.sheet = proc([...rawIn, '-framerate', '1', '-i', 'pipe:0', '-vf', `vflip,scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3'], o.sheetFile);
+    P.outs.set(name, o);
+    return o;
+  };
+  const write = (p, buf) =>
+    new Promise((res, rej) => {
+      const gone = () => new Error(`ffmpeg stopped (${basename(p.file)}): ${p.err.trim().split('\n')[0] || 'its pipe closed'}`);
+      if (p.c.stdin.destroyed || p.c.exitCode !== null) return rej(gone());
+      p.c.stdin.write(buf, (e) => (e ? rej(gone()) : res()));
+    });
+  const tile = async (o, buf) => {
+    await write(o.sheet, buf);
+    o.stills.push(sheetList[o.tiles] / fps);
+    o.tiles++;
+  };
+  /** One frame from the page (they come in frame order, one request at a time). */
+  const take = async (q, chunks) => {
+    const name = q.get('cam');
+    const i = Number(q.get('i'));
+    const t0 = Date.now();
+    const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
+    if (buf.length !== size || Number(q.get('w')) !== W || Number(q.get('h')) !== H) throw new Error(`frame ${i} of ${name} is ${q.get('w')}x${q.get('h')} (${buf.length} bytes), the take is ${W}x${H}`);
+    if (name !== 'main' && !cams.some((c) => c.name === name)) throw new Error(`a frame of an unknown camera "${name}"`);
+    const o = out(name);
+    if (!(i >= o.next && i < total)) throw new Error(`frame ${i} of ${name} came after frame ${o.next - 1}`);
+    if (o.video) {
+      // a camera the scene took away for a while holds its last picture, in step with the others
+      for (let k = o.next; k < i; k++) {
+        await write(o.video, o.last ?? buf);
+        o.repeated++;
+      }
+      await write(o.video, buf);
+    }
+    const k = sheetNo.get(i);
+    if (o.sheet && k !== undefined) {
+      while (o.tiles < k) await tile(o, o.last ?? buf);
+      await tile(o, buf);
+    }
+    o.next = i + 1;
+    o.last = buf;
+    o.frames++;
+    P.frames++;
+    P.pipeMs += Date.now() - t0;
+  };
+  P.take = (q, chunks) =>
+    take(q, chunks).catch((e) => {
+      P.error ||= String(e?.message ?? e);
+      throw e;
+    });
+  /** After the last frame: close the pipes, wait for the files. */
+  P.finish = async () => {
+    const t0 = Date.now();
+    for (const o of P.outs.values()) {
+      try {
+        // a camera that stopped drawing before the end holds its last picture to the last frame
+        if (o.video && o.last) for (let k = o.next; k < total; k++, o.repeated++) await write(o.video, o.last);
+        if (o.sheet && o.last) while (o.tiles < sheetList.length) await tile(o, o.last);
+      } catch (e) {
+        P.error ||= String(e?.message ?? e);
+      }
+      o.video?.c.stdin.end();
+      o.sheet?.c.stdin.end();
+    }
+    for (const o of P.outs.values()) {
+      for (const p of [o.video, o.sheet]) {
+        if (!p) continue;
+        const code = await p.done;
+        p.ok = code === 0 && existsSync(p.part);
+        try {
+          rmSync(p.file, { force: true });
+          if (p.ok) renameSync(p.part, p.file);
+          else rmSync(p.part, { force: true });
+        } catch (e) {
+          p.ok = false;
+          p.err ||= String(e.message);
+        }
+      }
+    }
+    P.tailS = (Date.now() - t0) / 1000;
+    return P;
+  };
+  /** The take is given up: no half-written files stay behind. */
+  P.abort = async () => {
+    const all = [...P.outs.values()].flatMap((o) => [o.video, o.sheet]).filter(Boolean);
+    for (const p of all) {
+      try {
+        p.c.stdin.destroy();
+        p.c.kill();
+      } catch {
+        /* gone */
+      }
+    }
+    await Promise.race([Promise.all(all.map((p) => p.done)), sleep(4000)]);
+    for (const p of all) {
+      try {
+        rmSync(p.part, { force: true });
+      } catch {
+        /* still open: it is a .part file */
+      }
+    }
+  };
+  return P;
+}
 
 /** Film one take in the open page. Returns what finishTake() writes. */
 async function captureTake(t) {
   const { js, pageErrors } = page;
   const { fps, seconds, seed, strict, dry, missing, flag } = t; // flag: this shot's own (its list / "#!" lines, then the command line)
   T = t;
+  const took = tmr();
+  /** v10: where this take's real seconds go (the "time" lines of the .txt, "timing" in events.json). */
+  const tm = { loop: 'classic', browserS: t.browserS || 0, page: '', pageS: 0, settleS: 0, bakesS: 0, sceneS: 0, prerollS: 0, shotS: 0, finishS: 0, preroll: null, shot: null, recorder: null, pipe: null };
   note(`GRAND CRASH AUTO recorder v${RECORDER_VERSION} · ${dry ? 'DRY RUN (no video)' : 'filming'} · ${t.W}x${t.H} @ ${fps} fps · ${seconds} s${takes.length > 1 ? ` · shot ${takes.indexOf(t) + 1} of ${takes.length}: ${t.name}` : ''}`);
   note(`scene   ${t.scene.replace(/\s*\n\s*/g, '; ')}`);
   const ready = await preparePage(t);
   const { version, build, served, url } = page;
   note(`url     ${url}`);
-  note(`game    endpoint version ${version}${served !== null && served !== version ? ` (code of v${served})` : ''} · build ${build} · ${ready.page === 'reset' ? 'same page, world reset' : 'loaded'} in ${ready.s.toFixed(1)} s`);
+  note(`game    endpoint version ${version}${served !== null && served !== version ? ` (code of v${served})` : ''} · build ${build} · ${ready.page === 'reset' ? 'same page, world reset' : ready.page === 'kept' ? 'the page an earlier run left open (--keep), world reset' : 'loaded'} in ${ready.s.toFixed(1)} s`);
   page.clean = false;
+  Object.assign(tm, { page: ready.page, pageS: ready.s, settleS: ready.settleS || 0 });
   const held0 = heldNavigations + (await js('window.__gcaHeld || 0').catch(() => 0));
   let sceneErrors0 = pageErrors.length;
   const sceneCommands = () => js(`gca.film && gca.film.log && gca.film.log.commands ? gca.film.log.commands() : []`).catch(() => []);
+  const strictStop = (bad, where) => {
+    throw new StrictStop(`--strict: "${bad.cmd}" replied "${bad.reply}" (game clock ${bad.gameT} s, ${where})`);
+  };
   const checkStrict = (cmds, where) => {
     if (!strict) return;
     const bad = (cmds || []).find((c) => !c.ok);
-    if (bad) throw new StrictStop(`--strict: "${bad.cmd}" replied "${bad.reply}" (game clock ${bad.gameT} s, ${where})`);
+    if (bad) strictStop(bad, where);
     // page errors since the scene started; the game's "worker stopped answering" notice (a busy machine: it carries on
     // on the main thread) is not fatal
     const pe = pageErrors.slice(sceneErrors0).filter((e) => !/worker stopped answering/.test(e));
@@ -651,12 +1058,29 @@ async function captureTake(t) {
     else {
       audioOn = true;
       const ta = Date.now();
-      while (!(await js('gca.film.audio.ready()')) && Date.now() - ta < 30000) await sleep(250);
-      note(`sound   ${r} · bakes ready in ${((Date.now() - ta) / 1000).toFixed(1)} s`);
+      while (!(await js('gca.film.audio.ready()')) && Date.now() - ta < 30000) await sleep(60);
+      tm.bakesS = (Date.now() - ta) / 1000;
+      note(`sound   ${r} · bakes ready in ${tm.bakesS.toFixed(1)} s`);
     }
   } else if (t.wantAudio) missing.audio = 'this game build has no offline sound (older than endpoint v' + MIN_VERSION + ')';
+  // v10: the fast loop = the frame loop in the page, raw frames to this process, ffmpeg fed while the shot runs
+  const caps = t.classic ? null : await js(`typeof gca.film.caps === 'function' ? gca.film.caps() : null`).catch(() => null);
+  let fast = !!(caps && caps.run >= 1 && caps.raw);
+  let whyNot = t.fellBack ? `the fast loop failed (${t.fellBack})` : t.classic ? '--classic' : !caps ? 'this game build has no gca.film.run: it is older than the recorder' : !caps.raw ? 'no WebGL2 pixel buffers in this browser' : '';
+  if (fast && !(await sinkReady())) {
+    fast = false;
+    whyNot = 'the page cannot reach the recorder\'s frame port on this machine';
+  }
+  tm.loop = fast ? 'fast' : 'classic';
+  note(`loop    ${fast ? 'fast (frames read back asynchronously, raw into ffmpeg while the shot runs)' : `classic (${whyNot}): a JPEG per frame, image files, encoding at the end`}`);
+  const hasTiming = await js(`typeof gca.film.timing === 'function'`).catch(() => false);
+  const pageTiming = async () => (hasTiming ? await js('gca.film.timing(true)').catch(() => null) : null);
+  /** Classic loop: real ms inside the frame calls (page + DevTools) · decoding and writing image files. */
+  const rec = { evalMs: 0, writeMs: 0 };
   sceneErrors0 = pageErrors.length;
+  const tScene = tmr();
   const reply = await js(`gca.do(${JSON.stringify(t.scene)})`);
+  tm.sceneS = tScene();
   note('\n===== scene → game\n' + reply);
   checkStrict(await sceneCommands(), 'the scene');
   // Real time for the terrain workers, per game second and not per frame: a low-fps rehearsal gets as much as the take.
@@ -670,12 +1094,12 @@ async function captureTake(t) {
   const tPre = Date.now();
   let i0 = 0;
   let waitedMs = 0;
-  let fast = false;
+  let fastPre = false;
   if (t.fastPreroll && prerollFrames) {
-    fast = await js(`typeof gca.film.skip === 'function'`).catch(() => false);
-    if (!fast) note('preroll this game build has no gca.film.skip: played in real time');
+    fastPre = await js(`typeof gca.film.skip === 'function'`).catch(() => false);
+    if (!fastPre) note('preroll this game build has no gca.film.skip: played in real time');
     // the last second is drawn and gets real time as always: shaders, uploads and far terrain are in for frame 0
-    const undrawn = fast ? Math.max(0, prerollFrames - Math.ceil(fps * FAST_TAIL_S)) : 0;
+    const undrawn = fastPre ? Math.max(0, prerollFrames - Math.ceil(fps * FAST_TAIL_S)) : 0;
     while (i0 - held < undrawn) {
       const r = await js(`gca.film.skip(${undrawn - (i0 - held)}, ${dt}, 2000)`);
       i0 += r.done;
@@ -683,15 +1107,30 @@ async function captureTake(t) {
       waitedMs += r.waitedMs;
       checkStrict(await sceneCommands(), `preroll ${(i0 / fps).toFixed(1)} s`);
     }
-    if (fast) loading = 'gca.film.waiting() > 0';
+    if (fastPre) loading = 'gca.film.waiting() > 0';
   }
-  for (let i = i0; i - held < prerollFrames; i++) {
-    await js(`gca.film.advance(1, ${dt})`);
-    if (holds) {
-      held = await js('gca.film.held()');
-      if (held && i % 15 === 0) checkStrict(await sceneCommands(), 'the preroll');
+  if (fast) {
+    // drawn preroll steps, played in the page: loading gets real time only while something loads
+    while (i0 - held < prerollFrames) {
+      const r = await js(`gca.film.run(${JSON.stringify({ n: prerollFrames - (i0 - held), dt, grab: 'none', drawAll: true, pace: true, strict, budgetMs: 1500 })})`);
+      i0 += r.done;
+      held += r.held;
+      waitedMs += r.waitedMs;
+      if (r.bad) strictStop(r.bad, 'the preroll');
+      checkStrict(null, 'the preroll');
+      if (r.error || !r.done) throw new FastFail(r.error || 'gca.film.run played nothing');
     }
-    await pace(30);
+  } else {
+    for (let i = i0; i - held < prerollFrames; i++) {
+      const e0 = Date.now();
+      await js(`gca.film.advance(1, ${dt})`);
+      rec.evalMs += Date.now() - e0;
+      if (holds) {
+        held = await js('gca.film.held()');
+        if (held && i % 15 === 0) checkStrict(await sceneCommands(), 'the preroll');
+      }
+      await pace(30);
+    }
   }
   if (holds) {
     const w = (await sceneCommands()).filter((c) => /^wait\s/i.test(c.cmd));
@@ -699,7 +1138,11 @@ async function captureTake(t) {
   }
   loading = 'gca.film.busy()';
   const prerollRealS = Math.round((Date.now() - tPre) / 100) / 10;
-  note(`\npreroll ${t.preroll} s of game time in ${prerollRealS} s${fast ? ` (fast: ${(i0 / fps).toFixed(1)} s of it not drawn, ${(waitedMs / 1000).toFixed(1)} s spent waiting for loading)` : ''}`);
+  note(`\npreroll ${t.preroll} s of game time in ${prerollRealS} s${fastPre ? ` (fast: all but its last second not drawn, ${(waitedMs / 1000).toFixed(1)} s spent waiting for loading)` : fast ? ` (${(waitedMs / 1000).toFixed(1)} s spent waiting for loading)` : ''}`);
+  tm.prerollS = prerollRealS;
+  tm.preroll = await pageTiming();
+  if (tm.preroll && !fast) tm.preroll.evalMs = rec.evalMs;
+  rec.evalMs = 0;
 
   // v9: the extra cameras the scene named (`cams add <name> <camera>`): every tick is drawn once more for each of them
   const wantsCams = /(^|[;\n])\s*(cams|multicam|angles)\s+(add|new)\s/i.test(t.scene);
@@ -714,24 +1157,55 @@ async function captureTake(t) {
   note(`\nshot 0.0 s = game clock t ${clock0.toFixed(1)} s (the text view's t, EVENTS and QUEUE use the game clock)`);
   const every = Math.max(1, Math.round(t.logEvery * fps));
   const sheetAt = new Set(Array.from({ length: 16 }, (_, k) => Math.min(total - 1, Math.round((k * (total - 1)) / 15))));
-  const frames = (t.framesDir = mkdtempSync(join(tmpdir(), 'gca-film-frames-')));
+  const sheetList = [...sheetAt].sort((a, b) => a - b);
+  const frames = fast ? null : (t.framesDir = mkdtempSync(join(tmpdir(), 'gca-film-frames-')));
   const stills = [];
   for (const c of cams) {
-    c.dir = join(frames, c.name);
     c.stills = [];
     c.last = null;
     c.repeated = 0;
+    if (fast) continue;
+    c.dir = join(frames, c.name);
     mkdirSync(c.dir);
   }
   const tStart = Date.now();
-  for (let i = 0; i < total; i++) {
+  let pipe = null;
+  let pipeDone = null;
+  if (fast) {
+    pipe = t.pipe = openPipes(t, cams, sheetList, total);
+    sink.take = pipe.take;
+    let said = Date.now();
+    for (let i = 0; i < total; ) {
+      const r = await js(`gca.film.run(${JSON.stringify({ n: total - i, dt, from: i, grab: dry ? sheetList : 'all', sink: sink.url, cams: cams.length > 0, stateEvery: every, strict, budgetMs: 1500 })})`);
+      for (const st of r.states) note(`\n===== shot ${(st.i / fps).toFixed(1)} s\n` + st.text);
+      i += r.done;
+      if (r.bad) strictStop(r.bad, `shot ${(i / fps).toFixed(2)} s`);
+      checkStrict(null, `shot ${(i / fps).toFixed(2)} s`);
+      if (r.error || pipe.error || !r.done) throw new FastFail(r.error || pipe.error || 'gca.film.run played nothing');
+      if (!dry && i < total && Date.now() - said > 10000) {
+        said = Date.now();
+        const el = (said - tStart) / 1000;
+        console.error(`[film] frame ${i}/${total}${cams.length ? ` × ${cams.length + 1} cameras` : ''} · ${el.toFixed(0)} s · about ${((el / i) * (total - i)).toFixed(0)} s left`);
+      }
+    }
+    const d = await js('gca.film.drain()', 120000);
+    if (!d || d.error || pipe.error) throw new FastFail(d?.error || pipe.error || 'the frames were not delivered');
+    tm.shot = d.timing;
+    // the encoders finish while the event log and the sound are fetched
+    pipeDone = pipe.finish();
+    pipeDone.catch(() => {});
+  }
+  for (let i = 0; i < total && !fast; i++) {
     if (strict && (i % 10 === 0 || pageErrors.length > sceneErrors0)) checkStrict(await sceneCommands(), `shot ${(i / fps).toFixed(2)} s`);
     if (i % every === 0) note(`\n===== shot ${(i / fps).toFixed(1)} s\n` + (await js('gca.state()')));
     const grab = !dry || sheetAt.has(i);
     if (grab) {
       const fname = dry ? `s${String(stills.length).padStart(2, '0')}.jpg` : `f${String(i).padStart(5, '0')}.jpg`;
       // one step of the game, then the same tick once more per extra camera (nothing moves in between)
+      const e0 = Date.now();
       const got = cams.length ? await js(`(async () => ({ main: await gca.film.frame(${dt}, 0.94), cams: gca.film.shots(0.94) }))()`) : { main: await js(`gca.film.frame(${dt}, 0.94)`), cams: {} };
+      const w0 = Date.now();
+      rec.evalMs += w0 - e0;
       const data = got.main;
       const file = join(frames, fname);
       writeFileSync(file, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
@@ -748,7 +1222,12 @@ async function captureTake(t) {
         c.last = f;
         if (sheetAt.has(i)) c.stills.push({ file: f, t: i / fps });
       }
-    } else await js(`gca.film.advance(1, ${dt})`);
+      rec.writeMs += Date.now() - w0;
+    } else {
+      const e0 = Date.now();
+      await js(`gca.film.advance(1, ${dt})`);
+      rec.evalMs += Date.now() - e0;
+    }
     await pace(0);
     if (i % 60 === 59 && !dry) {
       const el = (Date.now() - tStart) / 1000;
@@ -756,6 +1235,12 @@ async function captureTake(t) {
     }
   }
   const shotRealS = Math.round((Date.now() - tStart) / 100) / 10;
+  tm.shotS = shotRealS;
+  if (!fast) {
+    tm.shot = await pageTiming();
+    tm.recorder = rec;
+  }
+  const tFin = tmr();
   note(`\n===== end of the shot (shot ${seconds.toFixed(1)} s)\n` + (await js('gca.state()')));
   for (const c of cams) if (c.repeated) note(`camera  ${c.name}: ${c.repeated} frames repeat its last picture (the scene removed it during the shot)`);
   // the moves the scene sent to the cameras during the shot (`cams low freecam move … over 4`)
@@ -773,7 +1258,15 @@ async function captureTake(t) {
   }
   const heldReloads = heldNavigations + (await js('window.__gcaHeld || 0').catch(() => 0)) - held0;
   if (heldReloads) note(`\nlanding the game was updated during the take: page reload held, filmed as loaded`);
-  return { ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, shotRealS, cams, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
+  if (pipeDone) {
+    await pipeDone;
+    sink.take = null;
+    t.pipe = null;
+    tm.pipe = { ms: Math.round(pipe.pipeMs), tailS: round3(pipe.tailS), frames: pipe.frames };
+  }
+  tm.finishS = tFin();
+  tm.tookS = took();
+  return { tm, pipe, ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, shotRealS, cams, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
 }
 /** The first endpoint version with extra film cameras (`cams add`, gca.film.cams / shots). */
 const MIN_CAMS_VERSION = 1258;
@@ -816,8 +1309,9 @@ function compareOutcome(like, now) {
 /** Write everything a take leaves behind. Returns its result object. */
 function finishTake(t, c) {
   const { fps, seconds, preroll, seed, scene, dry, missing, flag, W, H, out, sheetFile, eventsFile, wavFile, sfxFile, logFile } = t;
-  const { version, build, served, url, total, prerollFrames, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors } = c;
+  const { version, build, served, url, total, prerollFrames, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors, tm, pipe } = c;
   const cams = c.cams || [];
+  const tFiles = tmr();
   const stem = out.replace(/\.mp4$/i, '');
   // contact sheet: 16 frames across the shot (one per camera)
   const makeSheet = (list, file, label) => {
@@ -832,13 +1326,35 @@ function finishTake(t, c) {
   };
   const encode = (dir, file) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
   const tEnc = Date.now();
+  const why = (p) => (p ? p.err.trim().split('\n')[0] || 'no output' : 'no frames');
+  if (pipe) {
+    // v10 fast loop: the sheets and the videos were written while the shot ran
+    const said = (o, label) => {
+      if (!o?.sheet) return;
+      if (o.sheet.ok) note(`\nsheet   ${o.sheetFile}${label ? ` (camera ${label})` : ''}\n        tiles left→right, top→bottom at t = ${o.stills.map((s) => s.toFixed(1)).join(', ')} s`);
+      else note(`\nsheet   ${label ? `camera ${label}: ` : ''}failed: ` + why(o.sheet));
+    };
+    const m = pipe.outs.get('main');
+    said(m, cams.length ? 'main' : '');
+    for (const k of cams) {
+      const o = pipe.outs.get(k.name);
+      k.sheetFile = `${stem}-${k.name}.sheet.jpg`;
+      k.out = `${stem}-${k.name}.mp4`;
+      k.last = o && o.frames > 0 ? k.out : null;
+      k.repeated = o?.repeated ?? 0;
+      said(o, k.name);
+      if (!dry && !o?.video?.ok) missing['video-' + k.name] = 'ffmpeg failed: ' + why(o?.video);
+    }
+    if (!dry && !m?.video?.ok) throw new FastFail('ffmpeg did not write the video from raw frames: ' + why(m?.video));
+  } else {
   makeSheet(stills, sheetFile, cams.length ? 'main' : '');
   for (const k of cams) {
     k.sheetFile = `${stem}-${k.name}.sheet.jpg`;
     k.out = `${stem}-${k.name}.mp4`;
     makeSheet(k.stills, k.sheetFile, k.name);
   }
-  if (!dry) {
+  }
+  if (!dry && !pipe) {
     const r = encode(frames, out);
     if (r.status !== 0 || !existsSync(out)) throw new Error('ffmpeg failed: ' + (r.stderr || r.error));
     for (const k of cams) {
@@ -847,10 +1363,33 @@ function finishTake(t, c) {
       if (rk.status !== 0 || !existsSync(k.out)) missing['video-' + k.name] = 'ffmpeg failed: ' + String(rk.stderr || rk.error).trim().split('\n')[0];
     }
   }
-  const encodeRealS = Math.round((Date.now() - tEnc) / 100) / 10;
-  if (flag('keep-frames')) note(`frames  kept in ${frames}`);
+  const encodeRealS = pipe ? r1(pipe.tailS) : Math.round((Date.now() - tEnc) / 100) / 10;
+  if (!frames) {
+    if (flag('keep-frames')) note('frames  not kept: the fast loop writes no image files (--classic --keep-frames does)');
+  } else if (flag('keep-frames')) note(`frames  kept in ${frames}`);
   else rmSync(frames, { recursive: true, force: true });
   t.framesDir = null;
+  // ── v10: where the real seconds went ──
+  const sec = (ms) => `${(ms / 1000).toFixed(1)} s`;
+  const split = (x, wallS, loop) => {
+    if (!x || !x.steps) return '';
+    const parts = [
+      ['simulation', x.simMs], ['drawing', x.renderMs], ['extra cameras', x.camsMs], ['reading frames back', x.readMs], ['JPEG in the page', x.encodeMs], ['frames to the recorder', x.sendMs],
+      ['waiting for the GPU', x.gpuWaitMs], ['waiting for the recorder', x.sinkWaitMs], ['sound', x.soundMs], ['text views', x.stateMs], ['waiting for loading', x.paceMs],
+    ].filter(([, v]) => v >= 50);
+    const known = parts.reduce((n, [, v]) => n + v, 0);
+    const rest = wallS * 1000 - known;
+    return `${x.steps} steps (${x.drawn} drawn, ${x.grabbed} filmed) · ${parts.map(([k, v]) => `${k} ${sec(v)}`).join(' · ')}${rest >= 100 ? ` · ${loop === 'fast' ? 'the rest (DevTools calls, the loop)' : 'the rest (DevTools transfer, base64, pacing calls)'} ${sec(rest)}` : ''}`;
+  };
+  tm.encodeS = encodeRealS;
+  tm.filesS = round3(tFiles());
+  tm.totalS = r1(tm.browserS + tm.tookS + tm.filesS);
+  for (const k of ['browserS', 'pageS', 'settleS', 'bakesS', 'sceneS', 'prerollS', 'shotS', 'finishS', 'tookS']) tm[k] = round3(tm[k]);
+  note(`\ntime    ${tm.totalS} s in all (${tm.loop} loop): ${tm.browserS ? `browser start ${tm.browserS.toFixed(1)} s · ` : ''}${tm.page === 'loaded' ? `page load ${tm.pageS.toFixed(1)} s + ${tm.settleS.toFixed(1)} s settling` : `world reset ${tm.pageS.toFixed(1)} s${tm.page === 'kept' ? ' (kept page)' : ''}`} · sound bakes ${tm.bakesS.toFixed(1)} s · scene ${tm.sceneS.toFixed(1)} s · preroll ${tm.prerollS.toFixed(1)} s · shot ${tm.shotS.toFixed(1)} s · log + sound + closing the files ${tm.finishS.toFixed(1)} s · ${pipe ? `of that the encoders' tail ${encodeRealS} s` : `sheets + encoding ${encodeRealS} s`}` +
+    (split(tm.preroll, tm.prerollS, tm.loop) ? `\n        preroll: ${split(tm.preroll, tm.prerollS, tm.loop)}` : '') +
+    (split(tm.shot, tm.shotS, tm.loop) ? `\n        shot:    ${split(tm.shot, tm.shotS, tm.loop)}` : '') +
+    (tm.recorder ? `\n        recorder: frame calls ${sec(tm.recorder.evalMs)} (page work + DevTools transfer) · decoding + writing image files ${sec(tm.recorder.writeMs)}` : '') +
+    (tm.pipe ? `\n        recorder: ${tm.pipe.frames} raw frames into ffmpeg in ${sec(tm.pipe.ms)} (while the shot ran)` : ''));
   // ── events.json ──
   const written = { video: null, events: null, audio: null, sfx: null, sheet: null, log: null };
   const repeat = t.like ? compareOutcome(t.like, logData?.outcome) : null;
@@ -866,7 +1405,7 @@ function finishTake(t, c) {
   if (logData) {
     const doc = {
       recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
-      seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, shotRealSeconds: c.shotRealS, encodeRealSeconds: encodeRealS, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
+      seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, shotRealSeconds: c.shotRealS, encodeRealSeconds: encodeRealS, loop: tm.loop, timing: tm, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
       commands: logData.commands || [],
@@ -906,7 +1445,6 @@ function finishTake(t, c) {
   note(`\nerrors  ${pageErrors.length ? '\n' + pageErrors.join('\n') : 'none'}`);
   if (!dry) note(`\nvideo   ${out} (${(statSync(out).size / 1e6).toFixed(1)} MB, ${seconds} s @ ${fps} fps, ${W}x${H}, rendered in ${((Date.now() - tStart) / 1000).toFixed(0)} s)`);
   for (const k of cams) if (!dry && existsSync(k.out)) note(`video   ${k.out} (${(statSync(k.out).size / 1e6).toFixed(1)} MB, camera ${k.name}: ${k.spec}${logData ? `, ${inFrame(k.name)} of ${(logData.events || []).length} events in its frame` : ''})`);
-  note(`\ntime    shot ${c.shotRealS} s for ${total} ticks × ${cams.length + 1} camera${cams.length ? 's' : ''} · sheets + encoding ${encodeRealS} s`);
   if (Object.keys(missing).length) note(`\nmissing ${Object.entries(missing).map(([k, v]) => `${k}: ${v}`).join('\n        ')}`);
   writeFileSync(logFile, t.log.join('\n') + '\n');
   console.log(`log     ${logFile}`);
@@ -919,7 +1457,7 @@ function finishTake(t, c) {
   const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio', ...cams.map((k) => !dry && !existsSync(k.out) && 'video-' + k.name)].filter(Boolean);
   for (const k of need) missing[k] ??= 'not written';
   t.code = need.length ? 3 : 0;
-  return { ok: need.length === 0, ...written, cameras, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined };
+  return { ok: need.length === 0, ...written, cameras, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined, took: tm.totalS, loop: tm.loop, page: tm.page };
 }
 
 async function closeBrowser() {
@@ -927,6 +1465,14 @@ async function closeBrowser() {
     await cdp?.send('Browser.close', {}, undefined, 5000);
   } catch {
     /* killed below */
+  }
+  if (kept) {
+    // a kept browser was started detached: make sure it is gone, with its state file and profile
+    const k = kept;
+    kept = null;
+    await sleep(300);
+    await dropKept(k);
+    if (profile === k.profile) profile = null;
   }
   cleanup();
   page = null;
@@ -960,17 +1506,36 @@ async function film() {
     const t = (T = takes[k]);
     const last = k === takes.length - 1;
     try {
-      if (!page) await openBrowser();
-      else await letOthersIn();
+      t.browserS = 0;
+      if (!page) {
+        await openBrowser();
+        t.browserS = page.startS;
+      } else await letOthersIn();
       const c = await captureTake(t);
-      if (last) await closeBrowser(); // the machine is free for ffmpeg, the slot for the next run
+      if (last) await (keepMin ? leaveBrowser() : closeBrowser()); // the machine is free for ffmpeg, the slot for the next run
       t.result = finishTake(t, c);
     } catch (e) {
+      // v10: no encoder keeps running, no half-written file stays
+      if (t.pipe) await t.pipe.abort().catch(() => {});
+      t.pipe = null;
+      if (sink) sink.take = null;
       // the evaluate that was running can fail a moment before the browser reports the navigation
       if (hold && /context was destroyed|Cannot find context|navigated or closed|gca is not defined/.test(String(e?.message))) pageLost = true;
       const lost = pageLost;
       const gone = /browser closed the connection|browser did not start|browser exited|could not connect|timed out after/.test(String(e?.message));
       if (page) page.loaded = false; // whatever the take left behind: the next one gets a fresh page
+      if (e instanceof FastFail && !t.classic && !lost && !gone) {
+        // v10: the fast loop lost a frame: the same take again the old way (a fresh page, the same seed)
+        t.classic = true;
+        t.fellBack = String(e.message).split('\n')[0];
+        if (t.framesDir) rmSync(t.framesDir, { recursive: true, force: true });
+        t.framesDir = null;
+        t.log.length = 0;
+        for (const m of Object.keys(t.missing)) delete t.missing[m];
+        console.error(`[film] the fast loop failed (${t.fellBack}): filming this take again the classic way`);
+        k--;
+        continue;
+      }
       if (lost && t.retakes < MAX_RETAKES) {
         t.retakes++;
         await closeBrowser();
@@ -982,14 +1547,37 @@ async function film() {
         k--;
         continue;
       }
-      if (last || lost || gone || !page) await closeBrowser();
+      // (--keep: a take stopped by --strict leaves a usable page: the next run resets it)
+      if (last || lost || gone || !page) await (keepMin && page && e instanceof StrictStop && !lost && !gone ? leaveBrowser() : closeBrowser());
       giveUp(t, e);
     }
     if (batch) result({ take: k + 1, of: takes.length, name: t.name, ...t.result });
   }
 }
 
-film().then(
+if (args[0] === '--kept-watchdog') {
+  // the kept page's own idle timer (started by --keep, detached)
+  watchdog(args[1]).then(() => process.exit(0), () => process.exit(0));
+} else if (flag('keep-stop')) {
+  // every kept page of this machine (whatever its --url / --quality)
+  (async () => {
+    let closed = 0;
+    for (const f of readdirSync(tmpdir())) {
+      if (!/^gca-film-kept-[0-9a-f]+\.json$/.test(f)) continue;
+      const file = join(tmpdir(), f);
+      const k = readKept(file);
+      if (k && (await dropKept(k, file))) closed++;
+      else rmSync(file, { force: true });
+    }
+    return closed;
+  })().then(
+    (closed) => {
+      result({ ok: true, closed });
+      process.exit(0);
+    },
+    (e) => fail(String(e?.message || e)),
+  );
+} else film().then(
   () => {
     if (!batch) result(takes[0].result);
     else result({ ok: takes.every((t) => t.result.ok), takes: takes.map((t) => ({ name: t.name, code: t.code, ...t.result })) });

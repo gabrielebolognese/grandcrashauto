@@ -24,12 +24,108 @@ export interface FilmSkipResult {
 export interface FilmResetResult {
   ok: boolean;
   ms: number;
+  /** FR-0029: game seconds the reset played, and real ms of them slept for loading. */
+  gameSeconds?: number;
+  waitedMs?: number;
   dirty: string[];
   /** CONFIG numbers the last scene had changed. */
   restored: number;
 }
 
+/** FR-0029 · gca.film.run: many film steps in one call (the recorder's loop, in the page). */
+export interface FilmRunOptions {
+  /** Film steps to play (steps a `wait loaded` holds come on top). */
+  n: number;
+  /** Game seconds per film step (1 / fps). */
+  dt: number;
+  /** The frame number of the first step of this call (0 = frame 0 of the shot). */
+  from?: number;
+  /** Which steps are filmed: every one, none, or these frame numbers (a rehearsal's contact sheet). */
+  grab?: 'all' | 'none' | number[];
+  /** Draw the steps that are not filmed too (a preroll). false = one drawn frame per game second. */
+  drawAll?: boolean;
+  /** The recorder's local frame sink (http://127.0.0.1:<port>/frame): raw RGBA, bottom row first, POSTed in frame order. */
+  sink?: string;
+  /** Film the extra cameras (`cams add`) as well. */
+  cams?: boolean;
+  /** The text view at every frame number that is a multiple of this. */
+  stateEvery?: number;
+  /** Stop before the next step when a scene command replied "error…". */
+  strict?: boolean;
+  /** A preroll: give loading its real time (only while something loads). */
+  pace?: boolean;
+  /** Return after about this many real ms (default 1500). */
+  budgetMs?: number;
+}
+
+export interface FilmRunResult {
+  done: number;
+  /** Of `done`: steps held by `wait loaded`. */
+  held: number;
+  states: { i: number; text: string }[];
+  /** --strict: the scene command that failed (the loop stopped before the next step). */
+  bad: FilmCommandRecord | null;
+  /** A frame could not be read or delivered: the take is lost (the recorder films it again the classic way). */
+  error: string | null;
+  ms: number;
+  /** Real ms slept for loading. */
+  waitedMs: number;
+  /** Pictures the recorder has confirmed so far. */
+  sent: number;
+}
+
+/** Real ms by cause since the take began (both the classic loop and gca.film.run add to it). */
+export interface FilmTiming {
+  steps: number;
+  drawn: number;
+  grabbed: number;
+  /** Physics + update of the film steps. */
+  simMs: number;
+  /** Drawing the main picture (CPU side: with a synchronous readback the GPU's share shows up in readMs). */
+  renderMs: number;
+  /** Extra cameras: their draws + readback starts. */
+  camsMs: number;
+  /** Reading pictures back from the GPU. */
+  readMs: number;
+  /** Classic loop: row flip + JPEG + base64 in the page. */
+  encodeMs: number;
+  /** Fast loop: handing raw frames to the recorder. */
+  sendMs: number;
+  /** Fast loop: waited for the GPU to finish a frame · for the recorder to take one. */
+  gpuWaitMs: number;
+  sinkWaitMs: number;
+  /** Waiting for the offline sound of a step. */
+  soundMs: number;
+  /** Text views. */
+  stateMs: number;
+  /** Slept for loading. */
+  paceMs: number;
+  /** Fast loop: summed time from "frame drawn" to "GPU handed it over" (not a cost: it overlaps the next step). */
+  gpuLagMs: number;
+  /** Raw bytes handed to the recorder. */
+  bytes: number;
+}
+
+export interface FilmDrainResult {
+  sent: number;
+  error: string | null;
+  timing: FilmTiming;
+}
+
 export interface FilmingApi {
+  /** FR-0029: what the fast loop can do in this build (run = its version, raw = raw frames to a sink). */
+  caps(): { run: number; raw: boolean };
+  /** FR-0029: play many film steps in the page; `state` = the text view. */
+  run(o: FilmRunOptions, state: () => string): Promise<FilmRunResult>;
+  /** FR-0029: after the last run(): every picture delivered. */
+  drain(): Promise<FilmDrainResult>;
+  /** FR-0029: real time by cause since the take began (reset = start over). */
+  timing(reset?: boolean): FilmTiming;
+  /** FR-0029: one classic film step / its sound, timed (gca.film.frame / advance). */
+  step(dt: number, draw?: boolean): void;
+  sound(): Promise<void> | null;
+  /** FR-0029: the classic loop read a picture back (ms) and made its JPEG (ms). */
+  grabbed(readMs: number, encodeMs: number): void;
   /** FR-0009: play up to n steps of dt s without drawing, as fast as the machine allows, for about budgetMs. */
   skip(n: number, dt: number, budgetMs?: number): Promise<FilmSkipResult>;
   /** FR-0009: game seconds a teleport takes in the running take (0 = as long as it loads): the same arrival in every fast take. */

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1259 · 2026-12-24
+Endpoint version: 1260 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -492,9 +492,11 @@ KEYS    …
 | `--fast-preroll` | | play the preroll as fast as the machine allows (not drawn, except its last second). Same game time, same first frame |
 | `--batch a.scene b.scene` | | several scene files (or a `.json` shot list) in one page load, the world reset between them. See "FR-0009 · Fast preroll and batch filming" |
 | `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot · folder for the outputs |
+| `--keep [minutes]` · `--keep-stop` | · | recorder v10: leave the loaded game open for the next run (same `--url` / `--local`, same `--quality`), which then starts with a world reset instead of a page load; it closes after that many idle minutes (15) · close it now. See "FR-0029 · Faster takes" |
+| `--classic` · `--preset slow` | · `slow` | the old frame loop (JPEG per frame, image files, encode at the end; also the automatic fallback) · x264 preset of the MP4 |
 | `--log-every S` | 1 (0.5 with `--dry`) | gap between text snapshots in the `.txt` |
 | `--url URL` / `--local` | the live site | `--local` = http://localhost:5999/, the builder's dev server |
-| `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames |
+| `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames (with `--classic`) |
 | `--chrome path` | auto | the browser executable (or set `CHROME_PATH`) |
 | `--strict` | | a scene command that replies `error…`, or a page error, stops the take: only the `.txt` (with the error), exit code 2 |
 | `--seed N` | | seeded outcome: a rehearsal and its take get the same paint, traffic and the same things broken, at any `--fps` (FR-0027) |
@@ -505,9 +507,10 @@ KEYS    …
 | `--load-timeout S` | 300 | seconds to wait for the game to boot |
 
 **What it writes** (next to the video):
-- `.mp4`: H.264, yuv420p, CRF 17, faststart. Upload it as is.
+- `.mp4`: H.264, yuv420p (full range), CRF 17, faststart. Upload it as is. While it is being written it is `<name>.part.mp4`.
 - `.sheet.jpg`: 4×4 frames, left to right then top to bottom, at the times listed in the log.
-- `.txt`: the scene, the game's replies, `gca.state()` every `--log-every` s (headed by shot time), and page errors.
+- `.txt`: the scene, the game's replies, `gca.state()` every `--log-every` s (headed by shot time), page errors, and (v10)
+  `time`: where the take's real seconds went (`timing` in `events.json`, `took` in the result line).
 - `.events.json` (v1213+): every visible event (explosion, lightning_strike, engine_explode, part_torn_off, breakup,
   crash, destroyed…) on its exact 0-based MP4 frame, with subject, part, world + screen position, size, cause and
   running counts; the scene's commands with game time and `ok`; `subjects`, `biggest`, `peak`, and `flags` for shots
@@ -529,8 +532,11 @@ The full guide for unattended filming (field-by-field formats, vertical framing,
 
 **How it works:** headless Chrome loads the game with `?agent&autostart&quality=medium`. The game switches to film
 mode, where it only moves when told to, and every frame advances exactly 1/fps s. The video is smooth no matter how
-slow the machine is. 1080p takes about 0.4 s per frame, so a 15 s shot is about 3 minutes; vertical 1080×1920 is
-about the same. Frames come straight from the 3D view: no buttons, no text panel. Chrome's window-occlusion tracking is off, so a
+slow the machine is. Recorder v10 runs the frame loop in the page, reads each frame back while the next is simulated and
+pipes raw frames into ffmpeg during the shot: a 15 s vertical 1080×1920 take with sound films in about 3 minutes on the
+builder's busy laptop once the game is loaded (it was 4 min 36 s), a `--dry --fps 10` rehearsal in 1 min 41 s (it was 5 min 29 s
+with its page load); `--keep` saves the 2–3 minute page load of every later run. Measured split: "FR-0029 · Faster takes".
+Frames come straight from the 3D view: no buttons, no text panel. Chrome's window-occlusion tracking is off, so a
 locked or sleeping Windows screen should not stall a long render.
 
 **A new version landing does not cost the take** (recorder v3, no flag needed): once the game has loaded, the recorder
@@ -546,6 +552,8 @@ Details: "FR-0005 · Takes survive landings".
 | "no gca.film (older than the recorder)" | the site hasn't redeployed yet. Wait a few minutes, or ask the user |
 | "ffmpeg not found" / "no Chrome / Edge found" | install it, or pass `--chrome` |
 | the first frame looks odd (camera still swinging in) | `--preroll 1.5` |
+| every run waits minutes for "loaded" | add `--keep` to every run: the game stays loaded between runs (FR-0029). Rehearse with `--dry --fps 10 --no-audio` |
+| the log says `loop    classic (…)` | the fast loop was not used; the reason is in the brackets (an older game build, `--classic`, or it failed once and the take was filmed again) |
 | three angles of one crash end differently | they were three takes. Name extra cameras in ONE scene (`cams add <name> <camera>`, FR-0028): one run, one video per camera |
 | a take differs from the rehearsal | use the same `--seed` for both, `wait loaded` after a `teleport`, and `--like <rehearsal>.events.json` to see what ended differently. Small details (debris, fire) always vary. Always judge the real take by its own `.sheet.jpg` |
 
@@ -5957,6 +5965,61 @@ God menu: World → Camera → *Leave a film camera here (extra angle)* · *Look
 Filmable scene, three battle tanks bombed in open country and seen from four sides, `--vertical --preroll 6 --seconds 12`:
 ```
 director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait loaded; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; cams add low freecam at 2618 -2676 up 1.5 look 2600 -2660 up 2 fov 40; cams add top freecam at 2600 -2640 up 60 look 2600 -2660 fov 40; cams add far freecam at 2500 -2720 up 18 look 2600 -2660 fov 20; wait 1.5; bombs 10 on spawned; wait 4; cams low freecam move back 12 up 5 over 4
+```
+
+### FR-0029 · Faster takes (recorder v10)
+
+**The recorder films the same take in much less time.** Nothing changes in the scene language or in the files a take leaves
+behind. Fetch `film.mjs` again if you keep a copy (its first line prints `recorder v10`).
+
+**The command for a video** (rehearse, then film; the page loads once for all of it):
+```
+node film.mjs --local --vertical --dry --fps 10 --no-audio --fast-preroll --strict --seed 7 --keep --out-dir takes --batch s1.scene s2.scene s3.scene
+node film.mjs --local --vertical --fps 30 --quality medium --fast-preroll --strict --seed 7 --sound-sync --keep --out-dir takes --batch s1.scene s2.scene s3.scene
+```
+
+| New | Effect |
+|---|---|
+| the fast loop (always on, no flag) | the frame loop runs inside the page: a frame is read back from the GPU while the next one is simulated, and raw frames go straight into ffmpeg while the shot still runs. No JPEG per frame, no image files, no encoding after the shot |
+| `--dry` draws only what it shows | a rehearsal draws the 16 pictures of its contact sheet (plus one frame per game second), not every frame. Same steps, same events, same `events.json` |
+| `--keep [minutes]` | the loaded game stays open after the run. The next run of the recorder with the same `--url` / `--local` and `--quality` starts with a world reset (seconds) instead of a page load (minutes). It closes by itself after that many idle minutes (default 15). One kept page serves every project that films on this machine |
+| `--keep-stop` | close every kept page now |
+| `--no-audio` in rehearsals | the offline sound of a busy shot costs about 3 s per second of film: leave it out in practice rounds (every sound's time is in `events.json` anyway: `soundT`, `boomT`) |
+| `--classic` | the old loop (a JPEG per frame through DevTools, image files, encode at the end). The recorder also falls back to it by itself: on a game build older than this change, when the page cannot reach the recorder's local port, or when the fast loop loses a frame (the take is then filmed again, same seed) |
+| `--preset slow` | x264 preset of the MP4 (CRF 17 either way) |
+| `time` lines in the `.txt`, `timing` in `events.json`, `took` in the result line | where the take's real seconds went: browser start, page load or world reset, sound bakes, preroll, shot (simulation, drawing, readback, sound, waiting for the GPU / the recorder), closing the files |
+
+- **A kept page is as good as a batch:** between two runs the world is reset the same way as between two shots of `--batch`
+  (FR-0009), and the recorder checks the result. Not clean, a new game version on the server, a page that grew too big or a
+  failed take = a fresh page load by itself. A take stopped by `--strict` keeps the page.
+- **The batch reset now also clears the far smoke columns** of the last shot's blasts (`plumes clear`).
+- The first run after the dev server starts still pays the page load; `--keep` on every run keeps it to that one.
+- The MP4 is written as `<name>.part.mp4` and renamed when it is complete: a file named `<name>.mp4` is always a whole take.
+- `--keep-frames` needs `--classic` (the fast loop writes no image files).
+- Same `--seed`, `--fast-preroll`, `--preroll` and scene for a rehearsal and its take, as before.
+
+**Measured** on the builder's laptop (Ryzen 7 5700U, integrated GPU, seven other jobs running; the dev server; one 15 s vertical
+shot: teleport into open country, `wait loaded`, three tanks bombed twice; `--preroll 2 --fast-preroll --strict --seed 7`):
+
+| | Before (recorder v9) | Now (v10, kept page) |
+|---|---|---|
+| Rehearsal `--dry --fps 10`, with sound | 5 min 29 s as a single run (page load 184 s, preroll 70 s, shot 66 s) | **1 min 41 s** (world reset 15 s, preroll 24 s, shot 59 s: 45 s of it sound) |
+| Take `--fps 30 --quality medium` 1080x1920, with sound | 4 min 36 s inside a batch (reset 15 s, preroll 55 s, shot 160 s, encoding 44 s); 7 min 30 s as a single run | **2 min 59 s** (reset 11 s, preroll 25 s, shot 136 s, files 6 s) |
+
+Where a classic 30 fps take's 160 s of filming went: sound 43 s · reading frames back 38 s · JPEG in the page 31 s · DevTools
+transfer 17 s · simulation 16 s · drawing 16 s; then 44 s of MP4 encoding. Full tables: `docs/FILMING.md` §8 in the game repository.
+
+JS (the recorder's side of it): `gca.film.caps()` → `{ run, raw }` · `gca.film.run({ n, dt, from, grab: 'all' | 'none' | [frames], sink, cams, stateEvery, strict, pace, drawAll, budgetMs })`
+→ `{ done, held, states, bad, error, waitedMs, sent }` (many steps per call; raw RGBA frames, bottom row first, are POSTed to `sink`) ·
+`gca.film.drain()` · `gca.film.timing(reset)` → real ms by cause.
+
+Filmable scene, as `tanks.scene`; run it twice with `--local --vertical --fast-preroll --preroll 2 --strict --seed 7 --keep` and read the
+`time` line at the end of both `.txt` files (the second run says "the page an earlier run left open"):
+```
+director off; autoslowmo off; day; weather clear
+teleport at 2600 -2600; wait loaded
+spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1
+wait 1.6; bombs 10 on spawned; wait 6; bombs 30 on spawned
 ```
 
 ### G01 · God menu
@@ -16836,6 +16899,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1260 · 2026-12-24:** Recorder v10 (film.mjs): the frame loop runs in the page, frames are read back while the next one is simulated and piped raw into ffmpeg during the shot; --dry draws only its 16 sheet pictures; --keep leaves the loaded game open for the next run (world reset instead of a page load), --keep-stop closes it. Measured on the laptop for a 15 s vertical shot: rehearsal 5 min 29 s -> 1 min 41 s, 30 fps take 4 min 36 s -> 2 min 59 s. Every .txt ends with 'time': where the seconds went. Try: node public/endpoint/film.mjs --local --vertical --fast-preroll --keep --scene-file tanks.scene
 
 - **v1259 · 2026-12-24:** Multi-camera takes (cams add <name> <camera>, recorder v9) measured on the laptop for the same 15 s vertical shot: 1 camera 2 min 20 s, 2 cameras 4 min 45 s, 4 cameras 10 min 54 s (filming + encoding; load and preroll paid once). events.json 'cameras' now lists the moves sent to each camera during the shot; photo depth of field no longer blurs the extra pictures with the main camera's focus.
 

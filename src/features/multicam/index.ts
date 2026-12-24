@@ -31,6 +31,8 @@ export interface MulticamApi {
   info(): ExtraCamInfo[];
   /** The current tick drawn once per extra camera → JPEG data URLs by name. Steps nothing. */
   shots(quality?: number): Record<string, string>;
+  /** FR-0029: the same draws, but each picture is left on the canvas for sink(name) to read (the fast film loop). */
+  shotsTo(sink: (name: string) => void): void;
   /** Where a LOCAL point is in each extra camera's frame (px of a W × H frame, null = outside); null = no extra cameras. */
   project(local: THREE.Vector3, W: number, H: number): Record<string, [number, number] | null> | null;
   /** The `cams …` command (words after "cams"). */
@@ -120,6 +122,10 @@ class Multicam implements FeatureSystem, MulticamApi {
 
   shots(quality = 0.94): Record<string, string> {
     return this.capture.shots(this.cams, quality);
+  }
+
+  shotsTo(sink: (name: string) => void): void {
+    this.capture.shots(this.cams, 0, sink);
   }
 
   project(local: THREE.Vector3, W: number, H: number): Record<string, [number, number] | null> | null {

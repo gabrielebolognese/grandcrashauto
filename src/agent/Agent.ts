@@ -3,6 +3,7 @@ import './agent.css';
 import { CONFIG } from '../config';
 import type { ControlState } from '../core/Input';
 import type { LoadWait } from '../features/loaded/types'; // T5 hook (FR-0010)
+import type { FilmRunOptions } from '../features/filming/types'; // T2 hook (FR-0029)
 import { G, groups } from '../core/Physics';
 import { clamp, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
@@ -273,28 +274,41 @@ export class Agent implements IAgent, ICommands {
          */
         frame: (dt = 1 / 30, quality = 0.94): string | Promise<string> => {
           const url = this.filmFrame(dt, quality);
-          const a = ctx.audio.filmAudioStep?.();
+          const k = ctx.features.filming;
+          const a = k ? k.sound() : ctx.audio.filmAudioStep?.(); // T2 hook (FR-0029): timed
           return a ? a.then(() => url) : url;
         },
         /** Advance n frames of dt s without capturing (pre-roll, dry runs). Z13: a Promise while film.audio records. */
         advance: (n = 1, dt = 1 / 30): number | Promise<number> => {
           if (!ctx.engine.filming) ctx.engine.setFilming(true);
+          const k = ctx.features.filming; // T2 hook (FR-0029): the same step and sound step, timed
           if (!ctx.audio.filmAudioActive?.()) {
             for (let i = 0; i < n; i++) {
-              ctx.engine.filmStep(dt);
-              ctx.features.filming?.stepped();
+              if (k) k.step(dt);
+              else ctx.engine.filmStep(dt);
+              k?.stepped();
             }
             return this.simT;
           }
           return (async () => {
             for (let i = 0; i < n; i++) {
-              ctx.engine.filmStep(dt);
-              ctx.features.filming?.stepped();
-              await ctx.audio.filmAudioStep?.();
+              if (k) k.step(dt);
+              else ctx.engine.filmStep(dt);
+              k?.stepped();
+              await (k ? k.sound() : ctx.audio.filmAudioStep?.());
             }
             return this.simT;
           })();
         },
+        /**
+         * T2 hook (FR-0029) · faster takes (src/features/filming/Take.ts): run() = the recorder's frame loop in the page
+         * (many steps per call, async readback, raw frames POSTed to the recorder's sink, a rehearsal draws only its
+         * contact sheet), drain() = every picture delivered, timing() = real ms by cause, caps() = what this build can do.
+         */
+        caps: () => ctx.features.filming?.caps() ?? null,
+        run: (o: FilmRunOptions) => ctx.features.filming?.run(o, () => this.text()) ?? Promise.reject(new Error('no filming kit')),
+        drain: () => ctx.features.filming?.drain() ?? Promise.resolve(null),
+        timing: (reset = false) => ctx.features.filming?.timing(reset) ?? null,
         /**
          * T2 hook (FR-0028) · extra film cameras (`cams add <name> <camera>`): cams() = the ones with a picture
          * ({ name, kind, spec, moves }); shots() = the tick frame() / advance() just played, drawn once more per camera
@@ -1347,7 +1361,10 @@ export class Agent implements IAgent, ICommands {
   private filmFrame(dt: number, quality: number): string {
     const e = this.ctx.engine;
     if (!e.filming) e.setFilming(true);
-    e.filmStep(dt);
+    const kit = this.ctx.features.filming; // T2 hook (FR-0029): the step, the readback and the JPEG are timed
+    if (kit) kit.step(dt);
+    else e.filmStep(dt);
+    const tr = performance.now();
     // read in the same task as the render (readPixels waits for the finished image; screenshots raced the GPU)
     e.renderer.setRenderTarget(null);
     const gl = e.renderer.getContext();
@@ -1361,9 +1378,12 @@ export class Agent implements IAgent, ICommands {
       f = this.filmBuf = { w, h, c, x, px: new Uint8Array(w * h * 4), img: x.createImageData(w, h) };
     }
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, f.px);
+    const te = performance.now();
     for (let y = 0; y < h; y++) f.img.data.set(f.px.subarray((h - 1 - y) * row, (h - y) * row), y * row);
     f.x.putImageData(f.img, 0, 0);
-    return f.c.toDataURL('image/jpeg', quality);
+    const url = f.c.toDataURL('image/jpeg', quality);
+    kit?.grabbed(te - tr, performance.now() - te);
+    return url;
   }
 
   /**

@@ -433,7 +433,11 @@ export class Engine {
     }
   }
 
+  /** T2 hook (FR-0029): real ms spent in render() since boot (the recorder's timing splits a film step into sim / draw). */
+  renderMs = 0;
+
   render(dt = 0): void {
+    const t0 = performance.now();
     tickPools(this.camera); // Z03: InstancedPool uploads / distance bands, right before the frame is drawn
     this.renderer.info.reset();
     if (this.post && this.view.scene === this.scene) {
@@ -444,6 +448,7 @@ export class Engine {
     this.stats.calls = this.renderer.info.render.calls;
     this.stats.triangles = this.renderer.info.render.triangles;
     if (this.afterRender !== null) this.afterRender();
+    this.renderMs += performance.now() - t0;
   }
 }
 

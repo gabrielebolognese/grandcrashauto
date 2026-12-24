@@ -45,6 +45,8 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--fast-preroll` | | play the preroll as fast as the machine allows, not drawn except its last second (§2b) |
 | `--batch f1 f2 …` | | several scene files, or a `.json` shot list, in one page load; the world is reset between them (§2b) |
 | `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot, same browser · folder for the outputs |
+| `--keep [min]` · `--keep-stop` | · | leave the loaded game open for the next run: it starts with a world reset, not a page load (§2k) · close it now |
+| `--classic` · `--preset p` | · `slow` | the old frame loop (also the automatic fallback, §2k) · x264 preset of the MP4 |
 | `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
 | `--strict` | | a scene command replying `error…` or a page error after the scene started stops the take: only the `.txt` (with the error), exit 2. The game's "worker stopped answering" notice (a busy machine) does not count |
 | `--seed N` | | seeded outcome: same paint, traffic and same things broken in the rehearsal and the take, at any `--fps` (§8) |
@@ -55,12 +57,14 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--load-timeout S` | 300 | seconds to wait for the game to boot |
 | `--log-every S` · `--no-sheet` · `--keep-frames` · `--no-open` · `--chrome path` | | as before (endpoint §10) |
 
-**Outputs** (all next to the MP4, same stem): `.mp4` (H.264 CRF 17, yuv420p) · `.sheet.jpg` (4×4 frames) · `.txt`
-(scene, replies, text view every `--log-every` s, page errors, event summary) · `.events.json` · `.wav` · `.sfx.wav`.
+**Outputs** (all next to the MP4, same stem): `.mp4` (H.264 CRF 17, yuv420p full range; `<name>.part.mp4` while it is written) ·
+`.sheet.jpg` (4×4 frames) · `.txt` (scene, replies, text view every `--log-every` s, page errors, event summary, `time`: where the
+real seconds went) · `.events.json` · `.wav` · `.sfx.wav`.
 
 **Last stdout line** (always one JSON object):
 `{"ok":true,"video":"…mp4","events":"…events.json","audio":"…wav","sfx":"…sfx.wav","sheet":"…sheet.jpg","log":"…txt"}`
-(`null` = not written; `missing` = `{ what: why }`; `error` on failure).
+(`null` = not written; `missing` = `{ what: why }`; `error` on failure; v10 adds `took` = real seconds, `loop` = `fast` / `classic`,
+`page` = `loaded` / `reset` / `kept`).
 
 **Exit codes:** 0 = every requested file written · 1 = setup / browser / game failure (no Chrome, ffmpeg, game did not
 load) · 2 = `--strict` stopped the take · 3 = the take ran but a requested file is missing (see `missing`).
@@ -192,6 +196,29 @@ in every angle. Up to 3 extra cameras. Nothing changes on the command line.
 - **Cost:** see §8 (4 cameras = one take's load, preroll and simulation, four times the drawing).
   Endpoint "FR-0028 · Multi-camera takes".
 
+## 2k. Faster takes (recorder v10)
+
+```
+node public/endpoint/film.mjs --local --vertical --dry --fps 10 --no-audio --fast-preroll --strict --seed 7 --keep --out-dir <dir> --batch s1.scene s2.scene …
+node public/endpoint/film.mjs --local --vertical --fps 30 --quality medium --fast-preroll --strict --seed 7 --sound-sync --keep --out-dir <dir> --batch s1.scene s2.scene …
+```
+- **The fast loop** (always on): the frame loop runs in the page (`gca.film.run`), each frame is read back from the GPU while the
+  next one is simulated, raw frames are POSTed to a local port of the recorder and piped into ffmpeg while the shot runs. No JPEG
+  per frame, no image files, no encode afterwards. Same steps, same events, same sound as the classic loop.
+- **`--dry` draws only the 16 pictures of its contact sheet** (and the frame before each, and one frame per game second).
+- **`--keep [minutes]`**: the browser with the loaded game stays open after the run (detached, idle: the game only moves when a
+  recorder steps it). The next run with the same URL and `--quality`, from any project on this machine, takes it over: a world
+  reset (§7) instead of a page load. It closes after 15 idle minutes (or the minutes you give); `--keep-stop` closes it now. A
+  new game version on the server, a reset that is not clean, a failed take or a page over 1.8 GB = a fresh page load by itself.
+  A take stopped by `--strict` keeps the page. The browser slot is free between runs (smoke tests go on).
+- **`--no-audio` for practice rounds**: the offline sound of a busy shot renders at about a third of real time on this laptop
+  (15 s of bombs = 40–45 s). Every sound's time is in `events.json` without it.
+- **Fallback**: `--classic`, a game build without `gca.film.run`, or a page that cannot reach the recorder's port = the classic
+  loop (the `.txt` says `loop    classic (why)`). A fast take that loses a frame is filmed again the classic way by itself.
+- **`time`** at the end of every `.txt` (and `timing` in `events.json`): real seconds per phase and, inside the preroll and the
+  shot, by cause. `node scripts/perf/film-timing.mjs --url http://localhost:600N/` films the reference shot classic and fast and
+  prints the tables of §8 (a browser run of 10–15 min: it is a lane session's one run).
+
 ## 3. `<name>.events.json`
 
 ```json
@@ -318,9 +345,9 @@ camera cuts the wings of a close jet.
 
 ## 7. Resets and limits
 
-- **A fresh take = a fresh page**: the recorder reloads the game for every single take and with `--batch-fresh`. That is the only
-  exact reset.
-- **`--batch`** resets the world in the page instead (`gca.film.reset()`): commands of the last scene stopped, spawned things and
+- **A fresh take = a fresh page**: the recorder reloads the game for every single take (without `--keep`) and with `--batch-fresh`.
+  That is the only exact reset.
+- **`--batch`** and a page kept with `--keep` (§2k) reset the world in the page instead (`gca.film.reset()`): commands of the last scene stopped, spawned things and
   wrecks gone, damage rebuilt, every god-menu switch, setting, save block and CONFIG number as after loading, start clock and
   weather, you in your car at the start. It checks itself and reports what is not as it was (`dirty`). Not reset: the game
   clock `gameT` (it runs on) and the random state of ambient traffic and people. While a batch runs, `weather auto` holds
@@ -347,10 +374,39 @@ camera cuts the wings of a close jet.
   take. The `.txt` ends with `clock   N s of game time in M s of film` (`gameSeconds` in `events.json`): less game time =
   slow motion in the scene. Recorder v4 also gives a teleport's loading the same chance at every rate. Waits that were
   tuned on rehearsals before this fix need their real values back.
-- **Speed (this laptop, AMD integrated GPU):** a 15 s vertical take at 30 fps renders in about 3–4 min + ~1 min to
-  load; a dry run ~1–3 min. The machine is shared with other projects' browsers: when another headless WebGL job
-  runs, loads can stall for minutes (the recorder waits `--load-timeout` s, default 300, then exits 1: try again
-  later).
+- **Speed, measured** (2026-12-24, this laptop: Ryzen 7 5700U, integrated GPU, 16 threads, seven other jobs running; the dev
+  server; `node scripts/perf/film-timing.mjs`). One 15 s vertical shot: teleport into open country, `wait loaded`, three tanks,
+  10 bombs then 30; `--preroll 2 --fast-preroll --strict --seed 7 --sound-sync`. Real seconds:
+
+  | Phase | Rehearsal `--dry --fps 10` (540x960) before | now | Take `--fps 30 --quality medium` (1080x1920) before | now |
+  |---|---|---|---|---|
+  | Chrome start | 1.6 | 0.4 (attach to the kept page) | (same browser) | (same browser) |
+  | Page load, then settling | 184.1 + 0.7 | 0 (`--keep`) | 0 (second shot of a batch) | 0 |
+  | World reset | – | 15.1 | 14.6 | 11.3 |
+  | Sound bakes | 3.4 | 1.2 | 0.9 | 0.8 |
+  | Preroll (2 s; nearly all of it `wait loaded` = the world streaming in) | 70.2 | 23.5 | 55.0 | 25.1 |
+  | Shot | 65.6 | 59.3 | 159.8 | 135.9 |
+  | Event log, sound file, closing the files | 1.0 | 1.0 | 1.1 | 6.2 (the encoder's last frames) |
+  | Contact sheet + MP4 encode after the shot | 0.6 | 0 | 43.7 | 0 (encoded during the shot) |
+  | **Total** | **328.6 (5 min 29 s)** | **100.6 (1 min 41 s)** | **276.1 (4 min 36 s)**; alone, with its page load: about 7 min 30 s | **179.4 (2 min 59 s)** |
+
+  Inside the shot (the page's own clock):
+
+  | Cause | Rehearsal before | now | Take before | now |
+  |---|---|---|---|---|
+  | Film steps (drawn / filmed) | 150 (150 / 16) | 150 (31 / 16) | 450 (450 / 450) | 450 (450 / 450) |
+  | Simulation (physics + update) | 19.9 | 13.4 | 16.0 | 15.2 |
+  | Drawing (CPU side) | 5.2 | 1.1 | 16.0 | 16.3 |
+  | Reading frames back | 0.7 | 0.1 | 37.5 (waits for the GPU each frame) | 6.8 + 5.1 waiting for the GPU |
+  | JPEG + base64 in the page | 0.4 | 0 | 30.7 | 0 |
+  | DevTools transfer, pacing calls | 1.3 | 0.2 | 17.3 | 0.1 |
+  | Writing frames to disk | 0.0 | 0 | 1.2 | 0 |
+  | Waiting for the recorder to take raw frames | – | 0.0 | – | 27.0 |
+  | Offline sound | 38.1 | 44.5 | 42.5 | 64.3 (the encoder now runs at the same time) |
+
+  What is left in a take: the sound render and the 8 MB per frame that cross from the page to ffmpeg while x264 uses the same
+  cores. What is left in a rehearsal: the sound (`--no-audio` removes it: about 45 s less) and `wait loaded`.
+  The numbers move with the machine's load: page loads of 131 s and 184 s were seen on the same day.
 - **Several cameras (§2j), measured on this laptop** (2026-12-24, recorder v9, one `--batch` of the same 15 s shot: `--vertical`
   1080x1920, 30 fps = 450 ticks, medium quality, `--seed 7`, three tanks bombed twice, the dev server, other jobs running on the machine):
 
@@ -366,8 +422,8 @@ camera cuts the wings of a close jet.
   costs (draw, read back, JPEG, encode): the saving is the load, the preroll and the simulation, and above all that it is ONE run.
   A `--dry` rehearsal draws only the 16 sheet moments per camera: 4 cameras cost almost nothing more than 1 there. MP4s are encoded
   one after the other (about 35–40 s per camera).
-- **Disk:** frames are kept in the temp dir until the MP4 is assembled (~0.3 MB per vertical frame: 15 s ≈ 150 MB
-  per camera, deleted afterwards). Outputs: MP4 ~10–25 MB per 15 s vertical, WAV 5.8 MB per 30 s, events.json < 200 kB.
+- **Disk:** the fast loop writes no frames to disk (`--classic`: ~0.3 MB per vertical frame in the temp dir until the MP4 is
+  assembled). Outputs: MP4 ~10–25 MB per 15 s vertical, WAV 5.8 MB per 30 s, events.json < 200 kB.
 - **Sync, measured** (`node scripts/film-check.mjs <take.mp4>`: first luma jump of the flash vs the logged frame,
   WAV onset vs `soundT`): flash on the logged frame (0 frames off), sound onset +14 ms (0.42 frame) after it.
 

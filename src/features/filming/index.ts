@@ -6,7 +6,8 @@
  *  - `bombs N on spawned | at X Z | <place>`: N bombs onto one spot (one round per command, counted exactly;
  *    Bombs.ts, FR-0018: each bomb on its own command's target, `bombs count`, `bombs expect N`);
  *  - seeded takes (`gca.film.seed(n)`, the recorder's `--seed N`; FR-0027: src/core/take.ts, `outcome`);
- *  - FR-0009: undrawn preroll steps (Skip.ts, `--fast-preroll`) and the world reset between takes (Reset.ts, `--batch`).
+ *  - FR-0009: undrawn preroll steps (Skip.ts, `--fast-preroll`) and the world reset between takes (Reset.ts, `--batch`);
+ *  - FR-0029: the recorder's frame loop in the page (Take.ts, `gca.film.run`): async readback, raw frames, timing by cause.
  * The offline sound render lives in the audio module (Audio.filmAudio*). Live play is untouched: nothing here runs
  * until a recorder (or the bombs command) asks.
  */
@@ -22,7 +23,8 @@ import { BOMB_ID, FilmLog } from './Log';
 import { outcomeText, readOutcome } from './Outcome';
 import { StageReset } from './Reset';
 import { Skipper } from './Skip';
-import type { FilmCommandRecord, FilmingApi, FilmResetResult, FilmSkipResult } from './types';
+import { TakeRunner } from './Take';
+import type { FilmCommandRecord, FilmDrainResult, FilmingApi, FilmResetResult, FilmRunOptions, FilmRunResult, FilmSkipResult, FilmTiming } from './types';
 
 const NAME = 'filming';
 /** Fast preroll: a teleport's warp lasts this long in game time (what a drawn preroll took: 1.9 s measured). */
@@ -62,6 +64,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   readonly tally = new BombTally();
   private readonly skipper: Skipper;
   private readonly stage: StageReset;
+  private readonly take: TakeRunner;
   private cmds: FilmCommandRecord[] = [];
   private drops: Drop[] = [];
   private clock = 0;
@@ -78,6 +81,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     this.log = new FilmLog(ctx, this.tally);
     this.skipper = new Skipper(ctx);
     this.stage = new StageReset(ctx, this.skipper);
+    this.take = new TakeRunner(ctx, this.skipper, () => this.cmds);
   }
 
   init(): void {
@@ -90,6 +94,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     this.arrivalS = 0;
     this.heldSteps = 0;
     this.counting = false;
+    this.take.begin();
     return this.log.begin(fps);
   }
   logMark(): number {
@@ -176,7 +181,34 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     this.drops.length = 0;
     this.tally.clear();
     this.arrivalS = 0;
+    this.take.release();
     return this.stage.run(this.cmds.map((c) => c.cmd));
+  }
+
+  // ── FR-0029 ──
+  caps(): { run: number; raw: boolean } {
+    return this.take.caps();
+  }
+  run(o: FilmRunOptions, state: () => string): Promise<FilmRunResult> {
+    return this.take.run(o, state);
+  }
+  drain(): Promise<FilmDrainResult> {
+    return this.take.drain();
+  }
+  timing(reset = false): FilmTiming {
+    return this.take.read(reset);
+  }
+  step(dt: number, draw = true): void {
+    this.take.step(dt, draw);
+  }
+  sound(): Promise<void> | null {
+    return this.take.sound();
+  }
+  grabbed(readMs: number, encodeMs: number): void {
+    const t = this.take.timing;
+    t.readMs += readMs;
+    t.encodeMs += encodeMs;
+    t.grabbed++;
   }
 
   // ── bombs ──
@@ -299,6 +331,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     this.offHit?.();
     this.offHit = null;
     this.skipper.dispose();
+    this.take.dispose();
     this.seed(null);
     this.drops.length = 0;
   }

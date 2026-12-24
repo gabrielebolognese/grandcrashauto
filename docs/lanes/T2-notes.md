@@ -1883,3 +1883,25 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   extra pictures on High (added after the run). Typecheck + reading only.
 - Follow-up idea: an extra camera costs as much as the main one (render + readPixels + JPEG + CDP transfer per picture, ~0.25 s at
   1080x1920); encoding the MP4s in parallel and async JPEG encodes would cut the wall time.
+
+## IN-my1vul6f42 / FR-0029 · faster takes (recorder v10) · 2026-12-24
+- **Page side** `src/features/filming/Take.ts` (`TakeRunner`, behind `gca.film.caps / run / drain / timing`): the recorder's frame
+  loop in the page. A drawn frame goes to a pixel-pack buffer in the task that drew it (`kick`), is fetched when its GPU fence
+  signals (`collect`, at most 2 in flight) and POSTed raw (RGBA, bottom row first) to the recorder's `sink`. `--dry` = `grab: [16
+  sheet frames]`, the rest undrawn (one per game second + the step before each sheet picture). `timing` (ms by cause) is fed by
+  both loops: Agent's classic `frame / advance` go through `filming.step / sound / grabbed` (T2 hooks). `engine.renderMs` (hook).
+- **Recorder** `public/endpoint/film.mjs` v10: `openSink` (HTTP on 127.0.0.1, CORS open), `openPipes` (per camera one x264 ffmpeg +
+  one tile ffmpeg on stdin, `.part` files renamed at the end, gaps of a removed camera filled with its last frame), the fast branch
+  in `captureTake`, `FastFail` → the same take again with `t.classic` (fresh page), `tm` = the `time` lines / `timing`.
+- **`--keep`**: browser spawned detached, port from `<profile>/DevToolsActivePort`, state in `%TEMP%/gca-film-kept-<hash of url|quality>.json`
+  (pid, port, profile, targetId, served version), a detached `film.mjs --kept-watchdog <file>` closes it after `ttlMin` idle minutes
+  (file mtime; a run touches it every 60 s). The next run adopts the target, takes the baseline's `gca.film.reset()` path.
+  `kept` set = this run owns it (exit handler kills it); `leaveBrowser()` hands it on.
+- **Measured** (the task's one browser run: `node scripts/perf/film-timing.mjs --url http://localhost:6002/`, 2 recorder runs,
+  4 shots, own dev server): docs/FILMING.md §8. Classic take 160 s shot = sound 43 · readback 38 · JPEG 31 · DevTools 17 · sim 16 ·
+  draw 16, + 44 s encode. Fast: rehearsal 101 s (kept page), take 179 s. Fast loop, kept-page adoption, sheets and MP4 all worked
+  first time (exit 0, no page errors, sheet looked right side up, same colours as classic).
+- **Gotchas**: offline sound is the wall: a busy shot renders at ~1/3 real time (15 s = 40–65 s), whatever the fps. Pipelining it
+  one step ahead would need every `.value =` / `start()` in the audio code to read a logical clock (481 sites): not done. The MP4 of
+  the classic loop is full-range (`yuvj420p`, from the JPEGs): the fast one asks for the same. `wait loaded` is tick-bound (same
+  ~5–12 game s whatever the real time).

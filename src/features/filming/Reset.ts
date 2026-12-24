@@ -75,6 +75,9 @@ function documents(name: string, doc: string, word: string): boolean {
 
 export class StageReset {
   private base: Baseline | null = null;
+  /** FR-0029: game seconds the running reset played · real ms of them slept for loading. */
+  private played = 0;
+  private waited = 0;
 
   constructor(private ctx: GameContext, private skipper: Skipper) {}
 
@@ -140,6 +143,7 @@ export class StageReset {
     const base = this.base;
     if (!base) return { ok: false, ms: 0, dirty: ['no baseline: call gca.film.baseline() before the first scene'], restored: 0 };
     const { ctx } = this;
+    this.played = this.waited = 0;
     const errors: string[] = [];
     const attempt = (what: string, fn: () => void): void => {
       try {
@@ -215,7 +219,7 @@ export class StageReset {
       ctx.cameraRig.snap();
     });
     await this.play(1);
-    return { ok: errors.length === 0, ms: Math.round(performance.now() - t0), dirty: [...errors, ...this.check(base)], restored };
+    return { ok: errors.length === 0, ms: Math.round(performance.now() - t0), gameSeconds: Math.round(this.played * 10) / 10, waitedMs: Math.round(this.waited), dirty: [...errors, ...this.check(base)], restored };
   }
 
   private sweep(attempt: (what: string, fn: () => void) => void, say: (line: string) => void): void {
@@ -224,6 +228,8 @@ export class StageReset {
     attempt('damage', () => ctx.damage?.restoreAll());
     attempt('cleanup', () => void ctx.physicsBudget.cleanup(undefined, ctx.events));
     attempt('fx', () => ctx.fx.clearAll());
+    // FR-0029: the far smoke columns of the last take's blasts (seen in frame 0 of the next shot of a batch)
+    if (registry.command('plumes')) say('plumes clear');
   }
 
   private switches(base: Baseline, attempt: (what: string, fn: () => void) => void): void {
@@ -269,6 +275,8 @@ export class StageReset {
   }
 
   private async play(gameSeconds: number): Promise<void> {
-    await this.skipper.run(Math.ceil(gameSeconds * 30), 1 / 30, Infinity);
+    const r = await this.skipper.run(Math.ceil(gameSeconds * 30), 1 / 30, Infinity);
+    this.played += r.done / 30;
+    this.waited += r.waitedMs;
   }
 }

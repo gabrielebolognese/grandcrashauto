@@ -140,8 +140,12 @@ export class Capture {
     return out;
   }
 
-  /** Draw the current tick once per camera → JPEG data URLs by name. The game camera is put back exactly. */
-  shots(cams: readonly ExtraCam[], quality: number): Record<string, string> {
+  /**
+   * Draw the current tick once per camera → JPEG data URLs by name. The game camera is put back exactly.
+   * FR-0029: with `sink` the picture is not read here: sink(name) is called while it is on the canvas (the fast film
+   * loop reads it into a pixel buffer), and nothing is returned for it.
+   */
+  shots(cams: readonly ExtraCam[], quality: number, sink?: (name: string) => void): Record<string, string> {
     const out: Record<string, string> = {};
     const e = this.ctx.engine;
     const cam = e.camera;
@@ -188,7 +192,8 @@ export class Capture {
         // the ocean grid, rain / snow volume, lens drops… ride on the camera
         for (let i = 0; i < followers.length; i++) followers[i].apply(cam);
         e.render(0);
-        out[c.name] = this.grab(quality);
+        if (sink) sink(c.name);
+        else out[c.name] = this.grab(quality);
         this.drawn++;
       }
     } catch (err) {
