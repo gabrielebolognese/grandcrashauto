@@ -4,6 +4,7 @@
  * ones), meteors / lava bombs / falling planes / lightning call `ctx.craters.add` directly. Slot fx (after the
  * destruction features, before audio). Verbs: `crater …` (terra's command routes here) and `craters …` / `scorch …`.
  */
+import { fix } from '../../core/math';
 import { registerFeature } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import { CRATER_DOC } from './agent';
@@ -35,7 +36,11 @@ registerAgentCommand(
 registerAgentState('craters', () => {
   if (!sys) return null;
   const s = sys.stats;
-  return { marks: s.marks, craters: s.craters, colliders: s.colliders, ponds: s.ponds, cuts: s.cuts, pending: s.pending };
+  const b = sys.biggest();
+  return {
+    marks: s.marks, craters: s.craters, colliders: s.colliders, ponds: s.ponds, cuts: s.cuts, pending: s.pending, cap: sys.capNow,
+    biggest: b ? { id: b.id, r: fix(b.r, 1), x: Math.round(b.ax), z: Math.round(b.az) } : null,
+  };
 });
 
 registerGodItem({
@@ -75,11 +80,23 @@ registerGodItem({
   command: 'crater fill 1',
 });
 
+registerGodItem({
+  id: 'craters.cap',
+  tab: 'world',
+  section: 'Destruction',
+  label: 'Keep more craters (24)',
+  icon: '🕳️',
+  feature: 'craters',
+  kind: 'button',
+  onPress: () => void sys?.setCap(Infinity),
+  command: 'crater cap max',
+});
+
 registerCodex({
   id: 'D04',
   title: 'Craters & scorch marks',
   pitch:
-    'Every blast leaves a mark; big ones leave craters you can jump out of. Rims are solid ramps, street craters are ringed by heaved-up asphalt slabs, meteor floors glow molten and cook whatever sits in them (tyres smoke, engines catch fire, parked cars blow), nukes glass the ground, and in the rain the bowls slowly fill with muddy water you can splash through.',
+    'Every blast leaves a mark; big ones leave craters you can jump out of. Rims are solid ramps, street craters are ringed by heaved-up asphalt slabs, meteor floors glow molten and cook whatever sits in them (tyres smoke, engines catch fire, parked cars blow), nukes glass the ground, and in the rain the bowls slowly fill with muddy water you can splash through. When there are too many, the smallest sinks away first: the biggest crater always stays.',
   category: 'Destruction',
   feature: 'craters',
   controls: {

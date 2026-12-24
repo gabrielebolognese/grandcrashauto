@@ -61,6 +61,8 @@ export interface ICraters {
   /** T5 hook (FR-0006): live craters (not scorch marks) within r m of an ABSOLUTE point (`damage X Z`). */
   cratersNear?(ax: number, az: number, r: number): number;
   readonly stats: Readonly<CratersStats>;
+  /** FR-0017: the biggest live crater (ABSOLUTE centre), the one the cap never drops; null = none. */
+  biggest?(): { id: number; r: number; ax: number; az: number } | null;
   /** Rain fill of every crater pond, 0..1 of the maximum (`crater fill`): returns the craters filled. */
   fill(f: number): number;
   /** The video-maker verb (`crater …`): args = the words after it. */

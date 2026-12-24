@@ -9,7 +9,8 @@ import type { MarkKind } from './types';
 export const CRATER_DOC =
   'crater ahead 60 r 25 [molten|glass|scorch|burnscar|glitter|lightning|dirt] [rim H] [depth D] [fire] [cut|nocut] [quiet] · ' +
   'crater here 8 · crater at X Z r 30 (X Z absolute) · crater 70 28 (r depth, just ahead) · crater row 6 [r 10] [spacing 30] · ' +
-  'crater fill [0..1] (rain ponds now) · crater list · crater stats · crater clear';
+  'crater fill [0..1] (rain ponds now) · crater list · crater stats · crater clear · ' +
+  'crater cap [2..24|auto] (how many stay; over it the smallest goes, never the biggest) · crater expect R (error unless a crater of R m or more is there)';
 
 const KINDS: readonly string[] = ['scorch', 'crater', 'molten', 'glass', 'burnscar', 'glitter', 'lightning', 'dirt', 'lava'];
 
@@ -27,6 +28,11 @@ function fmt(ctx: GameContext, x: number, z: number): string {
   return `abs ${Math.round(x + o.x)} ${Math.round(z + o.z)}`;
 }
 
+function biggest(sys: CraterSystem): string {
+  const b = sys.biggest();
+  return b ? `biggest: #${b.id} r ${b.r.toFixed(1)} m at abs ${Math.round(b.ax)} ${Math.round(b.az)}` : 'no craters now';
+}
+
 /** `crater …` (args = the words after the verb). */
 export function runCraterCommand(ctx: GameContext, sys: CraterSystem, args: string[]): string {
   const a = args.map((s) => s.toLowerCase());
@@ -36,9 +42,24 @@ export function runCraterCommand(ctx: GameContext, sys: CraterSystem, args: stri
     sys.clear();
     return `🧹 ${n} crater(s) / mark(s) gone (terrain cuts heal with Restore destruction: damage restore)`;
   }
+  // FR-0017: the cap and a check for unattended films
+  if (sub === 'cap' || sub === 'keep' || sub === 'max') {
+    const w = a[1] ?? '';
+    if (w === 'auto' || w === 'off') sys.setCap(null);
+    else if (w === 'max' || w === 'all') sys.setCap(Infinity);
+    else if (num(w) >= 1) sys.setCap(num(w));
+    else if (w) return `error: crater cap needs a number (2..24), max or auto, not "${w}"`;
+    return `craters kept: ${sys.capNow}${w === 'auto' || w === 'off' ? ` (quality ${ctx.quality.level})` : ''} · over it the smallest sinks first, never the biggest · ${biggest(sys)}`;
+  }
+  if (sub === 'expect') {
+    const want = num(a[1] === 'r' ? a[2] : a[1]);
+    if (!(want > 0)) return 'error: crater expect needs a radius in metres (crater expect 50)';
+    const b = sys.biggest();
+    return b && b.r >= want ? `✓ ${biggest(sys)}` : `error: no crater of r ${want} m or more · ${biggest(sys)}`;
+  }
   if (sub === 'stats') {
     const s = sys.stats;
-    return `craters ${s.craters} · marks ${s.marks} · rim colliders ${s.colliders} · ponds ${s.ponds} · terrain cuts ${s.cuts} · building ${s.pending} · merged ${s.merged} · sunk ${s.sunk} · quality ${ctx.quality.level}`;
+    return `craters ${s.craters} · marks ${s.marks} · rim colliders ${s.colliders} · ponds ${s.ponds} · terrain cuts ${s.cuts} · building ${s.pending} · merged ${s.merged} · sunk ${s.sunk} · cap ${sys.capNow} · ${biggest(sys)} · quality ${ctx.quality.level}`;
   }
   if (sub === 'fill' || sub === 'flood' || sub === 'rain') {
     const f = clamp(Number.isFinite(num(a[1])) ? num(a[1]) : 1, 0, 1);

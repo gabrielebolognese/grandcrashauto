@@ -126,6 +126,12 @@ that share of the frame from frame 0 (`side`, `chase`, `below`, `front`, `above`
 in the preroll. `camera frame below over 3` swings round, `camera frame fill 0.8 over 4` pushes in, `camera frame off` ends it. The
 reply and `gca.json().features.skyframe.each` say how large one plane is. Endpoint "FR-0016 · Frame a formation of aircraft".
 
+## 2g. The big crater stays
+
+When the crater cap is reached the smallest crater goes, never the biggest: nothing to send. `crater cap max` keeps 24 craters at any
+quality (the ejecta craters stay too), `crater expect 50` at the end of a scene fails a `--strict` take without a crater of 50 m radius.
+Endpoint "FR-0017 · The big crater stays".
+
 ## 3. `<name>.events.json`
 
 ```json

@@ -1753,3 +1753,10 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - New event `bridges.deck` (ABSOLUTE route bounds, emitted when `route.down` rows change): D04 frees the marks of a missing deck,
   refits the rest, and `sweepDiscs` ends the flat fx scorch discs over the gap (`ParticlePool.dropWhere`, T8's file).
 - Not seen on screen (build rule): typecheck, code reading and the channel's round 1 / 2 contact sheets only.
+
+## IN-my1b03fg30 / FR-0017 (the crater cap dropped the big crater, 2026-12-24)
+- `CraterSystem.evict` for craters = `smallest()`: smallest first, never `biggest()`; craters > `CRATERS.outOfSight` (6 km) from player AND
+  camera go before the others; ties (5 %) = the oldest not around the player. Marks keep "oldest far one". Always on, not only in films.
+- A newcomer smaller than all others still gets its slot (the smallest old one goes; the next tiny one then replaces the tiny one).
+- `crater cap N|max|auto` (`setCap`, session only; the buffers always hold the high cap + 4), `crater expect R`, state `cap` / `biggest`.
+- Not seen on screen (build rule): typecheck and code reading only.

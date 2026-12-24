@@ -28,9 +28,13 @@ export const CRATERS = defineFeatureConfig('craters', {
   /** Terrain cuts share the terrain's 96 modifiers: a token bucket (burst, one more every refill s). */
   cutBurst: 6,
   cutRefillS: 4,
-  /** Live caps by quality (the oldest far one sinks into the ground over sinkS). */
+  /**
+   * Live caps by quality. Over it one sinks into the ground over sinkS. Marks: the oldest far one. Craters (FR-0017):
+   * the smallest one, never the biggest; those further than `outOfSight` m from player AND camera go before the others.
+   */
   capMarks: { low: 24, medium: 64, high: 128 },
   capCraters: { low: 6, medium: 12, high: 24 },
+  outOfSight: 6000,
   sinkS: 3,
   /** A new crater whose centre lies in an older one grows it (×) instead of stacking (≤ 2.5× the bigger one). */
   mergeGrow: 1.3,

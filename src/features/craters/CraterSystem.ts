@@ -258,12 +258,27 @@ export class CraterSystem implements FeatureSystem, ICraters {
   private applyQuality(): void {
     const l = this.ctx.quality.level;
     MARK_UNIFORMS.uQ.value = l === 'low' ? 0 : l === 'medium' ? 1 : 2;
-    // over the (new) caps: the oldest far ones sink
+    // over the (new) caps: the extra ones sink (evict)
     this.enforceCap(false);
     this.enforceCap(true);
   }
 
+  /** FR-0017 `crater cap N`: craters kept whatever the quality (0 = by quality). The buffers always hold the high cap. */
+  private capOverride = 0;
+
+  /** `crater cap <n>` (null = by quality again). Returns the cap now in force. */
+  setCap(n: number | null): number {
+    this.capOverride = n === null ? 0 : clamp(Math.round(n), 2, this.craterBuf.slots - 4);
+    this.enforceCap(true);
+    return this.cap(true);
+  }
+
+  get capNow(): number {
+    return this.cap(true);
+  }
+
   private cap(big: boolean): number {
+    if (big && this.capOverride > 0) return this.capOverride;
     const l = this.ctx.quality.level;
     const c = big ? CRATERS.capCraters : CRATERS.capMarks;
     return Math.max(1, l === 'low' ? c.low : l === 'medium' ? c.medium : c.high);
@@ -720,7 +735,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
           victim = r;
           break;
         }
-      if (!victim && list.length) victim = list[0];
+      if (!victim) victim = big ? this.smallest() : (list[0] ?? null);
       if (victim) this.free(victim);
       slot = buf.alloc();
       if (slot < 0) return null;
@@ -763,8 +778,51 @@ export class CraterSystem implements FeatureSystem, ICraters {
     return rec;
   }
 
-  /** Over the cap: the oldest one far from the focus (else the oldest) sinks into the ground. */
+  biggest(): Rec | null {
+    let b: Rec | null = null;
+    for (const r of this.craters) if ((r.state === 1 || r.state === 2) && (!b || r.r > b.r)) b = r;
+    return b;
+  }
+
+  /**
+   * FR-0017: the crater the cap drops: the smallest one, never the biggest (the payoff of a meteor / bomb / nuke shot
+   * outlives its own ejecta). Leftovers out of sight of both the player and the camera go first, or big old craters far
+   * away would hold every slot. Among equals (5 %): the oldest one that is not around the player.
+   */
+  private smallest(): Rec | null {
+    const top = this.biggest();
+    const f = this.focus(_e);
+    const cam = this.ctx.engine.camera.position;
+    const off = this.ctx.origin.offset;
+    const farM = Math.max(500, CRATERS.outOfSight);
+    let rNear = Infinity, rFar = Infinity;
+    for (const r of this.craters) {
+      if (r.state === 3 || r === top) continue;
+      const x = r.ax - off.x, z = r.az - off.z;
+      if (Math.min(len2(x - f.x, z - f.z), len2(x - cam.x, z - cam.z)) > farM + r.r) rFar = Math.min(rFar, r.r);
+      else rNear = Math.min(rNear, r.r);
+    }
+    const gone = rFar < Infinity;
+    const max = (gone ? rFar : rNear) * 1.05;
+    let first: Rec | null = null;
+    for (const r of this.craters) {
+      if (r.state === 3 || r === top || r.r > max) continue;
+      const x = r.ax - off.x, z = r.az - off.z;
+      const d = len2(x - f.x, z - f.z);
+      if (gone && Math.min(d, len2(x - cam.x, z - cam.z)) <= farM + r.r) continue;
+      if (d > 80 + r.r * 1.6) return r;
+      if (!first) first = r;
+    }
+    return first ?? top; // only the biggest is left (a cap of 1)
+  }
+
+  /** Over the cap: a crater → the smallest; a mark → the oldest far from the focus (else the oldest). It sinks away. */
   private evict(list: Rec[]): void {
+    if (list === this.craters) {
+      const c = this.smallest();
+      if (c) this.startSink(c);
+      return;
+    }
     const f = this.focus(_e);
     const off = this.ctx.origin.offset;
     let pick: Rec | null = null;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1243 · 2026-12-24
+Endpoint version: 1244 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3394,7 +3394,7 @@ with a 1.9 m rim right across the lanes, a nuke → 245 m with a 12 m rim and a 
   rain rings on the surface); drive through and it sprays.
 - Viaduct, bridge and highway decks only get scorch marks, which end at the deck's edge and go with it when it falls; water hits leave nothing (the sea handles those). A blast inside an
   older crater grows it instead of stacking. Caps (low / medium / high): 24 / 64 / 128 marks, 6 / 12 / 24 craters:
-  beyond them the oldest far one sinks into the ground. **Tab ▸ World ▸ Restore destruction** (`damage restore`)
+  beyond them the oldest far mark, or the **smallest crater (never the biggest)**, sinks into the ground (`crater cap`, FR-0017). **Tab ▸ World ▸ Restore destruction** (`damage restore`)
   clears everything and heals the ground.
 
 | Command | Effect |
@@ -3406,10 +3406,12 @@ with a 1.9 m rim right across the lanes, a nuke → 245 m with a 12 m rim and a 
 | `crater row 6 r 10` | six craters in a line ahead (`spacing 30`): a bombing run's scars |
 | `crater fill 1` | every crater's rain pond filled now (0..1 of the max; off on low quality). Also Tab ▸ World ▸ Flood the craters |
 | `crater list` / `crater stats` | nearest crater (kind, size, rim, real bowl or rim mesh, pond) / counts: `craters, marks, rim colliders, ponds, terrain cuts, building, merged, sunk` |
+| `crater cap 24` / `max` / `auto` | how many craters stay (2..24) whatever the quality; `auto` = by quality again (FR-0017) |
+| `crater expect 50` | an error unless a crater of 50 m radius or more is there: a check for scripts |
 | `crater clear` | every mark and crater gone (terrain bowls stay until Restore destruction) |
 | `scorch ahead 20 r 4` | a flat mark only (`burnscar`, `glitter`, `lightning` work too) |
 
-`craters …` is the same verb. `gca.json().features.craters` = `{ marks, craters, colliders, ponds, cuts, pending }`.
+`craters …` is the same verb. `gca.json().features.craters` = `{ marks, craters, colliders, ponds, cuts, pending, cap, biggest: { id, r, x, z } | null }`.
 Other features call `ctx.craters.add({ position, radius, kind, rim, depth, fire, source })` (LOCAL position).
 
 **Filmable scene · "out of the crater":** `farms go; wait 3; fleet drive monster; crater ahead 120 r 40 molten fire;
@@ -5524,6 +5526,32 @@ the group has now, `each` = one plane's share of the width.
 Filmable scene, `--vertical --preroll 3 --seconds 14` (five jets beside the lens, then from below, then a push in):
 ```
 director off; autoslowmo off; airship off; day; weather clear; formation 5 jets v at me flyby in 35; wait 1; camera frame jets side; wait 6; camera frame below over 2; wait 5; camera frame fill 0.9 over 3; wait 5
+```
+
+### FR-0017 · The big crater stays
+
+**The biggest crater is never dropped.** No command and no switch: it is always so, in films and in play. The game keeps 6 / 12 / 24
+craters (low / medium / high quality). When one more comes, the **smallest** sinks into the ground, so the small craters of a meteor's
+burning ejecta replace each other and the main crater stays in the picture.
+
+- Craters more than 6 km away from both the player and the camera go before the ones in view (smallest first, never the biggest of all).
+- Among craters of the same size the oldest goes, if possible one that is not right around the player.
+- Flat scorch marks have their own cap (24 / 64 / 128): there the oldest far one goes, as before.
+- `crater clear`, Restore destruction and rewind still remove every crater, the biggest too.
+
+| Command | Effect |
+|---|---|
+| `crater cap max` | keeps 24 craters at any quality, so the ejecta craters stay as well. `crater cap 18` = that many (2..24), `crater cap auto` = by quality again, `crater cap` = tell me. Also in the god menu: World → Destruction → Keep more craters (24). Lasts until `auto` or a page load |
+| `crater expect 50` | an error (`--strict` stops on it) unless a crater with a radius of 50 m or more is there now |
+| `crater stats` | also says the cap and the biggest crater: radius and ABSOLUTE x z, to point a camera at |
+
+In a script: `gca.json().features.craters.biggest` = `{ id, r, x, z }` (null = none), `cap` next to it.
+
+Crater radii of meteors: small 6 m, big 22 m, giant 60 m, extinction 300 m.
+
+Filmable scene, `--local --strict --vertical --seconds 26` (a giant meteor, its ejecta rain, then the check that the main crater is there):
+```
+director off; autoslowmo off; airship off; sunset; weather clear; crater cap max; teleport highway; wait loaded; brake 2; meteor giant ahead 500 from w in 9; wait 24; crater expect 50
 ```
 
 ### G01 · God menu
@@ -16399,6 +16427,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1244 · 2026-12-24:** FR-0017: when there are too many craters the smallest one goes, never the biggest, so a meteor's main crater outlives its ejecta. `crater cap max` keeps 24 at any quality, `crater expect 50` checks a take. Try: crater cap max; meteor giant ahead 500 from w in 9. God menu: World → Destruction → Keep more craters (24).
 
 - **v1243 · 2026-12-24:** FR-0016: `camera frame jets [side|chase|below|front|above|zoom] [fill 0.5]` flies with a group of aircraft and keeps it at that share of the frame from the first frame on. Try: formation 5 jets v at me flyby; wait 1; camera frame jets side. God menu: World → Camera → Frame the formation.
 
