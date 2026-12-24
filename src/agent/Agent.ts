@@ -8,7 +8,7 @@ import { clamp, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
 import type { CommandTarget, HomingTarget, ICommands } from '../game/commands';
 import { featureList } from '../game/features';
-import { registry, reserveCommandNames, type PlaceDef } from '../game/registry';
+import { registry, reserveCommandNames, type Handoff, type PlaceDef } from '../game/registry';
 import { showPerfHud } from '../game/perfCommands';
 import type { PlaneTypeId } from '../plane/types';
 import { fallForecast, forecastFlight, wreckG, type FlightForecast, type GhostControls, type GhostView, type GroundSample } from './predict';
@@ -29,7 +29,7 @@ import { WATER_HOOK } from '../features/water/hook'; // T3 hook (O01): fly over 
  *  - The game keeps running when the browser window is in the background (engine worker clock).
  */
 
-type Axis = 'pitch' | 'roll' | 'yaw' | 'throttle' | 'brake' | 'steer' | 'handbrake' | 'turbo' | 'moveX' | 'moveY' | 'grab' | 'run' | 'jump';
+type Axis = 'pitch' | 'roll' | 'yaw' | 'throttle' | 'brake' | 'reverse' | 'steer' | 'handbrake' | 'turbo' | 'moveX' | 'moveY' | 'grab' | 'run' | 'jump';
 interface Hold {
   value: number;
   left: number;
@@ -85,6 +85,7 @@ const _p = new THREE.Vector3();
 // ASK-T8-mxpxvlfy: Rapier getter targets (no target = a new object per call; liveView runs every frame in ?agent)
 const _rt = { x: 0, y: 0, z: 0 };
 const _rv = { x: 0, y: 0, z: 0 };
+const _ho: Handoff = { position: new THREE.Vector3(), velocity: new THREE.Vector3(), yaw: 0, pitch: 0, agl: 0, grounded: true };
 
 const f0 = (n: number) => String(Math.round(n));
 const s0 = (n: number) => (n >= 0 ? '+' : '−') + Math.abs(Math.round(n));
@@ -123,6 +124,10 @@ export class Agent implements IAgent, ICommands {
   private simT = 0;
   private runUntil = Infinity;
   private holds = new Map<Axis, Hold>();
+  /** T6 hook (FR-0022): `stop` = brake to 0 and stay there until something drives off (STARTERS, gas, W). */
+  private stopping = false;
+  /** T6 hook (FR-0022): the S key went down while rolling: it only brakes until it comes up. */
+  private sBrake = false;
   // keep the name `ap.target`: builds of F03's director before ASK-T2-mxpsobl1 read it duck-typed
   private ap: Autopilot = { alt: null, heading: null, bank: null, speed: null, target: null };
   private throttleCmd: number | null = null;
@@ -158,6 +163,7 @@ export class Agent implements IAgent, ICommands {
       ctx.events.on('planeSpawned', () => this.resetFlightAids());
       ctx.events.on('modeChanged', (e) => {
         this.holds.clear();
+        this.stopping = false;
         if (e.mode === 'car') this.resetFlightAids();
       });
       return;
@@ -184,6 +190,10 @@ export class Agent implements IAgent, ICommands {
     root.append(this.body);
     // keys: a tap = a timed hold
     window.addEventListener('keydown', (e) => this.onKey(e), true);
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyS' || e.code === 'ArrowDown') this.sBrake = false;
+    }, true);
+    window.addEventListener('blur', () => (this.sBrake = false));
     // event log
     const log = (text: string) => this.log(text);
     ctx.events.on('masterCaution', (e) => log(`⚠ ${e.text}`));
@@ -200,6 +210,7 @@ export class Agent implements IAgent, ICommands {
     ctx.events.on('modeChanged', (e) => {
       log(`mode → ${e.mode}`);
       this.holds.clear();
+      this.stopping = this.sBrake = false;
       if (e.mode === 'car') this.resetFlightAids();
     });
     ctx.events.on('toast', (e) => log(e.text));
@@ -411,7 +422,8 @@ export class Agent implements IAgent, ICommands {
     // Z02: nothing latched, no autopilot, no throttle hold (every normal player, every physics step): no work and no
     // allocation (this ran Object.keys twice + a closure + a flight snapshot per step for everyone)
     const ap = this.ap;
-    if (this.holds.size === 0 && this.throttleCmd === null && ap.alt === null && ap.heading === null && ap.bank === null && ap.speed === null && ap.target === null && (this.headless || ctx.game.mode !== 'plane')) {
+    if (this.stopping) this.checkStop();
+    if (this.holds.size === 0 && !this.stopping && !this.sBrake && this.throttleCmd === null && ap.alt === null && ap.heading === null && ap.bank === null && ap.speed === null && ap.target === null && (this.headless || ctx.game.mode !== 'plane')) {
       if (this.overrideSet) {
         for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k];
         this.overrideSet = false;
@@ -467,8 +479,11 @@ export class Agent implements IAgent, ICommands {
       if (mx !== undefined) o.moveX = mx;
       if (my !== undefined) o.moveY = my;
       // T6 hook (V04): gas / brake / steer drive the generic block too (`machine tank; gas 5` drives the tank)
-      const gth = hv('throttle'), gbr = hv('brake'), gst = hv('steer');
-      if (my === undefined && (gth !== undefined || gbr !== undefined)) o.moveY = (gth ?? 0) - (gbr ?? 0);
+      const gth = hv('throttle'), gst = hv('steer'), grv = hv('reverse');
+      // FR-0022: the brake pushes back only while it still rolls forward, then lets go (no reversing)
+      const gbr = this.stopping ? 1 : hv('brake');
+      const gb = gbr !== undefined && this.forwardSpeed() > 0.5 ? gbr : 0;
+      if (my === undefined && (gth !== undefined || grv !== undefined || gb > 0 || (gbr !== undefined && !this.stopping))) o.moveY = clamp((gth ?? 0) - Math.max(gb, grv ?? 0), -1, 1);
       if (mx === undefined && gst !== undefined) o.moveX = gst;
       if (this.holds.has('jump')) {
         o.jump = true;
@@ -480,9 +495,13 @@ export class Agent implements IAgent, ICommands {
       }
       if (this.holds.has('turbo')) o.boost = true; // T6 hook (V06): `turbo 2` = nitro on a bike (generic boost)
     } else {
-      const th = hv('throttle'), br = hv('brake'), st = hv('steer');
+      const th = hv('throttle'), rv = hv('reverse'), br = this.stopping ? 1 : hv('brake'), st = hv('steer');
       if (th !== undefined) o.throttle = th;
-      if (br !== undefined) o.brake = br;
+      if (rv !== undefined) o.brake = rv;
+      else if (br !== undefined) {
+        o.brake = br;
+        o.brakeHold = true; // FR-0022: at 0 km/h it stays put
+      } else if (this.sBrake) o.brakeHold = true;
       if (st !== undefined) o.steer = st;
       if (this.holds.has('handbrake')) o.handbrake = true;
       if (this.holds.has('turbo')) o.turbo = true;
@@ -559,6 +578,32 @@ export class Agent implements IAgent, ICommands {
     this.fcDirty = true;
   }
 
+  /** m/s along the nose of whatever you drive (+ = forward). */
+  private forwardSpeed(): number {
+    const { ctx } = this;
+    if (ctx.game.mode === 'car') return ctx.vehicle.state.speed;
+    const p = ctx.control?.active;
+    if (!p) return 0;
+    const h = p.handoff(_ho);
+    return h.velocity.x * Math.sin(h.yaw) + h.velocity.z * Math.cos(h.yaw);
+  }
+
+  /** `stop` ends when the player drives off; without ?agent also at 0 km/h (the parking hold keeps the car there). */
+  private checkStop(): void {
+    const s = this.ctx.input.state;
+    const gas = this.ctx.game.mode === 'car' ? s.throttle : s.moveY;
+    if (gas > 0.1 || (this.headless && Math.abs(this.forwardSpeed()) < 0.3)) this.stopping = false;
+  }
+
+  /** Back up for `secs` (the only commands that select reverse: `reverse S`, `gas -S`). */
+  private backUp(secs: number, value = 1, add = false): string {
+    this.stopping = false;
+    this.holds.delete('brake');
+    this.holds.delete('throttle');
+    this.hold('reverse', value, secs, add);
+    return `reverse ${t1(secs)} s`;
+  }
+
   private onKey(e: KeyboardEvent): void {
     const { ctx } = this;
     const t = e.target as HTMLElement | null;
@@ -603,8 +648,18 @@ export class Agent implements IAgent, ICommands {
       else if (k === 'ControlLeft' || k === 'ControlRight' || k === 'Minus' || k === 'PageDown') this.run('throttle -10');
       return;
     }
-    if (up) this.hold('throttle', 1, PULSE, true);
-    else if (down) this.hold('brake', 1, PULSE, true);
+    if (up) {
+      this.stopping = false;
+      this.holds.delete('reverse');
+      this.hold('throttle', 1, PULSE, true);
+    } else if (down) {
+      // FR-0022: S brakes and stays at 0; pressed again at rest it backs up
+      if (this.stopping || this.holds.has('brake') || this.forwardSpeed() > 0.5) {
+        this.sBrake = true;
+        this.holds.delete('reverse');
+        this.hold('brake', 1, PULSE, true);
+      } else this.backUp(PULSE, 1, true);
+    }
     else if (left || right) this.hold('steer', right ? 1 : -1, 0.5, true);
     else if (k === 'Space') this.hold('handbrake', 1, 0.6, true);
     else if (k === 'ShiftLeft' || k === 'ShiftRight') this.hold('turbo', 1, PULSE, true);
@@ -818,6 +873,7 @@ export class Agent implements IAgent, ICommands {
     };
     const planes = ctx.planes;
     const flying = this.flying;
+    if (this.stopping && STARTERS.has(c)) this.stopping = false; // FR-0022
     try {
       const reg = registry.command(c);
       if (reg && (reg.override || !BUILTIN_COMMANDS.has(c))) {
@@ -1028,9 +1084,12 @@ export class Agent implements IAgent, ICommands {
           return `rudder ${dir}`;
         }
         case 'hold': {
-          const ok: Axis[] = ['pitch', 'roll', 'yaw', 'throttle', 'brake', 'steer', 'handbrake', 'turbo', 'moveX', 'moveY', 'run', 'jump']; // T2 hook (FR-0001): run / jump on foot
+          const ok: Axis[] = ['pitch', 'roll', 'yaw', 'throttle', 'brake', 'reverse', 'steer', 'handbrake', 'turbo', 'moveX', 'moveY', 'run', 'jump']; // T2 hook (FR-0001): run / jump on foot
           const axis = ok.find((a) => a.toLowerCase() === w[1]); // commands are lowercased (moveX → movex)
           if (!axis) return `error: hold <${ok.join('|')}> <value -1..1> <seconds>`;
+          if (axis === 'reverse') return this.backUp(num(3, 1), clamp(Math.abs(num(2, 1)), 0, 1));
+          if (axis === 'throttle' || axis === 'moveY') this.stopping = false;
+          if (axis === 'throttle' || axis === 'brake') this.holds.delete('reverse');
           this.hold(axis, clamp(num(2, 1), -1, 1), num(3, 1));
           return `holding ${axis} ${num(2, 1)} for ${t1(num(3, 1))} s`;
         }
@@ -1169,12 +1228,24 @@ export class Agent implements IAgent, ICommands {
             const gm = registry.command('gasmain')!;
             return ctx.perf.run(gm.feature, () => gm.handler(w.slice(1), raw, ctx));
           }
+          if (num(1, 1) < 0) return this.backUp(-num(1, 1), clamp(num(2, 1), 0, 1)); // FR-0022: gas -2 = reverse 2
+          this.stopping = false;
+          this.holds.delete('reverse');
           this.hold('throttle', clamp(num(2, 1), 0, 1), num(1, 1));
           return `gas ${t1(num(1, 1))} s`;
         case 'brake':
+          this.holds.delete('reverse');
+          this.hold('brake', clamp(num(2, 1), 0, 1), num(1, 1));
+          return `brake ${t1(num(1, 1))} s (at 0 km/h it stays put)`;
         case 'reverse':
-          this.hold('brake', 1, num(1, 1));
-          return `brake ${t1(num(1, 1))} s`;
+          return this.backUp(Math.abs(num(1, 1)), clamp(num(2, 1), 0, 1));
+        case 'stop':
+          // FR-0022: brake to 0 and stay there
+          if (ctx.game.mode === 'plane') return 'error: stop is for cars and ground machines (planes: throttle idle)';
+          for (const a of ['throttle', 'reverse', 'brake', 'turbo', 'moveY'] as const) this.holds.delete(a);
+          ctx.input.state.throttle = ctx.input.state.moveY = 0; // what a `gas` left there this frame is not the player (checkStop)
+          this.stopping = true;
+          return 'stop: brakes to 0 km/h and stays there until gas, reverse, turbo, drive, teleport or reset';
         case 'handbrake':
           this.hold('handbrake', 1, num(1, 0.6));
           return 'handbrake';
@@ -1230,6 +1301,7 @@ export class Agent implements IAgent, ICommands {
         case 'center':
         case 'centre':
           this.holds.clear();
+          this.stopping = this.sBrake = false;
           return 'all controls released';
         case 'cancel':
         case 'clear':
@@ -1960,7 +2032,7 @@ export class Agent implements IAgent, ICommands {
       ? 'W/S/A/D walk (tap = 1 s) · E grab seat (toggle) · Space jump · Q window · C view · F pilot'
       : plane
         ? 'tap = hold 1 s (taps add): S nose up · W nose down · A/D bank · Q/E rudder · Shift/Ctrl throttle ±10 % · Backspace release · M split · T tail · 1-4 engines · X explode · C camera · F walk'
-        : 'tap = hold: W gas 1 s · S brake 1 s · A/D steer 0.5 s · Space handbrake · Shift turbo · Q/E barrel roll · X explode · R reset · C camera';
+        : 'tap = hold: W gas 1 s · S brake 1 s (at rest: reverse) · A/D steer 0.5 s · Space handbrake · Shift turbo · Q/E barrel roll · X explode · R reset · C camera';
     return [`KEYS    ${keys} · F4 freeze · . step 1 s · K slow-mo · F8 rec mode`, 'JS      gca.do("cmd; wait 2; cmd") · gca.help() · gca.state() · gca.json()'];
   }
 
@@ -1973,7 +2045,7 @@ export class Agent implements IAgent, ICommands {
         type: ctx.planes.currentType, phase: ps.phase, crashed: ctx.planes.crashed, agl: ps.altitudeAgl, airspeed: ps.airspeed, vs: ps.verticalSpeed,
         pitch: ps.pitch, bank: ps.bank, heading: ps.heading, throttle: ps.throttle, pieces: ctx.breakup.pieces.length,
       } : null,
-      car: ctx.game.mode === 'car' ? { speedKmh: ctx.vehicle.state.speedKmh, airborne: ctx.vehicle.state.airborne, exploded: ctx.vehicle.state.exploded } : null,
+      car: ctx.game.mode === 'car' ? { speedKmh: ctx.vehicle.state.speedKmh, airborne: ctx.vehicle.state.airborne, exploded: ctx.vehicle.state.exploded, speed: ctx.vehicle.state.speed, gear: ctx.vehicle.state.gear, stopping: this.stopping } : null,
       walker: ctx.walker.active ? { mode: ctx.walker.mode, seated: ctx.walker.seated } : null,
       holds: Object.fromEntries([...this.holds].map(([a, h]) => [a, { value: h.value, left: h.left }])),
       autopilot: { ...this.ap }, throttleCmd: this.throttleCmd,
@@ -1993,6 +2065,9 @@ export class Agent implements IAgent, ICommands {
 /** Z02: commands whose first argument goes into the perf mark (a bounded vocabulary: ids, not numbers). */
 const MARKED_ARG = new Set(['become', 'spawn', 'fly', 'plane', 'switch', 'nuke', 'weather', 'try', 'bench']);
 
+/** FR-0022: commands that end a `stop` (gas / reverse / hold do it themselves: `gas leak` must not). */
+const STARTERS = new Set(['turbo', 'drive', 'teleport', 'goto', 'reset', 'respawn', 'become', 'fly']);
+
 /** Every built-in command word of exec()'s switch (registered commands may only replace them with override). */
 const BUILTIN_COMMANDS = new Set([
   'help', 'night', 'day', 'sunset', 'dawn', 'time', 'weather', 'fly', 'plane', 'switch', 'car', 'drive', 'target', 'crash',
@@ -2000,7 +2075,7 @@ const BUILTIN_COMMANDS = new Set([
   'goto', 'pitch', 'nose', 'climb', 'dive', 'bank', 'roll', 'turn', 'yaw', 'rudder', 'hold', 'stick', 'throttle', 'power',
   'alt', 'agl', 'altitude', 'heading', 'hdg', 'speed', 'level', 'ap', 'autopilot', 'split', 'middle', 'half', 'tail',
   'engine', 'explode', 'boom', 'wing', 'gear', 'walk', 'pilot', 'interact', 'window', 'view', 'flyagain', 'respawn',
-  'reset', 'retry', 'gas', 'accelerate', 'brake', 'reverse', 'handbrake', 'turbo', 'barrel', 'cam', 'camera', 'replay',
+  'reset', 'retry', 'gas', 'accelerate', 'brake', 'reverse', 'stop', 'handbrake', 'turbo', 'barrel', 'cam', 'camera', 'replay',
   'slowmo', 'timescale', 'freeze', 'pause', 'go', 'unfreeze', 'resume', 'run', 'step', 'release', 'center', 'centre',
   'cancel', 'clear', 'rec', 'record', 'panel', 'menu', 'play', 'wait', 'sleep', 'after',
 ]);
@@ -2062,7 +2137,7 @@ TARGET   fly <type> target <concert|stage|crowd|city|beach|airport|park|place|x 
          (spawns on a dive that crashes there) · target <place> (home on it from where you are) · target off
 CRASH    split · tail · engine 1..4 · explode · wing left|right far|half · gear · respawn · retry
 ON FOOT  walk · pilot · window · view · flyagain   (keys: W/S/A/D tap = 1 s, E grab)
-CAR      gas [s] · brake [s] · steer left|right [s] [0..1] · handbrake [s] · turbo [s] · barrel left|right · explode · reset (only the car) | reset all (scene too)
+CAR      gas [s] · brake [s] (stays at 0) · stop (brake to 0 and hold) · reverse [s] or gas -[s] · steer left|right [s] [0..1] · handbrake [s] · turbo [s] · barrel left|right · explode · reset (only the car) | reset all (scene too)
 CAMERA   cam · cam chase|cockpit|wing|orbit|hood · replay · replay next|restart|stop
 TIME     freeze · go · run <s> (advance then freeze) · slowmo <scale> <s> · timescale <x> · cancel (clear the queue)
          wait <s> · wait loaded [radius] [at X Z | on <place>] [max S] (holds what follows until roads, sites, far land and spawned things are there) · loaded

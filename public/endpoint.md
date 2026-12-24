@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1250 · 2026-12-24
+Endpoint version: 1251 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -299,7 +299,9 @@ The text view's AUTO line shows `HOMING on <target> (distance, seconds left)`, a
 | Command | Effect |
 |---|---|
 | `gas 3` | accelerate for 3 s |
-| `brake 1` | brake |
+| `brake 3` | brake for 3 s. At 0 km/h the car stays put, it never backs up (FR-0022) |
+| `stop` | brake to 0 km/h and stay there until `gas`, `reverse`, `turbo`, `drive`, `teleport` or `reset` |
+| `reverse 2` · `gas -2` | back up for 2 s (brakes first when the car still rolls forward) |
 | `steer left 0.5` | steer, optional strength 0–1 |
 | `handbrake` | handbrake |
 | `turbo 2` | turbo for 2 s |
@@ -5687,6 +5689,36 @@ Lava cuts the road (`--preroll 25 --seconds 9`):
 cleanup; director off; autoslowmo off; traffic density off; cars off; time 18:00; weather clear; teleport at 2600 -2600; wait 4; drive road country north speed 16; wait 9; brake 3; wait 4; freecam at ahead 15 up 22 look ahead 68 up 0 fov 60 snap; lava 2465 -2739 3 120; lava 2479 -2746 3 120; lava 2495 -2754 3 120; wait 4; lava stop now; wait 14
 ```
 
+### FR-0022 · Brake means stop
+
+**A car told to brake stops and stays stopped.** Before, a `brake` that was longer than the braking distance put the car in reverse at
+0 km/h and it rolled about 40 m backwards.
+
+| Command | Effect |
+|---|---|
+| `brake 3` | brakes for 3 s. Once at 0 km/h the car stands still, also after the 3 s. A car still rolling when the time is up rolls on: use `stop` or a longer time. `brake 3 0.5` = half pedal |
+| `stop` | lets go of the gas, brakes to 0 km/h and stays there, however long it takes, until `gas`, `reverse`, `turbo`, `drive`, `teleport`, `reset` or `release` |
+| `reverse 2` · `gas -2` | backs up for 2 s (a car rolling forward brakes first). `reverse 2 0.4` = gently |
+
+- **S key** on a page with `?agent` (what film.mjs opens): pressed while the car rolls forward it brakes and holds at 0, also when held down.
+  Pressed again at rest it backs up. Without `?agent` the S key is the normal game: brake, then reverse.
+- `hold brake 1 3` works like `brake 3`, `hold reverse 1 2` like `reverse 2`.
+- Bikes, tanks and the other ground machines take the same commands: `brake` and `stop` let go of the pedal once they stand. Ships and
+  locomotives have levers that stay where they were put: use their own commands.
+- A hard hit still pushes a stopped car.
+- In a script: `gca.json().car` = `{ speedKmh, speed, gear, stopping, … }` (`speed` in m/s, below 0 = backwards; `gear` -1 = reverse).
+
+Filmable scenes, `--local --strict --vertical --fast-preroll`:
+
+Drive up and stop, seen from the hood (`--preroll 3 --seconds 8`):
+```
+director off; autoslowmo off; car; teleport at 0 -1742 heading 183 exact speed 0; wait 3; cam hood; gas 1.2; wait 2.2; brake 3
+```
+Stop, look, back away (`--preroll 3 --seconds 14`):
+```
+director off; autoslowmo off; car; teleport at 0 -1742 heading 183 exact; wait 3; cam hood; gas 1.5; wait 2; stop; wait 5; reverse 2; wait 2; stop
+```
+
 ### G01 · God menu
 
 One button and the whole game is yours. **Everything is unlocked from the first second**: no progression, no
@@ -8210,9 +8242,9 @@ Filmable scenes:
   beat), then `explode` to watch the ring of light run out through the road.
 - "Candy rush": `day; drive style candy speed 40; wait 2; turbo on; wait 8` (stripes and canes strobing past).
 - "Ice slide": `drive style ice speed 35; wait 3` then steer hard: the car slides on the ice between the snowbanks.
-- "Shatter road": `drive style crystal bridge speed 14; wait 4; brake` then `fly viper target bridge` (or `explode` on
+- "Shatter road": `drive style crystal bridge speed 14; wait 4; stop` then `fly viper target bridge` (or `explode` on
   the deck): the fracture net glows, the arch bursts into shards, the deck drops into the gorge.
-- "Cut the chains": `drive style chain bridge speed 10; wait 5; brake` then fire at one chain, then the other: the
+- "Cut the chains": `drive style chain bridge speed 10; wait 5; stop` then fire at one chain, then the other: the
   deck between the towers falls away under the car.
 - "Swaying chain bridge": `weather storm; drive style chain bridge speed 12; wait 8` (the deck and chains swing in
   the storm wind; the towers' lanterns glow at night).
@@ -16564,6 +16596,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1251 · 2026-12-24:** FR-0022: `brake 3` (and the S key with ?agent) stops the car and holds it at 0 km/h instead of rolling backwards. New: `stop` brakes to 0 and stays there; only `reverse 2` or `gas -2` backs up. Try `car; gas 2; wait 2; stop`.
 
 - **v1250 · 2026-12-24:** On low / medium quality, volcano steam, ruin smoke, meteor trails, the moon crash's lava crater and debris clouds, and the hero beam-struggle ball were drawn too bright; they now have the same soft, dark layers as on high. Try it: set quality to low, then run a meteor shower or the moon crash from the god menu.
 

@@ -142,6 +142,9 @@ scene fails a `--strict` take unless exactly 30 landed. Endpoint "FR-0018 · Bom
 `teleport` puts the car down standing still on the nearest road: `exact` = on the point, `speed 16` = moving. Endpoint "FR-0019 · Reset and
 teleport leave the scene alone".
 
+**A braked car stays where it stopped:** `brake 3` (and the S key) brakes to 0 km/h and holds, `stop` does it without a time. Only `reverse 2` or
+`gas -2` backs up. Endpoint "FR-0022 · Brake means stop".
+
 ## 2i. A dam that shows every hit
 
 `dam hit 1`, `dam hit 10`, `dam hit 50` put real shells into the wall of the nearest dam: soot, then cracks, falling chunks, leaks, then it

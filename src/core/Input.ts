@@ -89,6 +89,7 @@ export interface ControlState {
   // car
   throttle: number; // 0..1
   brake: number; // 0..1 (brake, and reverse when stopped — vehicle decides)
+  brakeHold: boolean; // T6 hook (FR-0022): the brake only brakes: at 0 km/h the car stays put instead of reversing (agent commands)
   steer: number; // -1 (left) .. 1 (right)
   handbrake: boolean;
   horn: boolean;
@@ -116,7 +117,7 @@ export interface ControlState {
 }
 
 const zero = (): ControlState => ({
-  throttle: 0, brake: 0, steer: 0, handbrake: false, horn: false, lookBack: false, turbo: false,
+  throttle: 0, brake: 0, brakeHold: false, steer: 0, handbrake: false, horn: false, lookBack: false, turbo: false,
   pitch: 0, roll: 0, yaw: 0, throttleAxis: 0, throttleSet: -1, planeBrake: false,
   moveX: 0, moveY: 0, run: false, jump: false, grab: false, lookX: 0, lookY: 0,
   up: 0, down: 0, boost: false,
@@ -672,6 +673,7 @@ export class Input {
       return;
     }
     // look (consumed every frame, even when idle)
+    s.brakeHold = false; // only the agent override sets it
     s.lookX = this.lookAccX + t.lookX + p.lookX * dt * 900;
     s.lookY = this.lookAccY + t.lookY + p.lookY * dt * 700;
     this.lookAccX = this.lookAccY = 0;

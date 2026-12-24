@@ -1323,12 +1323,15 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
     this.steerS = approach(this.steerS, inSteer, steerRate * dt);
 
     // ── brake pedal = brake when rolling forward, reverse when (nearly) stopped (and gas brakes while rolling back)
+    // FR-0022: a scripted brake stops the car and holds it there (it never selects reverse, and takes it out)
+    const brakeHold = !parked && inp.brakeHold;
+    if (brakeHold && this.reverse) (this.reverse = false), (this.dirTimer = 0);
     let drive: number;
     let brake: number;
     if (!this.reverse) {
       drive = this.throttleS;
       brake = this.brakeS;
-      if (inBrake > 0.1 && inThrottle < 0.1 && vF < 0.4 && nContact > 0) {
+      if (!brakeHold && inBrake > 0.1 && inThrottle < 0.1 && vF < 0.4 && nContact > 0) {
         this.dirTimer += dt;
         if (this.dirTimer > 0.12) (this.reverse = true), (this.dirTimer = 0);
       } else this.dirTimer = 0;

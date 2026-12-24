@@ -1787,3 +1787,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Left alone: purely additive glows (`vec4(col * a, 1.0)`: beams, sparks, auroras, AshPuffs' own glow branch) and shaders where only an edge fade is premultiplied
   (hero-forms/Cracks, skybreak/Shell).
 - Not seen on screen (build rule): typecheck and code reading only.
+
+## IN-my1nof9w35 / FR-0022 (brake means stop, 2026-12-24)
+- `ControlState.brakeHold` (Input.ts; only the agent override sets it, merge() clears it): `PlayerVehicle` never selects reverse while it is on and
+  takes the gearbox out of reverse. The normal S / LT / touch pedal still reverses at rest.
+- `Agent.ts`: `brake` = brake + brakeHold; new hold axis `reverse` (`reverse S`, `gas -S`, S key pressed at rest); `stop` = the `stopping` latch
+  (ended by STARTERS, gas, reverse, hold throttle / moveY, release, mode change, real gas; without ?agent also at 0 km/h: parkHold keeps it).
+- Generic modes: `brake` pushes moveY -1 only while `control.active.handoff()` says it rolls forward > 0.5 m/s. Lever vehicles (ships,
+  locomotives) keep their lever position: not covered.
+- Not driven in the game (build rule): typecheck and code reading only.
