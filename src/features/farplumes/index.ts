@@ -10,7 +10,7 @@ import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import { playerPose } from '../../game/coreCommands';
 import { len2 } from '../../core/math';
-import { PLUME_KINDS, type FarPlumes, type PlumeKind } from '../../fx/FarPlumes';
+import { PLUME_KINDS, PLUMES, type FarPlumes, type PlumeKind } from '../../fx/FarPlumes';
 
 const NAME = 'farplumes';
 const _p = new THREE.Vector3();
@@ -103,7 +103,7 @@ registerFeature({ name: NAME, ids: ['F10'], slot: 'fx', create: (ctx) => new Far
 
 // ─────────────────────────────── commands ───────────────────────────────
 const DOC_PLUME = 'plume <smoke|mushroom|dust|fire|steam> [here|ahead N|at <place | X Z>] [height H] [width W] [life S] — F10 a far plume (set dressing: drawn beyond 250 m, persists through reset)';
-const DOC_PLUMES = 'plumes [list|clear] — F10 the far plumes (smoke columns on the horizon): list them or remove them all';
+const DOC_PLUMES = 'plumes [list | clear | tint on|off] — F10 the far plumes (smoke columns on the horizon): list them, remove them all, or switch off the soot tint over the picture inside one (clean takes)';
 
 function plumeCommand(args: string[], _raw: string, ctx: GameContext): string {
   const w = args;
@@ -142,8 +142,22 @@ function plumeCommand(args: string[], _raw: string, ctx: GameContext): string {
   return `plume ${kind} ${where} (${Math.round(_p.x + o.x)} ${Math.round(_p.z + o.z)}): ${info ? `${info.height} m tall, ${info.width} m wide, ${info.left} s left` : 'merged'} · ${Math.round(d)} m from the camera${d < 250 ? ' (too close to see: it is drawn beyond 250 m)' : ''}`;
 }
 
+function setTint(ctx: GameContext, on: boolean): void {
+  const f = far(ctx);
+  if (f) f.setTint(on);
+  else PLUMES.soot.on = on;
+}
+
 function plumesCommand(args: string[], _raw: string, ctx: GameContext): string {
   if (args[0] === 'clear') return `🌫 ${ctx.fx.clearPlumes?.() ?? 0} far plume(s) cleared`;
+  if (args[0] === 'tint') {
+    const v = args[1];
+    if (v === 'off' || v === 'on') setTint(ctx, v === 'on');
+    else if (v !== undefined) return `error: plumes tint on|off (got "${v}")`;
+    return PLUMES.soot.on
+      ? `🌫 plume tint on: the picture darkens softly inside visible smoke (now ${Math.round((far(ctx)?.tintAmount ?? 0) * 100)} %)`
+      : '🌫 plume tint off: the picture stays clean inside a plume (until "plumes tint on" or a page reload)';
+  }
   const list = ctx.fx.plumes ?? [];
   if (!list.length) return 'no far plumes (big blasts, crashes, collapses, meteors and wildfires leave them)';
   const cam = ctx.engine.camera.position;
@@ -159,7 +173,7 @@ registerAgentCommand('plumes', plumesCommand, DOC_PLUMES, { feature: NAME });
 registerAgentState(NAME, (ctx) => (ctx.fx.plumes ?? []).map((p) => ({ kind: p.kind, x: Math.round(p.x), z: Math.round(p.z), height: p.height, age: p.age })));
 registerAgentState(`${NAME}.stats`, (ctx) => {
   const f = far(ctx);
-  return f ? { count: f.count, inside: f.inside, ...f.stats } : null;
+  return f ? { count: f.count, inside: f.inside, tintOn: PLUMES.soot.on, tint: Math.round(f.tintAmount * 100) / 100, ...f.stats } : null;
 });
 
 registerGodItem({
@@ -171,6 +185,15 @@ registerGodItem({
   command: 'plumes clear',
 });
 
+registerGodItem({
+  id: 'farplumes.tint', tab: 'world', section: 'World', label: 'Soot tint inside smoke plumes', icon: '🎞️', feature: NAME, kind: 'toggle',
+  get: () => PLUMES.soot.on,
+  set: (v) => {
+    if (gctx) setTint(gctx, !!v);
+  },
+  command: 'plumes tint off',
+});
+
 registerCodex({
   id: 'F10',
   title: 'Smoke on the horizon',
@@ -178,7 +201,7 @@ registerCodex({
   category: 'Destruction',
   feature: NAME,
   controls: {
-    pc: 'Automatic: huge blasts, nukes (a mushroom for six minutes), burning crash sites, wildfires, collapses and meteors leave plumes that lean with the wind and glow at night. Fly through one for a soot-dark jolt. Tab → World → "Clear smoke plumes" removes them.',
+    pc: 'Automatic: huge blasts, nukes (a mushroom for six minutes), burning crash sites, wildfires, collapses and meteors leave plumes that lean with the wind and glow at night. Fly through one for a soot-dark jolt. Tab → World → "Clear smoke plumes" removes them, "Soot tint inside smoke plumes" keeps the picture clean inside one.',
     pad: 'Automatic. GOD → World → Clear smoke plumes removes them.',
     phone: 'Automatic. ☰ GOD → World → Clear smoke plumes removes them.',
   },

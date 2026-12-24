@@ -200,6 +200,8 @@ camera cuts the wings of a close jet.
 - Inside a take: `cleanup` (sleeping / far bodies go), `despawn all` (spawned things that still exist). Wrecks of
   spawned machines are no longer "spawned": they stay; respawning on the same spot can be trimmed by the budget
   ("trimmed from 3 to stay smooth"). Put round 2 at a new spot, or film rounds as separate takes.
+- Far plumes (every collapse / huge blast leaves one, `plumes`): inside visible smoke the picture darkens softly. For
+  aftermath shots put `plumes tint off` in the setup (no tint, the columns stay); `plumes clear` removes the columns too.
 - Limits (medium quality): spawned things 32 at once (the oldest goes); 150 active physics bodies (more fall asleep
   / freeze), 500 in all, 80 debris bodies, 64 ragdolls; 256 projectiles in flight (bombs, shells, rockets);
   `bombs` takes 1–200 per command; fireballs: at most 8 per 0.25 s are drawn, the rest merge (they still damage).

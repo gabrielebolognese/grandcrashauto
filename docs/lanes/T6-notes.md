@@ -1733,3 +1733,12 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Flip-car check (`upY`). Called every frame by Planetoid (car mode) and by Clingtread (wall riding). Keep it through
   refactors. `flip()` now branches to `flipRadial()` while `upOv` is set: ray toward the planet centre, lands wheels
   along U keeping the tangent heading; `FlipAnim.up` drives the hop lift (stepFlip no longer allocates a quaternion).
+
+## IN-my14cfbv20 / FR-0007 (grey soot flicker in films, 2026-12-24)
+- Cause (`src/fx/FarPlumes.ts`, T8's file): inside a plume the soot WhiteOut was re-`trigger`ed every 0.9 s, which restarts
+  its envelope at 0 (one clear frame each time), and the inside test ignored the near fade (tint from an invisible column).
+- Now `density()` (opacity × depth in the shader's profile × near fade) is the goal and `tint` eases to it in real time
+  (`PLUMES.soot.easeIn/easeOut`), driven through `WhiteOut.set()`. If the VERT profile changes, change `density()` too.
+- Merges set `toH / toW`; H / W and the near fade (`late`) ease (they jumped in one frame = a veil popping in / out).
+- `plumes tint on|off` → `FarPlumes.setTint` (`PLUMES.soot.on`, session only), god item `farplumes.tint`, state
+  `farplumes.stats.tint / tintOn`. Not seen on screen (build rule): typecheck + code reading only.

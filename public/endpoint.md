@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1232 · 2026-12-24
+Endpoint version: 1233 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4556,11 +4556,14 @@ ground fire glow over 2 ha), chain-reaction sites (refinery ~1.2 km). Two plumes
 grows). Cap 48 (Medium 32, Low and phones 16); new ones replace the oldest fading ones.
 
 Near the source the real particle smoke is shown: the far plume fades in from 200 to 400 m for its first 2 minutes,
-then from 40–140 m (so you can fly into one). **Flying through a column** darkens the frame with soot for a second and
-shakes the camera. High quality adds **ember storms** (sparks rising up burning columns at night, within 2 km) and
+then from 40–140 m (so you can fly into one). **Flying through a column** darkens the frame with soot and
+shakes the camera. The soot tint fades in and out over about a second, only while the camera is inside smoke you can
+really see (its opacity, how deep you are, and never while the plume is hidden near its source); a camera cut into or
+out of a plume fades too. **`plumes tint off` = no tint at all** (film switch; the columns stay). High quality adds **ember storms** (sparks rising up burning columns at night, within 2 km) and
 **ash fall** (grey flakes drifting down within 400 m downwind of a big column).
 
-**Plumes persist after reset (R) and teleports: run `plumes clear` for clean takes.**
+**Plumes persist after reset (R) and teleports: run `plumes clear` for clean takes**, or `plumes tint off` to keep the columns on
+the horizon and only drop the grey tint when the camera is inside one.
 
 | Command | Effect |
 |---|---|
@@ -4569,14 +4572,18 @@ shakes the camera. High quality adds **ember storms** (sparks rising up burning 
 | `plume smoke ahead 3000 height 1200 width 500 life 600` | size (m) and life (s, fade-out included) |
 | `plume fire ahead 1500 width 200` | a ground fire glow only (visible at night, Medium / High) |
 | `plumes` / `plumes list` | every plume: kind, absolute position, height, age, seconds left, distance, source |
-| `plumes clear` | removes them all (also god menu → World → Clear smoke plumes) |
+| `plumes clear` | removes them all, and the tint with them (also god menu → World → Clear smoke plumes) |
+| `plumes tint off` / `plumes tint on` | the soot tint inside a plume off / on (default on; off from the next frame, until `on` or a page reload); `plumes tint` tells the state. Also god menu → World → Soot tint inside smoke plumes |
 
 State: `gca.json().features.farplumes = [{ kind, x, z, height, age }]` (ABSOLUTE x / z), `features["farplumes.stats"]`
-(count, drawn, glows, merged, replaced, embers, ash, `inside` = the plume the camera is in, flownThrough).
+(count, drawn, glows, merged, replaced, embers, ash, `inside` = the plume the camera is in, `tintOn`, `tint` = the soot over the frame now 0..0.55, flownThrough).
 
 Filmable scene: `sunset; weather clear; car; blast huge ahead 700; wait 1; plume smoke ahead 2500 height 900; plume
 dust ahead 1500; wait 30; fly airliner agl 1500; wait 10` (columns on the horizon at sunset, the mushroom-free version).
 Night version: `night; plume smoke ahead 4000 height 1100; plume fire ahead 4000 width 250; fly airliner agl 1200`.
+
+Clean aftermath: put `plumes tint off` in the scene's setup, before the first blast or collapse:
+`plumes tint off; day; weather clear; car; plume dust ahead 300 width 900; wait 12; freecam at ahead 300 up 40`.
 
 ### F11 · Cinematic sound (the core mix + guns + angry traffic + sirens + falling giants + ships + wildfire)
 
@@ -16103,6 +16110,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1233 · 2026-12-24:** The grey soot tint inside far smoke and dust plumes now fades in and out smoothly, only when the camera is inside smoke you can see, and merging plumes grow instead of popping. New film switch: `plumes tint off` (or god menu → World → Soot tint inside smoke plumes) keeps the picture clean inside a plume.
 
 - **v1232 · 2026-12-24:** A bombed bridge no longer comes back whole when its road reloads, bombs that hit while it is still loading count, and the gap shows from afar. Ask with the command: damage bridge (or damage X Z), which answers broken or whole; add expect broken to stop a --strict take.
 

@@ -20,7 +20,8 @@ import { WhiteOut } from './blast/WhiteOut';
  *  - Thin haze (fogScale × the aerial perspective) so they read 10+ km away.
  *  - Persist through reset (R) and teleports; `clear()` (god menu / `plumes clear`) removes them.
  * Extras: ember storms (night, nearest 4 burning columns within 2 km, High), ash fall within 400 m downwind of a big
- * column (High), a soot-dark tint + turbulence shake when the camera flies through a column.
+ * column (High), a soot-dark tint + turbulence shake when the camera flies through a column. The tint follows the
+ * smoke the camera can really see around it (`density`), eased both ways; `plumes tint off` (setTint) = clean takes.
  */
 
 export type PlumeKind = 'smoke' | 'mushroom' | 'dust' | 'fire' | 'steam';
@@ -96,8 +97,11 @@ export const PLUMES = defineFeatureConfig('farplumes', {
   capGlow: 60,
   embers: { on: true, range: 2000, plumes: 4, perSecond: 14, minGlow: 0.35 },
   ash: { on: true, range: 400, minHeight: 300, perSecond: 40 },
-  /** Flying through a column: soot tint (0..1) and camera trauma. */
-  soot: { tint: 0.55, trauma: 0.45 },
+  /**
+   * Flying through a column: soot tint (0..1, `on` = the `plumes tint on|off` film switch), its ease in / out time
+   * constants (real s) and camera trauma.
+   */
+  soot: { on: true, tint: 0.55, easeIn: 0.45, easeOut: 0.4, trauma: 0.45 },
 });
 
 interface Plume {
@@ -109,6 +113,11 @@ interface Plume {
   az: number;
   H: number;
   W: number;
+  /** Size after the last merge: H / W ease toward it (a jump in one frame reads as a veil popping over the picture). */
+  toH: number;
+  toW: number;
+  /** 0 = far near-fade (the particle smoke owns the close view) .. 1 = `nearLate`; eased, see update(). */
+  late: number;
   born: number;
   /** While the real particle smoke may still stand at the source (clock s): full near fade until then. */
   nearUntil: number;
@@ -375,13 +384,15 @@ export class FarPlumes {
   private emberAcc = 0;
   private ashAcc = 0;
   private sootCool = 0;
+  /** Eased soot tint over the frame (0..1). */
+  private tint = 0;
   /** Stats for the agent state. */
   readonly stats = { added: 0, merged: 0, replaced: 0, drawn: 0, glows: 0, embers: 0, ash: 0, flownThrough: 0 };
   /** The plume the camera is inside (−1 = none). */
   inside = -1;
 
   constructor(private ctx: GameContext, private host: PlumeHost) {
-    for (let i = 0; i < 48; i++) this.list.push({ active: false, id: 0, kind: 0, ax: 0, ay: 0, az: 0, H: 0, W: 0, born: 0, nearUntil: 0, fin: 0, end: 0, glow: 0, seed: 0, lx: 0, lz: 0, alpha: 0, source: '', tint: -1 });
+    for (let i = 0; i < 48; i++) this.list.push({ active: false, id: 0, kind: 0, ax: 0, ay: 0, az: 0, H: 0, W: 0, toH: 0, toW: 0, late: 0, born: 0, nearUntil: 0, fin: 0, end: 0, glow: 0, seed: 0, lx: 0, lz: 0, alpha: 0, source: '', tint: -1 });
   }
 
   init(): void {
@@ -495,12 +506,12 @@ export class FarPlumes {
     for (const q of this.list) {
       if (!q.active) continue;
       if (group(q.kind) !== group(kid) || len2(q.ax - ax, q.az - az) > mergeR) continue;
-      const big = Math.max(q.H, H), small = Math.min(q.H, H);
+      const big = Math.max(q.toH, H), small = Math.min(q.toH, H);
       if (kid !== 3) {
-        q.H = Math.min(K.hMax, big + 0.08 * small);
+        q.toH = Math.min(K.hMax, big + 0.08 * small);
         if (q.kind === 3) q.kind = kid; // a glow patch gets its column
       }
-      q.W = Math.min(PLUMES.kinds[kindName(q.kind)].wMax, Math.max(q.W, W) + 0.05 * Math.min(q.W, W));
+      q.toW = Math.min(PLUMES.kinds[kindName(q.kind)].wMax, Math.max(q.toW, W) + 0.05 * Math.min(q.toW, W));
       q.glow = Math.max(q.glow, glow);
       if (o.tint !== undefined) q.tint = o.tint === 'rainbow' ? -2 : o.tint & 0xffffff;
       q.nearUntil = now + PLUMES.nearHold;
@@ -535,8 +546,9 @@ export class FarPlumes {
     slot.ax = ax;
     slot.ay = ay;
     slot.az = az;
-    slot.H = H;
-    slot.W = W;
+    slot.H = slot.toH = H;
+    slot.W = slot.toW = W;
+    slot.late = 0;
     slot.born = now;
     slot.fin = now;
     slot.nearUntil = now + PLUMES.nearHold;
@@ -564,8 +576,23 @@ export class FarPlumes {
       n++;
     }
     this.inside = -1;
+    this.tint = 0;
+    this.soot.set(0);
     this.write();
     return n;
+  }
+
+  /** Film switch (`plumes tint on|off`): the soot tint inside a column. Off = gone from the next frame. */
+  setTint(on: boolean): void {
+    PLUMES.soot.on = on;
+    if (on) return;
+    this.tint = 0;
+    this.soot.set(0);
+  }
+
+  /** The soot tint over the frame now (0..1). */
+  get tintAmount(): number {
+    return this.tint;
   }
 
   /** Remove one plume by id. */
@@ -589,7 +616,7 @@ export class FarPlumes {
     const out: PlumeInfo[] = [];
     const now = this.clock;
     for (const q of this.list) if (q.active) out.push({
-      id: q.id, kind: kindName(q.kind), x: q.ax, z: q.az, y: q.ay, height: Math.round(q.H), width: Math.round(q.W),
+      id: q.id, kind: kindName(q.kind), x: q.ax, z: q.az, y: q.ay, height: Math.round(q.toH), width: Math.round(q.toW),
       age: Math.round(now - q.born), left: Math.round(q.end - now), alpha: Math.round(q.alpha * 100) / 100, source: q.source,
     });
     return out;
@@ -626,6 +653,7 @@ export class FarPlumes {
     const now = this.clock;
     const P = PLUMES;
     const kLean = 1 - Math.exp(-dt * 0.25);
+    const kSize = 1 - Math.exp(-dt * 0.4);
     const w = GLOBAL_UNIFORMS.uWind.value;
     for (const q of this.list) {
       if (!q.active) continue;
@@ -636,6 +664,9 @@ export class FarPlumes {
       const fi = Math.min(1, Math.max(0, (now - q.fin) / P.fadeIn));
       const fo = Math.min(1, Math.max(0, (q.end - now) / P.fadeOut));
       q.alpha = fi * fo;
+      q.H += (q.toH - q.H) * kSize;
+      q.W += (q.toW - q.W) * kSize;
+      q.late = clamp(q.late + (now >= q.nearUntil ? dt / 20 : -dt / 6), 0, 1);
       const H = this.heightOf(q, now);
       const lk = q.kind === 1 ? 0.35 : 1; // a 3 km mushroom leans less (its stem is a pillar of fire)
       const tx = clamp(w.x * P.lean, -P.maxLean, P.maxLean) * H * lk, tz = clamp(w.z * P.lean, -P.maxLean, P.maxLean) * H * lk;
@@ -647,7 +678,6 @@ export class FarPlumes {
     this.nearFade.value.set(P.nearFade[0], P.nearFade[1]);
     this.fogScale.value = P.fogScale;
     this.extras(dt);
-    this.soot.update(this.ctx.engine.realDt ?? dt);
   }
 
   private heightOf(q: Plume, now: number): number {
@@ -655,6 +685,32 @@ export class FarPlumes {
     const climb = q.kind === 1 ? 25 : PLUMES.climb;
     const g = Math.sqrt(Math.min(1, Math.max(0, (now - q.born) / climb)));
     return q.H * (0.25 + 0.75 * g);
+  }
+
+  /**
+   * How much VISIBLE smoke of this column surrounds a point (ABSOLUTE x / z), 0..1, smooth in every input: its opacity ×
+   * how deep inside the shader's profile × whether its walls are drawn at all from in here (the near fade hides walls
+   * closer than nearFade / nearLate, so a column narrower than that is invisible from inside: no tint).
+   */
+  private density(q: Plume, ax: number, y: number, az: number, now: number): number {
+    const H = this.heightOf(q, now);
+    const h = (y - q.ay) / Math.max(1, H);
+    if (h <= 0.03 || h >= 1 || q.alpha <= 0) return 0;
+    const lean = Math.pow(h, 1.5);
+    const d = len2(ax - (q.ax + q.lx * lean), az - (q.az + q.lz * lean));
+    const top = q.W * 0.5 * (0.4 + 0.6 * (H / Math.max(1, q.H)));
+    const mush = q.kind === 1;
+    const rb = mush ? q.W * 0.12 : q.kind === 2 ? q.W * 0.4 : q.W * 0.24;
+    let r: number;
+    if (mush) {
+      const stem = rb + (top * 0.16 - rb) * smooth(0, 0.5, h);
+      r = stem + (top - stem) * smooth(0.58, 0.8, h);
+    } else r = rb + (top - rb) * Math.pow(h, 0.62);
+    if (d >= r) return 0;
+    const NF = PLUMES.nearFade, NL = PLUMES.nearLate;
+    const seen = smooth(NF[0] + (NL[0] - NF[0]) * q.late, NF[1] + (NL[1] - NF[1]) * q.late, r);
+    const ends = smooth(0.03, 0.14, h) * (1 - smooth(mush ? 0.85 : 0.74, mush ? 1 : 0.95, h));
+    return q.alpha * seen * ends * (1 - smooth(0.55, 1, d / Math.max(1, r)));
   }
 
   /** Writes the instance buffers (≤ 48 columns + glows). */
@@ -695,7 +751,7 @@ export class FarPlumes {
         C[k + 1] = q.lz;
         C[k + 2] = q.kind;
         C[k + 3] = hot;
-        const late = Math.min(1, Math.max(0, (now - q.nearUntil) / 20));
+        const late = q.late;
         D[n * 4] = NF[0] + (NL[0] - NF[0]) * late;
         D[n * 4 + 1] = NF[1] + (NL[1] - NF[1]) * late;
         D[n * 4 + 2] = q.tint;
@@ -744,30 +800,31 @@ export class FarPlumes {
     const night = GLOBAL_UNIFORMS.uNight.value;
     const E = PLUMES.embers, A = PLUMES.ash;
     // ── flying through a column: soot tint + turbulence ──
-    let inside = -1;
+    const S = PLUMES.soot;
+    let dens = 0, who = -1;
     for (const q of this.list) {
-      if (!q.active || q.kind === 3 || q.alpha < 0.3) continue;
-      const H = this.heightOf(q, now);
-      const h = (_cam.y - q.ay) / Math.max(1, H);
-      if (h < 0.05 || h > 1) continue;
-      const lean = Math.pow(h, 1.5);
-      const dx = cax - (q.ax + q.lx * lean), dz = caz - (q.az + q.lz * lean);
-      const rb = q.kind === 1 ? q.W * 0.12 : q.kind === 2 ? q.W * 0.4 : q.W * 0.24;
-      const r = q.kind === 1 ? (h > 0.6 ? q.W * 0.5 : rb * 0.6) : rb + (q.W * 0.5 - rb) * Math.pow(h, 0.62);
-      if (dx * dx + dz * dz < r * r * 0.7) {
-        inside = q.id;
-        break;
+      if (!q.active || q.kind === 3) continue;
+      const k = this.density(q, cax, _cam.y, caz, now);
+      if (k > dens) {
+        dens = k;
+        who = q.id;
       }
     }
+    // the tint chases the density in real time: camera cuts, merges and plumes ending never switch it in one frame
+    const goal = S.on ? S.tint * dens : 0;
+    const rdt = Math.min(0.05, Math.max(0, this.ctx.engine.realDt ?? dt));
+    this.tint += (goal - this.tint) * (1 - Math.exp(-rdt / Math.max(0.05, goal > this.tint ? S.easeIn : S.easeOut)));
+    if (goal === 0 && this.tint < 0.004) this.tint = 0;
+    this.soot.set(this.tint, 0.035, 0.03, 0.028);
+    // inside (hysteresis: in at 0.3, out at 0.1) → turbulence
+    const inside = dens > (this.inside >= 0 ? 0.1 : 0.3) ? who : -1;
     if (inside >= 0) {
       this.sootCool -= dt;
-      if (this.inside !== inside || this.sootCool <= 0) {
+      if (this.inside < 0 || this.sootCool <= 0) {
         this.sootCool = 0.9;
-        if (this.inside !== inside) this.stats.flownThrough++;
-        const S = PLUMES.soot;
-        this.soot.trigger(S.tint, 0.15, 0.6, 0.6, 0.035, 0.03, 0.028);
+        if (this.inside < 0) this.stats.flownThrough++;
         try {
-          this.ctx.cameraRig.blastShake?.(S.trauma, 1, 0);
+          this.ctx.cameraRig.blastShake?.(S.trauma * dens, 1, 0);
         } catch {
           /* camera without the F01 hook */
         }
@@ -880,6 +937,11 @@ export class FarPlumes {
 
 function clamp(v: number, a: number, b: number): number {
   return v < a ? a : v > b ? b : v;
+}
+
+function smooth(a: number, b: number, v: number): number {
+  const t = clamp((v - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
 }
 
 /** Merge groups: smoke and fire glows share one (a burning area under its column); the rest merge with their own kind. */

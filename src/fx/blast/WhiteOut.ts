@@ -113,6 +113,14 @@ export class WhiteOut {
     this.mesh.visible = a > 0.003 || this.warm > 0;
   }
 
+  /** Drive the coverage by hand (0..1, no envelope: the caller eases it and does NOT call update()). 0 = 0 draws. */
+  set(amount: number, r = 1, g = 0.97, b = 0.92): void {
+    this.amount = amount;
+    this.mat.uniforms.uAmount.value = amount;
+    this.mesh.visible = amount > 0.003;
+    if (amount > 0) (this.mat.uniforms.uColor.value as THREE.Color).setRGB(r, g, b);
+  }
+
   clear(): void {
     this.t = -1;
     this.amount = 0;
