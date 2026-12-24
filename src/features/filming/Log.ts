@@ -35,7 +35,7 @@ export interface FilmEvent {
   type: string;
   subject: { id: string; kind: string } | null;
   part: string | null;
-  where: { x: number; y: number; z: number; screen: [number, number] | null };
+  where: { x: number; y: number; z: number; screen: [number, number] | null; cams?: Record<string, [number, number] | null> };
   /** Metres from the camera in the frame that first shows it. */
   dist?: number;
   size: number;
@@ -57,7 +57,7 @@ export interface FilmFlag {
   t: number;
   kind: 'aircraft_structure' | 'person_left_aircraft' | 'person_hit';
   what: string;
-  where: { x: number; y: number; z: number; screen: [number, number] | null };
+  where: { x: number; y: number; z: number; screen: [number, number] | null; cams?: Record<string, [number, number] | null> };
 }
 
 interface Pending {
@@ -429,6 +429,9 @@ export class FilmLog {
       _v.copy(p.local).project(cam);
       const inFront = _v.z > -1 && _v.z < 1;
       if (inFront && Math.abs(_v.x) <= 1 && Math.abs(_v.y) <= 1) out.where.screen = [Math.round((_v.x * 0.5 + 0.5) * W), Math.round((0.5 - _v.y * 0.5) * H)];
+      // T2 hook (FR-0028): the same point in each extra film camera's frame (`cams add …`), null = not in that picture
+      const cams = this.ctx.features.multicam?.project(p.local, W, H);
+      if (cams) out.where.cams = cams;
       if ('type' in out && out.subject) {
         const s = [...this.subjects.values()].find((q) => q.id === out.subject!.id);
         if (s && s.destroyedFrame !== null && s.destroyedFrame < 0 && frame >= 0) s.destroyedFrame = frame;

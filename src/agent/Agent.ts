@@ -296,6 +296,13 @@ export class Agent implements IAgent, ICommands {
           })();
         },
         /**
+         * T2 hook (FR-0028) · extra film cameras (`cams add <name> <camera>`): cams() = the ones with a picture
+         * ({ name, kind, spec, moves }); shots() = the tick frame() / advance() just played, drawn once more per camera
+         * → { name: JPEG data URL }. Nothing is stepped: no update, no physics, no sound.
+         */
+        cams: () => ctx.features.multicam?.info() ?? [],
+        shots: (quality = 0.94): Record<string, string> => ctx.features.multicam?.shots(quality) ?? {},
+        /**
          * FR-0009 · the recorder's --fast-preroll: up to n steps of dt s without drawing (one frame per game second), for about
          * budgetMs real ms → { done, waitedMs, ms }; call again for the rest. waiting() = 0 | 1 catching up | 2 loading.
          */
@@ -2144,6 +2151,7 @@ TIME     freeze · go · run <s> (advance then freeze) · slowmo <scale> <s> · 
 UI       rec on|off (recording mode: buttons tiny in one corner) · panel on|off · menu
 TEXT     gca.state() = this view · gca.json() = the same as data · the FORECAST is a ghost copy of the real physics run ahead
 FILM     gca.film.start() · gca.film.frame(1/30) → JPEG of exactly 1/30 s later · gca.film.advance(n, dt) · gca.film.stop()
+         cams add <name> <camera> = extra film cameras · gca.film.cams() · gca.film.shots() → the same tick from each of them
 DOCS     /endpoint.md (how to play + make videos) · /endpoint/film.mjs (recorder: node film.mjs --scene "…")
 RECIPES  (add "rec on;" first for clean footage)
   night tree-skim split   night; fly jumbo agl 22 speed 150; wait 6; pitch up 2; wait 2; split; wait 6; replay

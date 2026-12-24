@@ -53,7 +53,13 @@
  * · <name>.events.json (every visible event on its exact 0-based MP4 frame, subjects, biggest, never-use flags)
  * · <name>.wav (48 kHz 16-bit stereo, exactly frames / fps long, sample-aligned: a sound triggered on frame N starts
  *   at N / fps s) · <name>.sfx.wav (the same without engine loops / ambience beds). --dry writes all but the MP4.
- * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "missing", "error"}.
+ * MULTI-CAMERA TAKES (recorder v9): a scene that names extra cameras films ONE run from all of them:
+ *   cams add low freecam at 7.4 -1868 up 9 look 5 -1790 up 0 fov 48; cams add top freecam at 0 -1902 up 28 look 3 -1800 up 0 fov 46; cams add hood cam hood
+ * → <name>.mp4 (the scene's own camera) + <name>-low.mp4, <name>-top.mp4, <name>-hood.mp4 and a <name>-<cam>.sheet.jpg each;
+ * one .events.json ("cameras" + every event's place in each frame: where.cams), one .wav (heard from the scene's own camera).
+ * Every tick is simulated once and drawn once per camera. Name the cameras before frame 0 (in the preroll). Works with
+ * --dry and --batch (each shot names its own cameras). Up to 3 extra cameras.
+ * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
  * 3 = the take ran but a requested output is missing (see "missing").
@@ -67,7 +73,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 8;
+const RECORDER_VERSION = 9;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -695,6 +701,14 @@ async function captureTake(t) {
   const prerollRealS = Math.round((Date.now() - tPre) / 100) / 10;
   note(`\npreroll ${t.preroll} s of game time in ${prerollRealS} s${fast ? ` (fast: ${(i0 / fps).toFixed(1)} s of it not drawn, ${(waitedMs / 1000).toFixed(1)} s spent waiting for loading)` : ''}`);
 
+  // v9: the extra cameras the scene named (`cams add <name> <camera>`): every tick is drawn once more for each of them
+  const wantsCams = /(^|[;\n])\s*(cams|multicam|angles)\s+(add|new)\s/i.test(t.scene);
+  const hasCams = await js(`typeof gca.film.cams === 'function' && typeof gca.film.shots === 'function'`).catch(() => false);
+  const cams = hasCams ? (await js('gca.film.cams()')).filter((c) => /^[\w-]+$/.test(c.name)) : [];
+  if (wantsCams && !hasCams) missing.cameras = 'this game build has no extra film cameras (older than endpoint v' + MIN_CAMS_VERSION + '): only the scene\'s own camera was filmed';
+  else if (wantsCams && !cams.length) missing.cameras = 'the scene names extra cameras but none had a picture at frame 0 (name them in the preroll; see the replies above)';
+  if (cams.length) note(`\ncameras main (the scene's own) + ${cams.map((c) => `${c.name} (${c.spec})`).join(' + ')}: one simulated run, ${cams.length + 1} pictures per tick`);
+
   const clock0 = await js('gca.json().t');
   const mark = hasLog ? await js('gca.film.log.mark()') : null;
   note(`\nshot 0.0 s = game clock t ${clock0.toFixed(1)} s (the text view's t, EVENTS and QUEUE use the game clock)`);
@@ -702,24 +716,48 @@ async function captureTake(t) {
   const sheetAt = new Set(Array.from({ length: 16 }, (_, k) => Math.min(total - 1, Math.round((k * (total - 1)) / 15))));
   const frames = (t.framesDir = mkdtempSync(join(tmpdir(), 'gca-film-frames-')));
   const stills = [];
+  for (const c of cams) {
+    c.dir = join(frames, c.name);
+    c.stills = [];
+    c.last = null;
+    c.repeated = 0;
+    mkdirSync(c.dir);
+  }
   const tStart = Date.now();
   for (let i = 0; i < total; i++) {
     if (strict && (i % 10 === 0 || pageErrors.length > sceneErrors0)) checkStrict(await sceneCommands(), `shot ${(i / fps).toFixed(2)} s`);
     if (i % every === 0) note(`\n===== shot ${(i / fps).toFixed(1)} s\n` + (await js('gca.state()')));
     const grab = !dry || sheetAt.has(i);
     if (grab) {
-      const data = await js(`gca.film.frame(${dt}, 0.94)`);
-      const file = join(frames, dry ? `s${String(stills.length).padStart(2, '0')}.jpg` : `f${String(i).padStart(5, '0')}.jpg`);
+      const fname = dry ? `s${String(stills.length).padStart(2, '0')}.jpg` : `f${String(i).padStart(5, '0')}.jpg`;
+      // one step of the game, then the same tick once more per extra camera (nothing moves in between)
+      const got = cams.length ? await js(`(async () => ({ main: await gca.film.frame(${dt}, 0.94), cams: gca.film.shots(0.94) }))()`) : { main: await js(`gca.film.frame(${dt}, 0.94)`), cams: {} };
+      const data = got.main;
+      const file = join(frames, fname);
       writeFileSync(file, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
       if (sheetAt.has(i)) stills.push({ file, t: i / fps });
+      for (const c of cams) {
+        const d = got.cams?.[c.name];
+        const f = join(c.dir, fname);
+        if (d) writeFileSync(f, Buffer.from(d.slice(d.indexOf(',') + 1), 'base64'));
+        else if (c.last) {
+          // the scene took this camera away (or it failed to draw): its video holds its last picture, in step with the others
+          copyFileSync(c.last, f);
+          c.repeated++;
+        } else continue;
+        c.last = f;
+        if (sheetAt.has(i)) c.stills.push({ file: f, t: i / fps });
+      }
     } else await js(`gca.film.advance(1, ${dt})`);
     await pace(0);
     if (i % 60 === 59 && !dry) {
       const el = (Date.now() - tStart) / 1000;
-      console.error(`[film] frame ${i + 1}/${total} · ${el.toFixed(0)} s · about ${((el / (i + 1)) * (total - i - 1)).toFixed(0)} s left`);
+      console.error(`[film] frame ${i + 1}/${total}${cams.length ? ` × ${cams.length + 1} cameras` : ''} · ${el.toFixed(0)} s · about ${((el / (i + 1)) * (total - i - 1)).toFixed(0)} s left`);
     }
   }
+  const shotRealS = Math.round((Date.now() - tStart) / 100) / 10;
   note(`\n===== end of the shot (shot ${seconds.toFixed(1)} s)\n` + (await js('gca.state()')));
+  for (const c of cams) if (c.repeated) note(`camera  ${c.name}: ${c.repeated} frames repeat its last picture (the scene removed it during the shot)`);
   const gameSeconds = Math.round(((await js('gca.json().t')) - clock0) * 100) / 100;
   note(`\nclock   ${gameSeconds} s of game time in ${seconds} s of film (less = slow motion in the scene)`);
   const cmdsEnd = await sceneCommands();
@@ -733,8 +771,10 @@ async function captureTake(t) {
   }
   const heldReloads = heldNavigations + (await js('window.__gcaHeld || 0').catch(() => 0)) - held0;
   if (heldReloads) note(`\nlanding the game was updated during the take: page reload held, filmed as loaded`);
-  return { ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
+  return { ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, shotRealS, cams, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
 }
+/** The first endpoint version with extra film cameras (`cams add`, gca.film.cams / shots). */
+const MIN_CAMS_VERSION = 1258;
 /** The most game seconds of `wait loaded` that get sound (cut from the .wav anyway). */
 const HOLD_SOUND_S = 40;
 /** --fast-preroll: the end of the preroll that is played drawn, at the usual pace (game seconds). */
@@ -775,20 +815,37 @@ function compareOutcome(like, now) {
 function finishTake(t, c) {
   const { fps, seconds, preroll, seed, scene, dry, missing, flag, W, H, out, sheetFile, eventsFile, wavFile, sfxFile, logFile } = t;
   const { version, build, served, url, total, prerollFrames, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors } = c;
-  // contact sheet: 16 frames across the shot
-  if (!flag('no-sheet') && ff.status === 0 && stills.length) {
+  const cams = c.cams || [];
+  const stem = out.replace(/\.mp4$/i, '');
+  // contact sheet: 16 frames across the shot (one per camera)
+  const makeSheet = (list, file, label) => {
+    if (flag('no-sheet') || ff.status !== 0 || !list.length) return;
     const sheetDir = mkdtempSync(join(tmpdir(), 'gca-film-sheet-'));
-    stills.forEach((s, k) => copyFileSync(s.file, join(sheetDir, `s${String(k).padStart(2, '0')}.jpg`)));
+    list.forEach((s, k) => copyFileSync(s.file, join(sheetDir, `s${String(k).padStart(2, '0')}.jpg`)));
     const tw = Math.round(Math.min(W, 1920) / 4 / 2) * 2;
-    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(sheetDir, 's%02d.jpg'), '-vf', `scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3', sheetFile], { encoding: 'utf8' });
+    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(sheetDir, 's%02d.jpg'), '-vf', `scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3', file], { encoding: 'utf8' });
     rmSync(sheetDir, { recursive: true, force: true });
-    if (r.status === 0) note(`\nsheet   ${sheetFile}\n        tiles left→right, top→bottom at t = ${stills.map((s) => s.t.toFixed(1)).join(', ')} s`);
-    else note('\nsheet   failed: ' + r.stderr);
+    if (r.status === 0) note(`\nsheet   ${file}${label ? ` (camera ${label})` : ''}\n        tiles left→right, top→bottom at t = ${list.map((s) => s.t.toFixed(1)).join(', ')} s`);
+    else note(`\nsheet   ${label ? `camera ${label}: ` : ''}failed: ` + r.stderr);
+  };
+  const encode = (dir, file) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
+  const tEnc = Date.now();
+  makeSheet(stills, sheetFile, cams.length ? 'main' : '');
+  for (const k of cams) {
+    k.sheetFile = `${stem}-${k.name}.sheet.jpg`;
+    k.out = `${stem}-${k.name}.mp4`;
+    makeSheet(k.stills, k.sheetFile, k.name);
   }
   if (!dry) {
-    const r = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(frames, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { encoding: 'utf8' });
+    const r = encode(frames, out);
     if (r.status !== 0 || !existsSync(out)) throw new Error('ffmpeg failed: ' + (r.stderr || r.error));
+    for (const k of cams) {
+      // a camera that never drew has no frames: its video is reported missing, the others are kept
+      const rk = k.last ? encode(k.dir, k.out) : { status: 1, stderr: 'no frames' };
+      if (rk.status !== 0 || !existsSync(k.out)) missing['video-' + k.name] = 'ffmpeg failed: ' + String(rk.stderr || rk.error).trim().split('\n')[0];
+    }
   }
+  const encodeRealS = Math.round((Date.now() - tEnc) / 100) / 10;
   if (flag('keep-frames')) note(`frames  kept in ${frames}`);
   else rmSync(frames, { recursive: true, force: true });
   t.framesDir = null;
@@ -796,10 +853,18 @@ function finishTake(t, c) {
   const written = { video: null, events: null, audio: null, sfx: null, sheet: null, log: null };
   const repeat = t.like ? compareOutcome(t.like, logData?.outcome) : null;
   if (repeat) note(`\nrepeat  ${repeat.result} as ${repeat.like}${repeat.differences.map((d) => '\n        ' + d).join('')}`);
+  const inFrame = (name) => (logData?.events || []).filter((e) => (name === 'main' ? e.where?.screen : e.where?.cams?.[name])).length;
+  const cameraList = () => [
+    { name: 'main', spec: "the scene's own camera", video: dry ? null : basename(out), sheet: existsSync(sheetFile) ? basename(sheetFile) : null, eventsInFrame: inFrame('main') },
+    ...cams.map((k) => ({
+      name: k.name, kind: k.kind, spec: k.spec, moves: k.moves || [], video: !dry && existsSync(k.out) ? basename(k.out) : null, sheet: existsSync(k.sheetFile) ? basename(k.sheetFile) : null,
+      eventsInFrame: inFrame(k.name), repeatedFrames: k.repeated || 0,
+    })),
+  ];
   if (logData) {
     const doc = {
       recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
-      seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
+      seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, shotRealSeconds: c.shotRealS, encodeRealSeconds: encodeRealS, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
       commands: logData.commands || [],
@@ -813,6 +878,8 @@ function finishTake(t, c) {
       flags: logData.flags || [],
       counts: logData.counts || {},
       outcome: logData.outcome || null, // FR-0027: what is broken at the end
+      // v9: one entry per filmed camera ("main" = the scene's own; events[].where.screen is its frame, where.cams.<name> the others')
+      cameras: cams.length ? cameraList() : null,
       repeat,
       prerollEvents: logData.prerollEvents || [],
       audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), carAlarms: audio.alarms ?? null, soundSync: flag('sound-sync') } : null,
@@ -836,17 +903,21 @@ function finishTake(t, c) {
   }
   note(`\nerrors  ${pageErrors.length ? '\n' + pageErrors.join('\n') : 'none'}`);
   if (!dry) note(`\nvideo   ${out} (${(statSync(out).size / 1e6).toFixed(1)} MB, ${seconds} s @ ${fps} fps, ${W}x${H}, rendered in ${((Date.now() - tStart) / 1000).toFixed(0)} s)`);
+  for (const k of cams) if (!dry && existsSync(k.out)) note(`video   ${k.out} (${(statSync(k.out).size / 1e6).toFixed(1)} MB, camera ${k.name}: ${k.spec}${logData ? `, ${inFrame(k.name)} of ${(logData.events || []).length} events in its frame` : ''})`);
+  note(`\ntime    shot ${c.shotRealS} s for ${total} ticks × ${cams.length + 1} camera${cams.length ? 's' : ''} · sheets + encoding ${encodeRealS} s`);
   if (Object.keys(missing).length) note(`\nmissing ${Object.entries(missing).map(([k, v]) => `${k}: ${v}`).join('\n        ')}`);
   writeFileSync(logFile, t.log.join('\n') + '\n');
   console.log(`log     ${logFile}`);
   written.log = logFile;
   if (!dry && existsSync(out)) written.video = out;
   if (existsSync(sheetFile) && !flag('no-sheet')) written.sheet = sheetFile;
-  // requested = the MP4 (not --dry), the log, and what this build supports (events; sound unless --no-audio)
-  const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio'].filter(Boolean);
+  // v9: what each extra camera left behind
+  const cameras = cams.length ? Object.fromEntries(cams.map((k) => [k.name, { video: !dry && existsSync(k.out) ? k.out : null, sheet: existsSync(k.sheetFile) && !flag('no-sheet') ? k.sheetFile : null }])) : undefined;
+  // requested = the MP4 (not --dry) of every camera, the log, and what this build supports (events; sound unless --no-audio)
+  const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio', ...cams.map((k) => !dry && !existsSync(k.out) && 'video-' + k.name)].filter(Boolean);
   for (const k of need) missing[k] ??= 'not written';
   t.code = need.length ? 3 : 0;
-  return { ok: need.length === 0, ...written, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined };
+  return { ok: need.length === 0, ...written, cameras, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined };
 }
 
 async function closeBrowser() {

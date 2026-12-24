@@ -14,8 +14,8 @@ const NAME = 'skyframe';
 
 export interface SkyFrameApi {
   readonly active: boolean;
-  /** `camera frame …` (words after "frame"). Report text ("error: …"). */
-  command(args: string[]): string;
+  /** `camera frame …` (words after "frame"). Report text ("error: …"). FR-0028: `on` = a SkyFrame of your own. */
+  command(args: string[], on?: SkyFrame): string;
   stop(): void;
 }
 
@@ -87,15 +87,18 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
     this.ctx.events.emit('toast', { text: err ? '⚠ Fly a plane first' : '🎯 Framing your plane · C = your camera', ms: 2200 });
   }
 
-  command(args: string[]): string {
-    const { cam } = this;
+  /** FR-0028: `on` = another SkyFrame than the game camera's (an extra film camera: its owner keeps it off the rig). */
+  command(args: string[], on?: SkyFrame): string {
+    const cam = on ?? this.cam;
+    const own = cam === this.cam;
     const w = args.map((a) => a.toLowerCase());
     if (w[0] === 'off' || w[0] === 'stop') {
-      const was = cam.active || this.waiting;
-      this.stop();
+      const was = cam.active || (own && this.waiting);
+      if (own) this.stop();
+      else cam.stop();
       return was ? 'camera frame: off, the game camera is back' : 'camera frame: was off';
     }
-    if (w[0] === 'status') return `camera frame: ${this.line()}`;
+    if (w[0] === 'status') return `camera frame: ${this.line(cam)}`;
     const shot: FrameShot = {};
     const want: FrameWant = { what: 'planes', n: 0 };
     let named = false;
@@ -149,22 +152,21 @@ class SkyFrameFeature implements FeatureSystem, SkyFrameApi {
       want.ids = ids;
       named = true;
     }
-    this.waiting = null;
+    if (own) this.waiting = null;
     const err = cam.start(named || !cam.active ? want : null, shot);
     if (err) {
       const f = this.ctx.features.formation;
-      if (want.what !== 'ids' && !want.me && f?.pending) {
+      if (own && want.what !== 'ids' && !want.me && f?.pending) {
         this.waiting = { want, shot, t: WAIT_S };
         return 'camera frame: the formation is on its way, the camera takes it as soon as it is in the sky';
       }
       return `error: ${err}`;
     }
-    return `camera frame: ${this.line()}`;
+    return `camera frame: ${this.line(cam)}`;
   }
 
-  private line(): string {
-    const c = this.cam;
-    if (!c.active) return this.waiting ? 'waiting for the formation' : 'off';
+  private line(c: SkyFrame = this.cam): string {
+    if (!c.active) return c === this.cam && this.waiting ? 'waiting for the formation' : 'off';
     const pc = (v: number) => `${Math.round(v * 1000) / 10} %`;
     const small = c.shownEach < 0.03 && c.count > 1;
     return (

@@ -164,6 +164,34 @@ the water end at its banks. Nothing to send. `splash clear` ends every ring wave
 bursts. `dam strength 4` makes it hold longer (bombs, jets), `dam stage 0..4` sets a look at once, `dam view` puts the camera in front of the
 wall, `dam expect standing` / `stage 2` / `broken` checks a `--strict` take. Endpoint "FR-0020 · The dam shows its damage".
 
+## 2j. Several cameras, one run: `cams add` (recorder v9)
+
+```
+cams add low freecam at 7.4 -1868 up 9 look 5 -1790 up 0 fov 48; cams add top freecam at 0 -1902 up 28 look 3 -1800 up 0 fov 46; cams add hood cam hood
+```
+Put it at the start of the scene (inside `--preroll`). The scene's own camera stays the main one; every extra camera gets its own
+video of the SAME run: each tick is simulated once and drawn once per camera, so the explosion, the debris and the timing are the same
+in every angle. Up to 3 extra cameras. Nothing changes on the command line.
+
+- **A camera** = what the scene language takes for the game camera: `freecam at … look … fov …` (fixed), `freecam track me side`
+  (rides along), `cam hood | chase | orbit | cockpit | wing`, `camera frame jets me side fill 0.6`, `here` (where the game camera is now).
+  Moves during the shot: `cams low freecam move forward 20 up 4 over 5`, `cams low freecam look 5 -1790`, `cams low fov 30`.
+- **The game's camera logic never moves them:** director cuts, crash shots, blast shake and the slow-motion lens only act on the main
+  camera. Slow motion itself is the run's time, so it shows in every video.
+- **Outputs:** `<name>.mp4` + `<name>.sheet.jpg` (main), `<name>-<cam>.mp4` + `<name>-<cam>.sheet.jpg` per camera, ONE
+  `<name>.events.json`, ONE `<name>.wav` / `.sfx.wav` (heard from the main camera; it fits every angle, the frames are the same).
+  `--dry` = the sheets without the MP4s. `--batch`: each shot names its own cameras. Result line: `"cameras": { "low": { "video", "sheet" } }`;
+  a camera video that could not be written = `missing["video-low"]`, exit 3.
+- **Which angle has the hit:** `events.json` `cameras[]` = `{ name, spec, video, sheet, eventsInFrame }` (first entry `main`); each event's
+  `where.screen` is its pixel in the main frame and `where.cams.low` its pixel in camera `low` (`null` = not in that picture).
+- **Rehearse the framing live:** `cams view low` makes the game camera look through `low` (`cams view off` ends it), `cams list` says
+  where each camera is.
+- **Limits:** keep the extra cameras within a few hundred metres of the action (detail exists around the player and the main camera);
+  no heat shimmer / god rays / turbo blur and no camera shake in the extra pictures; `dist` / `boomT` and the sound are the main camera's.
+  A camera added after frame 0 is not filmed; one removed during the shot holds its last picture.
+- **Cost:** see §8 (4 cameras = one take's load, preroll and simulation, four times the drawing).
+  Endpoint "FR-0028 · Multi-camera takes".
+
 ## 3. `<name>.events.json`
 
 ```json
@@ -207,7 +235,8 @@ Event fields:
   world things `<kind>-N` (`vehicle-1`, `building-2`…), the player's car `car-1`. `null` = nothing in particular.
 - `part`: `engine1` / `wingR2` / `tailplaneR` / `fuselageCenter` / `cockpit`… (planes), `bumperF:hang` (car).
 - `where`: absolute world position (m) + `screen` `[x, y]` in pixels of the output frame (top-left origin) when the
-  point is inside the frame, else `null`. `dist` = metres from the camera.
+  point is inside the frame, else `null`. `dist` = metres from the camera. With extra cameras (§2j) also
+  `cams`: `{ "low": [x, y] | null, … }` = the same point in each extra camera's frame; top level `cameras` lists them.
 - `size`: **about the radius in metres of what you see** (fireball radius for blasts, 8 for a bolt / 16 a superbolt,
   4 for a torn part, 8 + pieces for a breakup, the bounding radius of a destroyed thing). Compare within a take.
 - `cause`: the scene command that set it off when it ran in that step (`engine 2`, `bombs 10`), else the game's

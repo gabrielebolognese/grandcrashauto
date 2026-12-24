@@ -68,6 +68,8 @@ const REBASE = 4096;
 const POOLS: InstancedPool[] = [];
 let poolIds = 0;
 let frameNo = 0;
+/** T2 hook (FR-0028): several cameras film one tick: every render refills the distance bands for ITS camera. */
+export const poolTick = { everyRender: false };
 
 /** Engine.render: flush uploads, refill distance bands (every N frames, staggered), re-base far pools. */
 export function tickPools(camera: THREE.Camera): void {
@@ -528,7 +530,7 @@ export class InstancedPool {
       b.mesh.visible = b.mesh.count > 0; // an instanced draw of 0 instances is still a draw call
       return;
     }
-    if (this.refillNow || (frame + this.id) % every === 0) this.refill(camera);
+    if (this.refillNow || poolTick.everyRender || (frame + this.id) % every === 0) this.refill(camera);
     for (let b = 0; b < this.bands.length; b++) {
       const band = this.bands[b];
       this.flush(band);

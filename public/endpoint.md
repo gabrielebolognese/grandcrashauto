@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1257 · 2026-12-24
+Endpoint version: 1258 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -515,6 +515,10 @@ KEYS    …
 - `.wav` + `.sfx.wav` (v1213+): the game's own sound, 48 kHz 16-bit stereo, exactly as long as the video and
   sample-aligned (a sound triggered on frame N starts at N / fps s), rendered offline frame by frame. No music,
   UI sounds, voices or car alarms unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
+- **Several cameras, one run** (recorder v9): a scene that names extra cameras (`cams add low freecam at … look …; cams add hood cam hood`)
+  also gets `<name>-<cam>.mp4` and `<name>-<cam>.sheet.jpg` per camera, frame for frame in step with the main video; one
+  `.events.json` (`cameras`, and each event's place in every frame: `where.cams.<cam>`), one `.wav`. The last line gains
+  `"cameras": { "<cam>": { "video", "sheet" } }`. See "FR-0028 · Multi-camera takes".
 - Also with `--dry` (all but the MP4). The last stdout line is one JSON object with every output path:
   `{"ok":true,"video":…,"events":…,"audio":…,"sfx":…,"sheet":…,"log":…}`. Exit 0 = every requested file written,
   1 = setup / load failure, 2 = `--strict` stopped the take, 3 = an output is missing. With `--batch`: one such line per
@@ -542,6 +546,7 @@ Details: "FR-0005 · Takes survive landings".
 | "no gca.film (older than the recorder)" | the site hasn't redeployed yet. Wait a few minutes, or ask the user |
 | "ffmpeg not found" / "no Chrome / Edge found" | install it, or pass `--chrome` |
 | the first frame looks odd (camera still swinging in) | `--preroll 1.5` |
+| three angles of one crash end differently | they were three takes. Name extra cameras in ONE scene (`cams add <name> <camera>`, FR-0028): one run, one video per camera |
 | a take differs from the rehearsal | use the same `--seed` for both, `wait loaded` after a `teleport`, and `--like <rehearsal>.events.json` to see what ended differently. Small details (debris, fire) always vary. Always judge the real take by its own `.sheet.jpg` |
 
 ## 11. Known limits
@@ -5867,6 +5872,88 @@ Filmable scene (five cruise missiles on the Vertigo parking garage). First with 
 `--fps 30 --out g.mp4 --like g-dry.events.json`, both `--local --vertical --strict --seed 7 --fast-preroll --preroll 6 --seconds 20`:
 ```
 director off; autoslowmo off; day; weather clear; teleport parking-vertigo-street; wait loaded; wait 2; strike cruise vertigo count 5; wait 12; outcome
+```
+
+### FR-0028 · Multi-camera takes (one run, up to 4 angles)
+
+**`cams add <name> <camera>`** names an extra film camera. The recorder then films **one** run of the scene from the scene's own camera
+and from every extra camera at the same time: the same explosion, the same debris, the same timing in every video. No second take, no
+second page load, no second preroll.
+
+```
+cams add low freecam at 7.4 -1868 up 9 look 5 -1790 up 0 fov 48; cams add top freecam at 0 -1902 up 28 look 3 -1800 up 0 fov 46; cams add hood cam hood
+```
+The scene's own camera (whatever the scene does with `cam …`, `freecam …`, `camera frame …`, the director) stays the main one.
+
+| Command | Effect |
+|---|---|
+| `cams add <name> <camera>` | a new extra camera (the same name again replaces it). Name: a short word (`low`, `top`, `hood2`); `main` is the scene's own camera. Up to 3 extra |
+| `cams <name> <camera or move>` | change one during the shot: `cams low freecam move forward 20 up 4 over 5` · `cams low freecam look 5 -1790` · `cams low fov 30` · `cams hood cam chase` |
+| `cams remove <name>` · `cams clear` | take one away · all of them |
+| `cams list` | every camera: its spec, what it shows, where it is, its lens |
+| `cams view <name>` · `cams view off` | live play: the game camera looks through that camera (to check a framing by eye) · its own picture again |
+
+**`<camera>` is the scene language you already use for the game camera:**
+
+| Spec | Camera |
+|---|---|
+| `freecam at X Z up H look X Z up H fov F [roll D]` | a fixed camera (every point form of `freecam` works: `X Y Z`, `ahead 40`, `me`, a place name) |
+| `freecam move forward N [up N] [right N] over S` · `freecam move dx dy dz over S` | on a camera that exists: a move over S seconds of film |
+| `freecam look X Z` · `freecam look me` | turn it to a point |
+| `freecam track me side dist 8 up 2 [over S]` | it rides beside / behind / in front of what you control (`side left behind front low`), `freecam track off` = it stops there |
+| `cam hood` · `cam chase` · `cam orbit` | on the car: the hood camera, the chase camera, a slow orbit (`spin 8` degrees per second) |
+| `cam cockpit` · `cam wing` · `cam chase` · `cam orbit` | on the plane you fly: the pilot's eye, the wing camera, behind it, a slow orbit. Options: `fov F`, `dist D`, `up H` |
+| `camera frame jets me side fill 0.6 spin 6` | the formation camera (FR-0016), every option of `camera frame` |
+| `here` | a fixed camera exactly where the game camera is now (`here fov 30` = with another lens) |
+
+- `freecam`, `cam` and `camera` may be left out: `cams add low at 7 -1868 up 9 look 5 -1790`, `cams add hood hood`.
+- A view camera follows what you control at that moment: `cam hood` shows the hood in the car and falls back to a chase view in a plane;
+  `cam cockpit` in a car is the hood camera. After a crash a hood camera becomes a chase view of the wreck.
+- **Nothing the game camera does moves an extra camera:** no director cut, no crash or death shot, no blast shake, no slow-motion lens,
+  no `freecam` of the scene. `autoslowmo` and `slowmo` change time for every camera alike (it is one run).
+- Name the cameras **before frame 0** (at the start of the scene, inside `--preroll`): the recorder films the cameras that have a picture
+  at frame 0. A camera removed during the shot holds its last picture to the end.
+
+**In the recorder** (v9, fetch `film.mjs` again if you keep a copy): nothing to add to the command line.
+
+```
+node film.mjs --local --vertical --seconds 15 --preroll 4 --strict --seed 7 --no-open --name crash --scene-file crash.scene
+```
+| File | What |
+|---|---|
+| `crash.mp4` · `crash.sheet.jpg` | the scene's own camera ("main") |
+| `crash-low.mp4` · `crash-top.mp4` · `crash-hood.mp4` | one video per extra camera, frame for frame in step with the main one |
+| `crash-low.sheet.jpg` … | one contact sheet per camera (same 16 moments) |
+| `crash.events.json` | one for all: `cameras` = `[{ name, spec, video, sheet, eventsInFrame }]`; every event has `where.screen` (its place in the main frame) and `where.cams.<name>` (its place in that camera's frame, `null` = not in its picture) |
+| `crash.wav` · `crash.sfx.wav` | one sound track, heard from the main camera: it fits every angle (same frames) |
+
+- `--dry` writes everything but the MP4s: one contact sheet per camera, so a rehearsal shows which angle works.
+- `--batch`: each shot names its own cameras (the reset between shots removes them).
+- The last stdout line has `"cameras": { "low": { "video", "sheet" }, … }`; a missing camera video is `missing["video-low"]` and exit 3.
+- **Picking the angle:** `cameras[].eventsInFrame` counts the events each camera has in its frame; `events[].where.cams.low` tells
+  whether the hit you want is inside that picture and where.
+
+**What it costs:** each tick is simulated once and drawn once per camera, so a take with 4 cameras takes about as long as its drawing
+times 4, not 4 takes (no extra load, preroll or simulation). Measured times: `docs/FILMING.md` §8.
+
+**Limits**
+- Detail follows the player and the game camera, as always: ground, props, people and traffic exist around what you control. Keep the
+  extra cameras within a few hundred metres of the action. A camera kilometres away sees coarse land.
+- Rain / snow, the ocean surface and the sky follow each camera. The sun's shadows are the ones around the main camera.
+- Screen effects made for the main picture are not drawn in the extra ones: heat shimmer over blasts, god rays, the turbo blur. They have
+  no camera shake either (a tripod).
+- The sound is the main camera's (distance, direction). `events[].dist` and `boomT` are for the main camera too.
+- All cameras share the frame size of the take (`--vertical` = all vertical).
+
+Check in a script: `gca.json().features.multicam` = `{ n, view, filming, drawn, ms, cams: [{ name, kind, spec, shows, ok, at, heading, fov }] }`
+(`ok` = it has a picture, `ms` = the last extra-camera pass). In a page: `gca.film.cams()` (the cameras the recorder films) and
+`gca.film.shots()` (the tick just played, drawn once more per camera → `{ name: JPEG data URL }`; it steps nothing).
+
+God menu: World → Camera → *Leave a film camera here (extra angle)* · *Look through an extra camera* · *Remove the extra cameras*.
+
+Filmable scene, three battle tanks bombed in open country and seen from four sides, `--vertical --preroll 6 --seconds 12`:
+```
+director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait loaded; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; cams add low freecam at 2618 -2676 up 1.5 look 2600 -2660 up 2 fov 40; cams add top freecam at 2600 -2640 up 60 look 2600 -2660 fov 40; cams add far freecam at 2500 -2720 up 18 look 2600 -2660 fov 20; wait 1.5; bombs 10 on spawned; wait 4; cams low freecam move back 12 up 5 over 4
 ```
 
 ### G01 · God menu
@@ -16746,6 +16833,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1258 · 2026-12-24:** Multi-camera takes: 'cams add low freecam at 7.4 -1868 up 9 look 5 -1790 fov 48; cams add hood cam hood' names extra film cameras and the recorder (v9) films ONE run from all of them: <name>-<cam>.mp4 + a contact sheet per camera, one events.json (each event's place in every frame), one WAV. Live: god menu World > Camera > Leave a film camera here / Look through an extra camera, or 'cams view low'.
 
 - **v1257 · 2026-12-24:** FR-0027 example scene now fires 5 cruise missiles at the Vertigo garage (strike cruise vertigo count 5): rehearse it with --dry --fps 10 --seed 7, then film with --seed 7 --like <rehearsal>.events.json.
 
