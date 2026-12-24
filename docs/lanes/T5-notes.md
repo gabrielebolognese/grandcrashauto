@@ -1609,3 +1609,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `heldFrames`, spare sound frames in `Audio.filmAudioHold`).
 - **Horizon ring vs modifiers** (FR-0010): `HorizonRing.changed()` + `modsTouchRing` (gen/mods.ts): modifiers ≥ 150 m wide and ≥ 20 m high
   beyond the tiles rebuild the ring 0.7 s after the last one (≤ 4 s while they keep coming); the old ring stays drawn.
+- **FR-0011 `film normalworld on`** (`src/features/normalworld/`, command `film`, god item World → Filming): keeps fantasy scenery out
+  of the picture. Objects: top-level scene children whose `userData.owner` / `perfOwner` (or the part before its first dot) is in
+  `OWNERS`, or whose name matches `NAMES`, get `visible = false` in `scene.onBeforeRender` and back in `onAfterRender` (installed at the
+  first `on`; no feature sees it). **A new far fantasy feature: add its owner to `OWNERS`.** Never list an owner that holds a light
+  (hiding a light recompiles every shader). Giants + landmarks: `Giants.setFilmHidden` (no colliders either), landmarks are not discovered
+  while it is on. Land: `src/terrain/normalWorld.ts`, a vertex-shader block in the terrain ground material (tiles + ring): 12 discs sink
+  far islands with a peak (home volcano 10.5–15.5 km SW = the "pale mountain"), land beyond 6.5–11 km folds under 60 + 80 m. Heights for
+  physics / roads unchanged, so roads on far mountains can float a little (they are drawn to ~7.4 km, where the fold has barely begun).
+  Checked: the logic in node with a fake ctx, the assembled GLSL, one smoke run (game boots and draws, no shader error; the screenshot
+  timed out on the busy machine). NOT seen yet: a picture with the switch on. Look at the horizon where the volcano was first.

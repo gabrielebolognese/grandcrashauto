@@ -108,6 +108,12 @@ after every `teleport` / `spawn` / `freecam` / `eruption raise`, before frame 0.
 stops); `wait loaded max 300` waits longer, `wait loaded 2000` asks for less. Start moving things after it: the game clock runs
 on while it holds. Endpoint "FR-0010 · Wait until the world is loaded".
 
+## 2d. Only the normal city: `film normalworld on`
+
+First command of a normal-city scene: no landmarks (arches, masts), discovery beams, wonders, volcano island or far mountains in the
+picture for the whole take. Only the drawing changes. `film normalworld list` names what is drawn, `hide <name>` / `show <name>` adjust
+it. `--batch` turns it off between shots: put it in every scene file. Endpoint "FR-0011 · Normal world only".
+
 ## 3. `<name>.events.json`
 
 ```json

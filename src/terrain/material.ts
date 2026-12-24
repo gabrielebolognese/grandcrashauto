@@ -4,6 +4,7 @@ import { GLOBAL_UNIFORMS } from '../core/uniforms';
 import type { GameContext } from '../game/contracts';
 import { NEON_GRID_BRANCH, NEON_GRID_PARS, NEON_UNIFORMS } from './neon/shader'; // T4 hook (B23): the neon grid ground
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS, updateHorizonUniforms } from './horizon';
+import { NORMAL_WORLD_UNIFORMS, NW_VERT, NW_VERT_PARS } from './normalWorld';
 import { GLSL_GLOW_RIPPLES, WATER_RIPPLES } from '../world/env/waterColors';
 import { patchBiolumWater } from '../world/env/biolumWater'; // T7 hook (F18-b)
 import { SKY_UNIFORMS } from '../world/env/shaders'; // B11: the mirror reflects the analytic sky
@@ -147,7 +148,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
   } catch (err) {
     console.warn('[terrain] env.patchMaterial failed', err);
   }
-  chain(mat, 'terrain-ground-v7', (shader) => {
+  chain(mat, 'terrain-ground-v8', (shader) => {
     const G = GLOBAL_UNIFORMS;
     // B11 mirror: the sky's uniform objects (shared, written by the environment) + the reflection / crater inputs
     for (const k of MIRROR_SKY_KEYS) shader.uniforms[k] = SKY_UNIFORMS[k];
@@ -163,6 +164,7 @@ export function createTerrainMaterial(ctx: GameContext): THREE.MeshStandardMater
     shader.uniforms.uTSquash = TERRAIN_UNIFORMS.uTSquash;
     shader.uniforms.uHHaze = TERRAIN_UNIFORMS.uHHaze;
     shader.uniforms.uTSnowJitter = TERRAIN_UNIFORMS.uTSnowJitter;
+    Object.assign(shader.uniforms, NORMAL_WORLD_UNIFORMS); // T5 hook (FR-0011): `film normalworld` sinks / flattens far fantasy land
     Object.assign(shader.uniforms, NEON_UNIFORMS); // T4 hook (B23): beat, drop ripple, burn mask of the grid style
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -175,7 +177,7 @@ uniform float uSnow;
 uniform float uTSnowJitter;
 uniform vec4 uTHaze;
 uniform vec4 uHHaze;
-${FAR_SQUASH_PARS}
+${FAR_SQUASH_PARS}${NW_VERT_PARS}
 varying float vSnowAmt;
 flat varying float vStyle;
 varying float vStyleW;
@@ -187,7 +189,8 @@ varying float vSnowOff;`,
 #if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )
   vColor.rgb = vColor.rgb * (vColor.rgb * (vColor.rgb * 0.305306011 + 0.682171111) + 0.012522878);
 #endif`,
-      );
+      )
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + NW_VERT); // T5 hook (FR-0011)
     addHaze(
       shader,
       /* glsl */ `
@@ -200,7 +203,7 @@ varying float vSnowOff;`,
   vSnowOff = lineOff;
   // W03 ground style (flat: a border triangle takes one style; its weight fades the effect toward the border)
   vStyle = floor(aStyle.x * 255.0 + 0.5);
-  vStyleW = aStyle.y;
+  vStyleW = aStyle.y * (1.0 - nwK);
   // W04 FAR_SQUASH (src/terrain/horizon.ts). Without the horizon ring the ocean isn't squashed: keep sea-bed vertices
   // where they are (hidden behind it); with it the ocean squashes alike, so everything does (depth order kept).
   if (uTHaze.z > 0.5 && vTDist > uTSquash.x && (vTWorld.y > -0.8 || uHHaze.w > 0.5)) {

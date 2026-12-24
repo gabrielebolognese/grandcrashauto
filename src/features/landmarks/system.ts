@@ -289,7 +289,7 @@ export class LandmarksSystem implements FeatureSystem {
     if (!G || !this.ctx.game || !this.ctx.origin) return;
     const p = this.playerAbs();
     const sites = G.extraSites();
-    const driving = this.ctx.game.state === 'driving';
+    const driving = this.ctx.game.state === 'driving' && !this.ctx.features.normalworld?.on; // T5 hook (FR-0011): hidden = not discovered
     const lmAgl = p.y;
     for (let k = 0; k < sites.length; k++) {
       const v = sites[k];

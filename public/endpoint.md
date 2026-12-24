@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1236 · 2026-12-24
+Endpoint version: 1237 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -192,6 +192,8 @@ the 3D view directly, so its videos never contain any buttons.
 - `wait N` delays **everything after it** by N seconds of game time. Waits add up.
 - `wait loaded [radius]` holds everything after it until the ground, roads, sites, far land and spawned things around you are there, and
   replies when they are (see "FR-0010 · Wait until the world is loaded"). Use it instead of a guessed `wait` after a teleport or spawn.
+- `film normalworld on` keeps landmarks, discovery beams, wonders, the volcano island and far mountains out of the picture for the whole
+  take: only the normal city is filmed (see "FR-0011 · Normal world only").
 - Commands before the first `wait` run immediately.
 - Numbers are metres, seconds and m/s.
 - `gca.help()` prints the in-game version of this list.
@@ -5353,6 +5355,44 @@ JS: `await gca.do('…; wait loaded')` in live play ends when it is ready · `gc
 Filmable scene, `--local --vertical --fast-preroll --preroll 5 --seconds 10` (a launch with the pad standing from frame 0):
 ```
 director off; autoslowmo off; day; weather clear; rocket go; wait loaded; rocket reset; wait 1; rocket launch
+```
+
+### FR-0011 · Normal world only (no fantasy scenery in the shot)
+
+**`film normalworld on`** keeps everything that is not the normal city out of the picture, for the whole take. Put it first in the scene:
+```
+film normalworld on; director off; day; weather clear; …
+```
+
+| Command | Effect |
+|---|---|
+| `film normalworld on` | only the normal world is drawn, until `film normalworld off`. Teleports keep it. Also in the god menu: World → Filming → Normal world only |
+| `film normalworld off` | everything is drawn again at once |
+| `film normalworld` | is it on, and how much it hides |
+| `film normalworld list` | names of everything drawn right now; `[name]` = hidden by the switch |
+| `film normalworld hide <name>` · `film normalworld show <name>` | hide one more thing, or bring one back (`film normalworld show strip`). Names come from `list` |
+
+**Gone from the picture**
+- every landmark on the horizon: stone arches, radio masts, statues, spires, sea stacks, cooling towers…, and the giants (titan trees, giant mushrooms). They cannot be hit either.
+- the light beam and the title card of a discovered landmark: while the switch is on, nothing is discovered
+- the wonders (the giant arch, pyramids, sentinels, sky tethers, ring walls, monoliths) and natural stone arches
+- the **volcano island** 10 to 15 km south-west of the city (the pale mountain behind sea cameras) with its smoke, every other far island with a peak, the easter-egg islands, the small painted islands and sailboats far out at sea
+- far mountains: land more than 6.5 to 11 km from the camera becomes low green hills
+- the fantasy lands' own objects, the casino strip, the flying carrier Halcyon, the Colossus excavator, Pinball Valley
+
+**Still there**: the city with the Zenith tower, airports, ports, towns, roads, bridges, malls, stadiums, launch sites, farms, wind turbines, traffic, ships,
+flat beach islands, the coast lighthouse, hills and mountains within about 6 km of the camera.
+
+- **Only the picture changes.** Roads, physics and the ground stay as they are. An island you fly to rises again when you are within 4 km of its shore.
+- Things the scene itself starts (a tornado, a kaiju, an eruption) are drawn as always. For a scene **about** a hidden thing (`eruption raise` on the
+  island, `halcyon`, `strip`) leave the switch off or `show` it.
+- It does not move the camera out of a fantasy land: film in or near the city.
+- With `--batch` it is off again at the start of each shot: put the command in every scene file.
+- `gca.json().features.normalworld` = `{ on, hidden, islands }`.
+
+Filmable scene, `--local --vertical --fast-preroll --preroll 5 --seconds 8` (a jet over the sea with the volcano's place in the background):
+```
+film normalworld on; director off; day; weather clear; fly viper at 0 1500 agl 500 heading 225; wait loaded 3000
 ```
 
 ### G01 · God menu
@@ -16227,6 +16267,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1237 · 2026-12-24:** New command `film normalworld on` (god menu: World → Filming → Normal world only): giant arches, masts and other landmarks, discovery beams, wonders, the volcano island, fantasy lands and far mountains are out of the picture for the whole take; `film normalworld off` brings them back, `list` / `hide` / `show` adjust it.
 
 - **v1236 · 2026-12-24:** New command: wait loaded [radius] [at X Z | on <place>] holds a scene until the ground, roads, sites, arches, far horizon and spawned things around you are there, then replies (try: rocket go; wait loaded; rocket reset). Recorder v6 adds the held time to the preroll, so nothing pops in after frame 0. The far horizon is now rebuilt after a volcano rises.
 

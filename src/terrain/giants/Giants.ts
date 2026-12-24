@@ -114,6 +114,8 @@ export interface GiantsApi {
   syncSegments(dt: number): void;
   /** W05: the live landmark sites (records within reach): a reused array, rebuilt when the set changes. */
   extraSites(): readonly GiantSiteView[];
+  /** T5 (FR-0011): hide every giant and landmark and drop their colliders until false. */
+  setFilmHidden(on: boolean): void;
   /** W05: drop extra sites a higher tier owns (S01 wonders, S05 towns…): false = not created. Main thread only. */
   extraFilter: ((num: number, ax: number, az: number) => boolean) | null;
   /** W05: a site starts to break (fell / shatter): every kind, landmarks included. */
@@ -596,6 +598,13 @@ export class Giants implements GiantsApi {
     if (on) for (const s of this.sites.values()) if (s.state !== 'falling' && !s.seg?.broken) this.dropColliders(s);
   }
 
+  private filmHidden = false;
+  /** T5 hook (FR-0011, `film normalworld on`): no giants, no landmarks, nothing invisible to crash into. */
+  setFilmHidden(on: boolean): void {
+    this.filmHidden = on;
+    if (on) for (const s of this.sites.values()) if (s.state !== 'falling' && !s.seg?.broken) this.dropColliders(s);
+  }
+
   private blockX = 1e18;
   private blockZ = 1e18;
   private blockR = 0;
@@ -691,7 +700,7 @@ export class Giants implements GiantsApi {
   update(dt: number, camX: number, camZ: number, focusX: number, focusZ: number, horizon: number): void {
     const G2 = CONFIG.terrain.giants;
     this.frame++;
-    if (!G2.on || this.suspended) {
+    if (!G2.on || this.suspended || this.filmHidden) {
       if (this.group.visible) this.group.visible = false;
       return;
     }
