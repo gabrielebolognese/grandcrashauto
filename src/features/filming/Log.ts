@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { len2 } from '../../core/math';
 import type { PlaneTypeId, TrackedPlane } from '../../plane/types';
+import type { BombRun, BombTally } from './Bombs';
 
 /**
  * Z13 · the film event log (public/endpoint/film.mjs writes it as `<name>.events.json`). While a take records, every
@@ -63,7 +64,36 @@ interface Pending {
   gameT: number;
   local: THREE.Vector3;
   out: FilmEvent | FilmFlag;
+  /** FR-0018: a bomb of the bombs command: never merged with anything (one bomb = one event). */
+  bomb?: boolean;
 }
+
+/** FR-0018 · `targets[]`: the bombs of one target, counted from the explosion events themselves. */
+export interface FilmTarget {
+  id: string;
+  kind: string;
+  /** Bombs the commands asked for on it. */
+  asked: number;
+  /** Bombs that exploded = its `explosion` events with an `n` (preroll included) = the subject's `hits`. */
+  landed: number;
+  /** Of these: in the shot / before frame 0. */
+  inShot: number;
+  preroll: number;
+  /** Of these: the fireball merged into a neighbour's (no fireball of its own). */
+  merged: number;
+  /** asked − landed: still falling when the take ended, or lost. */
+  missing: number;
+  /** Explosions on it that were no bombs of the command (a burning tank going up …). */
+  otherExplosions: number;
+  /** First / last bomb in the shot (MP4 frame), null = none in the shot. */
+  firstFrame: number | null;
+  lastFrame: number | null;
+  rounds: { round: number; N: number; landed: number; inShot: number }[];
+}
+
+/** The bombs command's bomb (index.ts registers it) and the source of its blasts. */
+export const BOMB_ID = 'filming.bomb';
+const BOMB_SOURCE = `weapons.${BOMB_ID}`;
 
 const FIGHTERS = new Set<string>(['viper', 'hammerhead', 'wraith']);
 const _v = new THREE.Vector3();
@@ -91,20 +121,15 @@ export class FilmLog {
   private prefixN = new Map<string, number>();
   private typeN = new Map<string, number>();
   private flagKey = new Map<string, number>();
-  /** Things the bombs command dropped: weaponHit of this weapon id → n of N. */
-  bombRun: { weapon: string; N: number; landed: number; round: number; subject: FilmSubject; cause: string; cx: number; cz: number; r: number; things: number; destroyed: number } | null = null;
 
-  /** The bombs target when `pos` (LOCAL) is on it. */
-  private onTarget(pos: THREE.Vector3): FilmSubject | null {
-    const br = this.bombRun;
-    if (!br) return null;
+  /** The bombs command's round whose target `pos` (LOCAL) is on. */
+  private runAt(pos: THREE.Vector3): BombRun | null {
     const off = this.ctx.origin.offset;
-    return len2(pos.x + off.x - br.cx, pos.z + off.z - br.cz) < br.r + 12 ? br.subject : null;
+    return this.bombs.at(pos.x + off.x, pos.z + off.z);
   }
-  private bombRound = 0;
   private offs: (() => void)[] = [];
 
-  constructor(private ctx: GameContext) {}
+  constructor(private ctx: GameContext, private bombs: BombTally) {}
 
   // ───────────────────────────── recorder API ─────────────────────────────
   begin(fps: number): string {
@@ -127,6 +152,13 @@ export class FilmLog {
     this.active = false;
     this.events.sort((a, b) => a.step - b.step); // lagged ones (lightning flashes) were filed a frame later
     const ev = this.events.map((p) => p.out as FilmEvent);
+    // FR-0018: `count` / `counts` from the final events (a merge can rename an event after it was counted)
+    const all = this.preroll.sort((a, b) => a.step - b.step).map((p) => p.out as FilmEvent).concat(ev);
+    this.typeN.clear();
+    for (const e of all) {
+      e.count = (this.typeN.get(e.type) ?? 0) + 1;
+      this.typeN.set(e.type, e.count);
+    }
     let biggest: FilmEvent | null = null;
     // window sums: everything that starts within ±0.5 s (60 bombs landing together outrank one)
     const win = (e: FilmEvent) => {
@@ -160,12 +192,49 @@ export class FilmLog {
       events: ev,
       prerollEvents: this.preroll.map((p) => p.out),
       subjects,
+      targets: this.targets(all),
       biggest: biggest ? { frame: biggest.frame, t: biggest.t, type: biggest.type, size: biggest.size, subject: biggest.subject?.id ?? null } : null,
       peak: peak ? { frame: peak.frame, t: peak.t, sizeWithinHalfSecond: r1(peakSum) } : null,
       flags: this.flags.map((p) => p.out),
       counts: Object.fromEntries(this.typeN),
     };
     return out;
+  }
+
+  /** FR-0018: one entry per bombed target, from the events (never a second count that could differ). */
+  private targets(all: FilmEvent[]): FilmTarget[] {
+    const by = new Map<string, FilmTarget>();
+    for (const b of this.bombs.runs) {
+      const id = b.subject.id;
+      let t = by.get(id);
+      if (!t) by.set(id, (t = { id, kind: b.subject.kind, asked: 0, landed: 0, inShot: 0, preroll: 0, merged: 0, missing: 0, otherExplosions: 0, firstFrame: null, lastFrame: null, rounds: [] }));
+      t.asked += b.N;
+      t.rounds.push({ round: b.round, N: b.N, landed: 0, inShot: 0 });
+    }
+    for (const e of all) {
+      const t = e.subject ? by.get(e.subject.id) : undefined;
+      if (!t) continue;
+      if (e.n === undefined) {
+        if (e.type === 'explosion' || e.type === 'cook_off' || e.type === 'engine_explode') t.otherExplosions++;
+        continue;
+      }
+      const shot = e.frame >= 0;
+      t.landed++;
+      if (shot) t.inShot++;
+      else t.preroll++;
+      if (e.merged) t.merged++;
+      if (shot) {
+        t.firstFrame ??= e.frame;
+        t.lastFrame = e.frame;
+      }
+      const r = t.rounds.find((q) => q.round === e.round);
+      if (r) {
+        r.landed++;
+        if (shot) r.inShot++;
+      }
+    }
+    for (const t of by.values()) t.missing = t.asked - t.landed;
+    return [...by.values()];
   }
 
   reset(): void {
@@ -179,8 +248,7 @@ export class FilmLog {
     this.typeN.clear();
     this.flagKey.clear();
     this.markStep = -1;
-    this.bombRun = null;
-    this.bombRound = 0;
+    this.bombs.clear(); // their subjects are gone too
   }
 
   dispose(): void {
@@ -234,18 +302,17 @@ export class FilmLog {
   }
 
   // ───────────────────────────── recording ─────────────────────────────
-  add(type: string, pos: THREE.Vector3, o: { subject?: FilmSubject | null; part?: string | null; size: number; cause: string; hit?: boolean; n?: number; N?: number; round?: number; merged?: boolean; detail?: Record<string, unknown>; lag?: number }): FilmEvent | null {
+  add(type: string, pos: THREE.Vector3, o: { subject?: FilmSubject | null; part?: string | null; size: number; cause: string; hit?: boolean; n?: number; N?: number; round?: number; merged?: boolean; detail?: Record<string, unknown>; lag?: number; bomb?: boolean }): FilmEvent | null {
     if (!this.active) return null;
     // lag: steps until it is first drawn (a lightning strike's flash shows the frame after the bolt connects)
     const step = this.ctx.engine.frame + (o.lag ?? 0);
     // the same blast reported twice in one step (fx blast + plane explosion, engine blast + its fireball): merge
-    if (type === 'explosion' || type === 'engine_explode' || type === 'cook_off') {
+    if (!o.bomb && (type === 'explosion' || type === 'engine_explode' || type === 'cook_off')) {
       for (let i = this.unproj.length - 1; i >= 0; i--) {
         const p = this.unproj[i];
         const e = p.out as FilmEvent;
-        if (p.step !== step || !('type' in e) || (e.type !== 'explosion' && e.type !== 'engine_explode' && e.type !== 'cook_off')) continue;
+        if (p.bomb || p.step !== step || !('type' in e) || (e.type !== 'explosion' && e.type !== 'engine_explode' && e.type !== 'cook_off')) continue;
         if (p.local.distanceTo(pos) > Math.max(6, o.size * 0.8, e.size * 0.8)) continue;
-        if (o.n !== undefined && e.n !== undefined) continue; // two bombs landing together stay two
         if (type === 'engine_explode' || type === 'cook_off') e.type = type;
         if (o.subject && !e.subject) e.subject = { id: o.subject.id, kind: o.subject.kind };
         if (o.subject && o.hit) {
@@ -254,7 +321,6 @@ export class FilmLog {
           if (o.subject.firstFrame === null) o.subject.firstFrame = Math.max(0, this.frameNow());
         }
         if (o.part && !e.part) e.part = o.part;
-        if (o.n !== undefined) Object.assign(e, { n: o.n, N: o.N, round: o.round });
         if (o.cause && (e.cause === 'blast' || !e.cause)) e.cause = o.cause;
         e.size = Math.max(e.size, r1(o.size));
         return e;
@@ -293,8 +359,39 @@ export class FilmLog {
     if (o.merged) e.merged = true;
     if (o.detail) e.detail = o.detail;
     const p: Pending = { step, gameT: this.ctx.engine.time, local: pos.clone(), out: e };
+    if (o.bomb) p.bomb = true;
     this.unproj.push(p);
     return e;
+  }
+
+  /** FR-0018: bomb `run.landed` of `run.N` exploded at `pos` (LOCAL): one event, on the target it was dropped on. */
+  bombLanded(run: BombRun, pos: THREE.Vector3): void {
+    if (!this.active) return;
+    const step = this.ctx.engine.frame;
+    const s = run.subject;
+    // its fireball's 'blast' came just before this (same step, same spot); a merged one shows none of its own
+    let mine: FilmEvent | null = null;
+    let best = 3;
+    for (const p of this.unproj) {
+      const e = p.out as FilmEvent;
+      if (!p.bomb || p.step !== step || e.n !== undefined) continue;
+      const d = p.local.distanceTo(pos);
+      if (d < best) {
+        best = d;
+        mine = e;
+      }
+    }
+    if (mine) {
+      s.hits++;
+      if (s.firstFrame === null) s.firstFrame = Math.max(0, this.frameNow());
+      mine.subject = { id: s.id, kind: s.kind };
+      mine.cause = run.cause;
+      mine.hit = s.hits;
+      mine.n = run.landed;
+      mine.N = run.N;
+      mine.round = run.round;
+    } else this.add('explosion', pos, { subject: s, size: 3, cause: run.cause, hit: true, n: run.landed, N: run.N, round: run.round, merged: true, bomb: true });
+    this.setState(s, 'damaged');
   }
 
   flag(kind: FilmFlag['kind'], what: string, pos: THREE.Vector3, key: string, every = 1): void {
@@ -388,8 +485,13 @@ export class FilmLog {
       return off;
     };
     on('blast', (e) => {
+      if (e.source === BOMB_SOURCE) {
+        // the bombs command: bombLanded (the weaponHit right after) says whose bomb it was
+        this.add('explosion', e.position, { size: e.fireball || e.radius, cause: e.source, detail: { tier: e.tier, radius: r1(e.radius) }, bomb: true });
+        return;
+      }
       const tp = this.playerPlaneNear(e.position, Math.max(30, e.radius));
-      this.add('explosion', e.position, { subject: tp ? this.planeSubject(tp) : this.onTarget(e.position), size: e.fireball || e.radius, cause: e.source || 'blast', detail: { tier: e.tier, radius: r1(e.radius) } });
+      this.add('explosion', e.position, { subject: tp ? this.planeSubject(tp) : this.runAt(e.position)?.subject, size: e.fireball || e.radius, cause: e.source || 'blast', detail: { tier: e.tier, radius: r1(e.radius) } });
     });
     on('planeExplosion', (e) => {
       if (e.replay) return;
@@ -474,9 +576,9 @@ export class FilmLog {
     on('damage.destroyed', (e) => {
       if (e.kind === 'glass' || e.kind === 'plane') return;
       const big = e.kind === 'building' || e.kind === 'structure' || e.kind === 'wonder';
-      const br = this.bombRun;
-      const tgt = this.onTarget(e.position);
-      if (br && tgt) {
+      const br = this.runAt(e.position);
+      if (br) {
+        const tgt = br.subject;
         // one of the bombed things died: the target loses it (all of them = the target is destroyed)
         br.destroyed++;
         const part = `${e.kind} ${br.destroyed}`;
@@ -492,18 +594,7 @@ export class FilmLog {
     });
     on('traffic.carFire', (e) => this.add('fire_start', e.position, { size: 3, cause: 'car fire' }));
     on('wildfire.ignite', (e) => {
-      if (this.ctx.engine.camera.position.distanceToSquared(e.position) < 600 * 600) this.add('fire_start', e.position, { subject: this.onTarget(e.position), size: Math.min(6, Math.max(3, e.radius * 0.5)), cause: e.source || 'wildfire' });
-    });
-    on('weaponHit', (e) => {
-      const br = this.bombRun;
-      if (!br || e.weapon !== br.weapon) return;
-      br.landed++;
-      const step = this.ctx.engine.frame;
-      // a shown fireball emitted its 'blast' just before this (same step, same spot); a merged one did not
-      const shown = this.unproj.some((p) => p.step === step && 'type' in p.out && p.out.type === 'explosion' && p.local.distanceTo(e.position) < 3);
-      const e2 = this.add('explosion', e.position, { subject: br.subject, size: shown ? 9 : 3, cause: br.cause, hit: true, n: br.landed, N: br.N, round: br.round, merged: !shown });
-      if (e2) e2.cause = br.cause;
-      this.setState(br.subject, 'damaged');
+      if (this.ctx.engine.camera.position.distanceToSquared(e.position) < 600 * 600) this.add('fire_start', e.position, { subject: this.runAt(e.position)?.subject, size: Math.min(6, Math.max(3, e.radius * 0.5)), cause: e.source || 'wildfire' });
     });
     // people: hit, launched, leaving aircraft
     on('npcHit', (e) => this.flag('person_hit', 'a pedestrian was hit', e.position, 'npcHit', 0.5));
@@ -528,9 +619,5 @@ export class FilmLog {
   noteCommand(cmd: string): void {
     this.lastCommand = cmd;
     this.lastCommandT = this.ctx.engine.time;
-  }
-
-  newRound(): number {
-    return ++this.bombRound;
   }
 }

@@ -132,6 +132,12 @@ When the crater cap is reached the smallest crater goes, never the biggest: noth
 quality (the ejecta craters stay too), `crater expect 50` at the end of a scene fails a `--strict` take without a crater of 50 m radius.
 Endpoint "FR-0017 · The big crater stays".
 
+## 2h. Bombs per target
+
+Read `targets[]` in `events.json` for "how many bombs hit it": `landed` is counted from the explosion events, each bomb on the target it
+was dropped on, also when `bombs` commands overlap (before FR-0018 the newest command got them all). `bombs expect 30` at the end of a
+scene fails a `--strict` take unless exactly 30 landed. Endpoint "FR-0018 · Bombs counted per target".
+
 ## 3. `<name>.events.json`
 
 ```json
@@ -152,6 +158,8 @@ Endpoint "FR-0017 · The big crater stays".
  "peak": { "frame": 150, "t": 5, "sizeWithinHalfSecond": 81 },
  "subjects": [ { "id": "jet-1", "kind": "fighter", "model": "hammerhead", "state": "burning",
    "partsLost": ["engine1", "engine2"], "hits": 0, "destroyedFrame": null, "firstFrame": 6 } ],
+ "targets": [ { "id": "target-1", "kind": "Ferro Bastion (battle tank) ×3", "asked": 10, "landed": 10, "inShot": 10, "preroll": 0, "merged": 2,
+   "missing": 0, "otherExplosions": 0, "firstFrame": 112, "lastFrame": 144, "rounds": [ { "round": 1, "N": 10, "landed": 10, "inShot": 10 } ] } ],
  "flags": [ { "frame": 230, "t": 7.667, "kind": "aircraft_structure", "what": "aircraft crashed into a building", "where": { "…": "…" } } ],
  "counts": { "engine_explode": 2 },
  "prerollEvents": [],
@@ -188,7 +196,7 @@ Event fields:
 `subjects[]`: `state` (`intact` · `damaged` · `burning` · `broken up` · `destroyed`), `partsLost`, `hits`,
 `destroyedFrame` (null = it survived the take), `brokenUpFrame` (first split / tail or fuselage lost), `firstFrame`. `biggest` = the largest in-frame event (ties: the busiest
 moment); `peak` = the frame whose ±0.5 s window adds up to the most size (60 bombs landing together). `prerollEvents`
-happened before frame 0 (frame −1). `counts` = events per type.
+happened before frame 0 (frame −1). `counts` = events per type (shot + preroll).
 
 **`flags[]` — reject the take if not empty.** Kinds: `aircraft_structure` (an aircraft within reach of a tower or a
 city building, crashing into a building, or destroying a building / structure / wonder), `person_left_aircraft`

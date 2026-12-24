@@ -1760,3 +1760,11 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - A newcomer smaller than all others still gets its slot (the smallest old one goes; the next tiny one then replaces the tiny one).
 - `crater cap N|max|auto` (`setCap`, session only; the buffers always hold the high cap + 4), `crater expect R`, state `cap` / `biggest`.
 - Not seen on screen (build rule): typecheck and code reading only.
+
+## IN-my1b7q1l31 / FR-0018 (bomb counts per target, 2026-12-24)
+- Cause: `FilmLog.bombRun` was ONE slot, so with overlapping `bombs` commands every bomb went to the newest (round 3: 0 / 8 / 22 of 10 / 10 / 10).
+- `src/features/filming/Bombs.ts` `BombTally`: each falling bomb keeps its ABSOLUTE spot + run; `weaponHit` books the nearest falling one (they
+  drop straight down; give FILM_BOMB drag / wind / inherit and this match must change). Works without a recorder too.
+- `Log.ts`: bomb events (`Pending.bomb`) never merge with other blasts; `blast` (source `weapons.filming.bomb`) makes the event, `bombLanded`
+  fills it; `targets[]`, `count` and `counts` are computed from the final events in `end()`. A spawned batch keys its subject by batch, not first thing.
+- `film.mjs` recorder v7 writes `targets` + a "bombs:" line. Checked by replaying the round-3 pattern through Log + Bombs in Node (stub ctx), not in the game.

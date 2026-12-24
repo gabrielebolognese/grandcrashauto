@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1244 · 2026-12-24
+Endpoint version: 1245 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5552,6 +5552,39 @@ Crater radii of meteors: small 6 m, big 22 m, giant 60 m, extinction 300 m.
 Filmable scene, `--local --strict --vertical --seconds 26` (a giant meteor, its ejecta rain, then the check that the main crater is there):
 ```
 director off; autoslowmo off; airship off; sunset; weather clear; crater cap max; teleport highway; wait loaded; brake 2; meteor giant ahead 500 from w in 9; wait 24; crater expect 50
+```
+
+### FR-0018 · Bombs counted per target
+
+**Each bomb of `bombs` is counted on the target it was dropped on, also when several `bombs` commands overlap.** Before, all bombs in
+the air were booked on the newest command (three overlapping rounds of 10 came out as 0, 8 and 22). Nothing to switch on: write the
+scene as before and read `targets` in `<name>.events.json`:
+
+```json
+"targets": [ { "id": "target-1", "kind": "6075 320", "asked": 10, "landed": 10, "inShot": 10, "preroll": 0, "merged": 0, "missing": 0,
+  "otherExplosions": 0, "firstFrame": 43, "lastFrame": 67, "rounds": [ { "round": 1, "N": 10, "landed": 10, "inShot": 10 } ] } ]
+```
+
+- `landed` is counted from the explosion events: it equals the `explosion` events (`events` + `prerollEvents`) that have an `n` and
+  this `subject.id`, and the subject's `hits`. Quote `landed` (or `inShot` = what the video shows).
+- `preroll` = landed before frame 0 · `merged` = no fireball of its own, a neighbour's covers it (it still counts and damages) ·
+  `missing` = `asked` − `landed`: still falling when the take ended, or lost · `otherExplosions` = blasts on it that were not these bombs.
+- One bomb = one event: `n` / `N` / `round` belong to the bomb's own command and `n` never goes past `N`. Two commands on the same spot
+  (or the same spawned batch) are one target with two `rounds`.
+- Where circles overlap, a bomb counts for the target it was **dropped for**, not the nearest one.
+- `counts` = the number of events of each type in `events` + `prerollEvents`, exactly.
+- The recorder prints one line per take: `bombs: target-1 (6075 320) 10 of 10 · …`.
+
+| Command | Effect |
+|---|---|
+| `bombs count` | bombs landed / asked, in all and per target (since the take started) |
+| `bombs expect 30` | an error (`--strict` stops on it) unless exactly 30 bombs have landed. One target: `bombs expect 10 target-2`; one command: `bombs expect 10 round 3`. Put it ≥ 1.4 s + `over` after the last `bombs` |
+
+In a script: `gca.json().features.filming.bombs` = `{ asked, landed, lost, targets }`. The reply of `bombs` names its target and round.
+
+Filmable scene, `--local --strict --vertical --fast-preroll --preroll 14 --seconds 14` (30 bombs in three overlapping rounds walk along the bridge):
+```
+film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6230 150 480 look 6035 8 305 fov 60; wait 1; bombs 10 at 6075 320 r 30 over 0.8; wait 1.4; bombs 10 at 6018 318 r 25 over 0.8; wait 1.3; bombs 10 at 5975 310 r 25 over 0.8; wait 6; bombs expect 30; bombs expect 10 target-2
 ```
 
 ### G01 · God menu
@@ -16413,7 +16446,8 @@ a JSON object with every output path. Full guide: `docs/FILMING.md` in the game 
 
 | Command | Effect |
 |---|---|
-| `bombs 10 on spawned` | 10 bombs onto the last thing you spawned (its batch), falling from 120 m, the first lands 1.4 s later, spread over ≤ 3 s. Also `bombs N at X Z` (absolute) or `bombs N <place>`; options `r R` (spread radius m), `over S` (seconds between the first and the last), `from H` (release height m). 1–200 per command; each command is one round, counted exactly in `events.json` |
+| `bombs 10 on spawned` | 10 bombs onto the last thing you spawned (its batch), falling from 120 m, the first lands 1.4 s later, spread over ≤ 3 s. Also `bombs N at X Z` (absolute) or `bombs N <place>`; options `r R` (spread radius m), `over S` (seconds between the first and the last), `from H` (release height m). 1–200 per command; each command is one round, counted exactly in `events.json` (`targets[]`, FR-0018) |
+| `bombs count` · `bombs expect 30` | landed / asked per target · an error unless exactly 30 landed (FR-0018) |
 | `filmlog` | is the film event log recording |
 
 JS (`gca`, used by the recorder): `gca.build` (the game's git commit), `gca.film.log.begin(fps) / mark() / end() /
@@ -16427,6 +16461,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1245 · 2026-12-24:** FR-0018: every bomb of the bombs command counts on the target it was dropped on, also when several commands overlap (events.json targets[]: asked, landed, in the shot). Try: bombs 10 ahead 80; bombs 10 ahead 120; wait 5; bombs count. bombs expect 20 checks a take.
 
 - **v1244 · 2026-12-24:** FR-0017: when there are too many craters the smallest one goes, never the biggest, so a meteor's main crater outlives its ejecta. `crater cap max` keeps 24 at any quality, `crater expect 50` checks a take. Try: crater cap max; meteor giant ahead 500 from w in 9. God menu: World → Destruction → Keep more craters (24).
 

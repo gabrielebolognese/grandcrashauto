@@ -63,7 +63,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 6;
+const RECORDER_VERSION = 7;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -771,6 +771,7 @@ function finishTake(t, c) {
       biggest: logData.biggest || null,
       peak: logData.peak || null,
       subjects: logData.subjects || [],
+      targets: logData.targets || [], // FR-0018: bombs per target, counted from the explosion events
       flags: logData.flags || [],
       counts: logData.counts || {},
       prerollEvents: logData.prerollEvents || [],
@@ -782,6 +783,7 @@ function finishTake(t, c) {
     const ev = doc.events;
     note(`\nevents  ${eventsFile}\n        ${ev.length} events · ${Object.entries(doc.counts).map(([k, v]) => `${k} ${v}`).join(' · ') || 'none'}` +
       (doc.biggest ? `\n        biggest: ${doc.biggest.type} at frame ${doc.biggest.frame} (${doc.biggest.t} s), size ${doc.biggest.size}` : '') +
+      (doc.targets.length ? `\n        bombs: ${doc.targets.map((b) => `${b.id} (${b.kind}) ${b.landed} of ${b.asked}${b.preroll ? `, ${b.preroll} before frame 0` : ''}`).join(' · ')}` : '') +
       (doc.flags.length ? `\n        FLAGS (never use): ${doc.flags.map((f) => `${f.kind} @ frame ${f.frame}: ${f.what}`).join(' · ')}` : '\n        flags: none'));
   }
   if (audio) {
