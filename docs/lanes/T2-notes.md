@@ -1918,3 +1918,30 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   block in public/endpoint/features/FR-0029.md. If a fast take logs `loop    classic (the fast loop failed …)`, the reason is there.
 - Ideas left: the offline sound itself (a third of real time in a busy shot) is the wall now; a draft sound for rehearsals
   (render a step's sound while the next step simulates, with a logical `currentTime`) would hide it behind the simulation.
+
+## FR-0029-b · recorder v10 round 2, measured (+ recorder v11) · 2026-12-24
+- **Measured** (own dev server on 6002, `film-timing.mjs --only B`, game v1261; tables in docs/FILMING.md §8 and the FR-0029
+  fragment). Four runs, not the two of the spec: with sound on a fresh page, `--no-audio` on the kept page, then the with-sound
+  pair twice more (decision: the first take missed 2 min by its preroll, and only a kept-page take could say whether the goal holds).
+  - Rehearsal `--dry --fps 10`: **38.6 s** without sound (goal < 1 min met), 68.9 s with sound, both on a kept page.
+  - Take 30 fps 1080x1920 with sound: **113.1 s** on a kept page that had loaded the place twice (goal < 2 min met), **134.3 s**
+    when it had loaded it once (NOT met: preroll 56 s), 223.8 s as the first shot of a fresh page. `--no-audio`: 68.1 s.
+  - The take's shot: 135.9 s (v1260) → 61.3 / 61.9 / 83.1 s. Waiting for the recorder 27 → 0.1 s, sound left 64 → 16–22 s.
+  - No take fell back to the classic loop: nothing to fix in Take.ts. Sheet upright, colours right, MP4 450 frames `yuvj420p`.
+- **The preroll depends on how often the PAGE has loaded the place**, not on the recorder: `wait loaded` 48–60 s the first time,
+  29–54 s the second, 14–16 s from the third (same 5.1 game s every time from then). FR-0029's "preroll 70 → 24 s" was a first
+  load against a third. Per-worker caches in the terrain pool are my guess (WorkerPool.ts has a "warm each worker's own
+  caches" job): asked T1. Until then: rehearse in the kept page before the take.
+- **`wait loaded` reply** now carries the second each kind was last missing (`waited for land 13.4 s, giants 1.9 s`): T2 hook in
+  `src/features/loaded/index.ts` (`Wait.until`). Use it before guessing what a hold waits for.
+- **Recorder v11** (`public/endpoint/film.mjs`), found because run 3 lost its rehearsal: the kept page's watchdog took ONE
+  `/json/version` that did not answer within 3 s (a page loading, machine at 100 %) for a dead browser and closed it under the
+  run; the recorder then polled the dead browser for `--load-timeout` (a closed WebSocket swallows `send`). Now: the watchdog
+  looks at the browser's pid (and leaves when the state file belongs to another browser: `--kept-watchdog <file> <pid>`),
+  `keptAlive(k, tries)`, `Cdp.dead` / `fail()` reject at once, `Inspector.targetCrashed`, a died browser = a retake in a new one
+  (`died` in `film()`), the kept file is touched every 20 s. NOT run in a browser after the change (`node --check` only).
+- `film-timing.mjs --no-stop` leaves the kept page for the next run of the script (that is how to measure a kept-page rehearsal);
+  `audio` is in its history rows now. The machine's load moves every number by ±30 %: another project's x264 on 11 threads was
+  running during the 83 s shot.
+- Left: the take's walls are now drawing (17–19 s), the GPU handing frames over (13–24 s), simulation (13–17 s), sound (16–22 s);
+  a rehearsal's is the sound (17–32 s). A draft sound for rehearsals is still the idea with the most seconds in it.

@@ -212,13 +212,19 @@ node public/endpoint/film.mjs --local --vertical --fps 30 --quality medium --fas
   reset (§7) instead of a page load. It closes after 15 idle minutes (or the minutes you give); `--keep-stop` closes it now. A
   new game version on the server, a reset that is not clean, a failed take or a page over 1.8 GB = a fresh page load by itself.
   A take stopped by `--strict` keeps the page. The browser slot is free between runs (smoke tests go on).
-- **`--no-audio` for practice rounds**: the offline sound of a busy shot renders at about a third of real time on this laptop
-  (15 s of bombs = 40–45 s). Every sound's time is in `events.json` without it.
+- **`--no-audio` for practice rounds**: the offline sound is most of a rehearsal's shot (15 s of bombs: 17–32 s of sound on
+  top of 7–18 s of simulation, §8). Every sound's time is in `events.json` without it.
 - **Fallback**: `--classic`, a game build without `gca.film.run`, or a page that cannot reach the recorder's port = the classic
   loop (the `.txt` says `loop    classic (why)`). A fast take that loses a frame is filmed again the classic way by itself.
 - **`time`** at the end of every `.txt` (and `timing` in `events.json`): real seconds per phase and, inside the preroll and the
-  shot, by cause. `node scripts/perf/film-timing.mjs --url http://localhost:600N/` films the reference shot classic and fast and
-  prints the tables of §8 (a browser run of 10–15 min: it is a lane session's one run).
+  shot, by cause. The `loaded` line says how long each thing held the scene (`waited for the teleport 7.8 s, land 13.4 s, …` =
+  the second of the wait at which it was last missing). `node scripts/perf/film-timing.mjs --url http://localhost:600N/` films
+  the reference shot classic and fast and prints the tables of §8 (a browser run of 10–15 min: it is a lane session's one run;
+  `--only B` = the fast pair alone, `--no-audio`, `--no-stop` = leave the kept page for the next run of the script).
+- **Recorder v11** (same options): a kept browser that is slow to answer while a page loads on a busy machine is no longer taken
+  for dead and closed under the run that uses it (its idle watchdog now looks at the process), and a browser or page that does
+  die during a take is noticed at once: the take starts over in a new browser (2 times at most, `retake` in the `.txt`)
+  instead of waiting out `--load-timeout`.
 
 ## 3. `<name>.events.json`
 
@@ -377,46 +383,64 @@ camera cuts the wings of a close jet.
   tuned on rehearsals before this fix need their real values back.
 - **Speed, measured** (2026-12-24, this laptop: Ryzen 7 5700U, integrated GPU, 16 threads, seven other jobs running; the dev
   server; `node scripts/perf/film-timing.mjs`). One 15 s vertical shot: teleport into open country, `wait loaded`, three tanks,
-  10 bombs then 30; `--preroll 2 --fast-preroll --strict --seed 7 --sound-sync`. Real seconds:
+  10 bombs then 30; `--preroll 2 --fast-preroll --strict --seed 7 --sound-sync`. "Before" = recorder v9. "Now" = the game from
+  endpoint v1261 on a page an earlier run left open (`--keep`), the place loaded by that earlier run. Real seconds:
 
-  | Phase | Rehearsal `--dry --fps 10` (540x960) before | now | Take `--fps 30 --quality medium` (1080x1920) before | now |
-  |---|---|---|---|---|
-  | Chrome start | 1.6 | 0.4 (attach to the kept page) | (same browser) | (same browser) |
-  | Page load, then settling | 184.1 + 0.7 | 0 (`--keep`) | 0 (second shot of a batch) | 0 |
-  | World reset | – | 15.1 | 14.6 | 11.3 |
-  | Sound bakes | 3.4 | 1.2 | 0.9 | 0.8 |
-  | Preroll (2 s; nearly all of it `wait loaded` = the world streaming in) | 70.2 | 23.5 | 55.0 | 25.1 |
-  | Shot | 65.6 | 59.3 | 159.8 | 135.9 |
-  | Event log, sound file, closing the files | 1.0 | 1.0 | 1.1 | 6.2 (the encoder's last frames) |
-  | Contact sheet + MP4 encode after the shot | 0.6 | 0 | 43.7 | 0 (encoded during the shot) |
-  | **Total** | **328.6 (5 min 29 s)** | **100.6 (1 min 41 s)** | **276.1 (4 min 36 s)**; alone, with its page load: about 7 min 30 s | **179.4 (2 min 59 s)** |
+  | Phase | Rehearsal `--dry --fps 10` (540x960) before | now, `--no-audio` | now, with sound | Take `--fps 30 --quality medium` (1080x1920) before | now, with sound | now, `--no-audio` |
+  |---|---|---|---|---|---|---|
+  | Chrome start | 1.6 | 0.2 (attach to the kept page) | 0.1 | (same browser) | (same browser) | (same browser) |
+  | Page load, then settling | 184.1 + 0.7 | 0 (`--keep`) | 0 | 0 (second shot of a batch) | 0 | 0 |
+  | World reset | – | 10.3 | 11.9 | 14.6 | 8.8 | 6.2 (after a shot without sound) |
+  | Sound bakes | 3.4 | 0 | 0.8 | 0.9 | 0.5 | 0 |
+  | Preroll (2 s; nearly all of it `wait loaded` = the world streaming in) | 70.2 | 15.2 | 30.6 | 55.0 | 19.7 | 16.9 |
+  | Shot | 65.6 | 12.8 | 24.7 | 159.8 | 83.1 | 44.4 |
+  | Event log, sound file, closing the files | 1.0 | 0.0 | 0.7 | 1.1 | 0.7 | 0.5 |
+  | Contact sheet + MP4 encode after the shot | 0.6 | 0 | 0 | 43.7 | 0 (encoded during the shot) | 0 |
+  | **Total** | **328.6 (5 min 29 s)** | **38.6** | **68.9 (1 min 09 s)** | **276.1 (4 min 36 s)**; alone, with its page load: about 7 min 30 s | **113.1 (1 min 53 s)** | **68.1 (1 min 08 s)** |
 
   Inside the shot (the page's own clock):
 
-  | Cause | Rehearsal before | now | Take before | now |
-  |---|---|---|---|---|
-  | Film steps (drawn / filmed) | 150 (150 / 16) | 150 (31 / 16) | 450 (450 / 450) | 450 (450 / 450) |
-  | Simulation (physics + update) | 19.9 | 13.4 | 16.0 | 15.2 |
-  | Drawing (CPU side) | 5.2 | 1.1 | 16.0 | 16.3 |
-  | Reading frames back | 0.7 | 0.1 | 37.5 (waits for the GPU each frame) | 6.8 + 5.1 waiting for the GPU |
-  | JPEG + base64 in the page | 0.4 | 0 | 30.7 | 0 |
-  | DevTools transfer, pacing calls | 1.3 | 0.2 | 17.3 | 0.1 |
-  | Writing frames to disk | 0.0 | 0 | 1.2 | 0 |
-  | Waiting for the recorder to take raw frames | – | 0.0 | – | 27.0 |
-  | Offline sound | 38.1 | 44.5 | 42.5 | 64.3 (the encoder now runs at the same time) |
+  | Cause | Rehearsal before | now, `--no-audio` | now, with sound | Take before | now, with sound | now, `--no-audio` |
+  |---|---|---|---|---|---|---|
+  | Film steps (drawn / filmed) | 150 (150 / 16) | 150 (31 / 16) | 150 (31 / 16) | 450 (450 / 450) | 450 (450 / 450) | 450 (450 / 450) |
+  | Simulation (physics + update) | 19.9 | 11.2 | 7.3 | 16.0 | 16.6 | 12.2 |
+  | Drawing (CPU side) | 5.2 | 0.9 | 0.6 | 16.0 | 18.9 | 14.2 |
+  | Reading frames back | 0.7 | 0.1 | 0.0 | 37.5 (waits for the GPU each frame) | 8.5 + 15.9 waiting for the GPU | 7.1 + 8.5 waiting for the GPU |
+  | JPEG + base64 in the page | 0.4 | 0 | 0 | 30.7 | 0 | 0 |
+  | DevTools transfer, pacing calls | 1.3 | 0.0 | 0.0 | 17.3 | 0.1 | 0.1 |
+  | Writing frames to disk | 0.0 | 0 | 0 | 1.2 | 0 | 0 |
+  | Waiting for the recorder to take raw frames | – | 0.0 | 0.0 | – | 0.1 | 0.1 |
+  | Offline sound (what is left of it after the step's drawing) | 38.1 | 0 | 16.7 | 42.5 | 22.2 | 0 |
 
-  What is left in a take: the sound render and the 8 MB per frame that cross from the page to ffmpeg while x264 uses the same
-  cores. What is left in a rehearsal: the sound (`--no-audio` removes it: about 45 s less) and `wait loaded`.
-  The numbers move with the machine's load: page loads of 131 s and 184 s were seen on the same day.
+  **The goals of FR-0029: a rehearsal under 1 min, a 15 s 30 fps take under 2 min.** Rehearsal: 38.6 s without sound (met), 1 min
+  09 s with it. Take with sound: 1 min 53 s when this page has loaded the place twice before (met), **2 min 14 s when it has
+  loaded it once** (reset 14.0, preroll 56.2, shot 61.9: not met, by the preroll), 3 min 44 s as the first shot of a fresh page
+  (page load 105.7, preroll 51.8, shot 61.3). Without sound: 1 min 08 s.
 
-  **"now" = endpoint v1260.** v1261 goes after what these tables left, and is NOT measured yet (run
-  `node scripts/perf/film-timing.mjs --url … --only B` and replace this paragraph): the step's sound starts when the step is
-  simulated (it overlaps drawing + readback: up to the 28 s of those two), frames cross as I420 from a worker (3.1 MB instead of
-  8.3 MB a frame, against the 27 s of waiting for the recorder), x264 `veryfast` (a third of `slow`'s CPU: 7 s against 22 s for
-  these 450 frames, + 5 % file size), `wait loaded` steps without the 130 ms real-time floor (the hold took the same 5–12 game
-  seconds whatever the pace), and a reset of 3.7 instead of 8.3 game seconds after a take without sound. Goals of the request:
-  rehearsal under 1 min, take under 2 min. Expected from the tables: a `--no-audio` rehearsal at about 45–55 s, a take at about
-  1 min 50 s to 2 min 20 s; with sound a rehearsal stays near 1 min 30 s (the sound is the wall).
+  What v1261 changed against v1260 (the first v10: rehearsal 100.6 s, take 179.4 s, same shot, same kept-page setup):
+  - **Take, shot 135.9 → 61.3 / 61.9 / 83.1 s** (three takes; the 83 s one ran while another project's x264 used 11 of the 16
+    threads). Waiting for the recorder 27.0 → 0.1 s (frames cross as I420 from a worker, 3.1 MB instead of 8.3 MB; x264
+    `veryfast`). Sound left to wait for 64.3 → 15.7–22.2 s (a step's sound starts when the step is simulated and renders while it
+    is drawn and read back). The MP4: 450 frames, `yuvj420p`, 19–20 MB (16 MB with `slow`); the sheet is upright, the colours right.
+  - **Rehearsal, shot 59.3 → 24.7 s** with sound (sound 44.5 → 16.7 s), 12.8 s without.
+  - **World reset after a shot without sound: 6.2 s** (3.7 s of game time) against 8.8–14.0 s (8.3 s).
+  - **`wait loaded` without the real-time floor**: the hold of a place this page knows (the same 5.1 s of game time every time)
+    took 13.7–16.1 s, against 20.3–20.4 s.
+
+  **The preroll is now the part that varies, and it depends on how often this page has loaded the place** (same scene, same
+  seed; what the `loaded` line of each `.txt` names):
+
+  | This page loads the place for the | `wait loaded` | Game time held | Held longest by |
+  |---|---|---|---|
+  | first time (a fresh page) | 48–60 s | 9–11 s | land 44 s · giants 45 s · sites 36 s · the teleport 13 s |
+  | second time | 29–54 s | 18–20 s | giants 29 s · land 22 s |
+  | third time and later | 14–16 s | 5.1 s | land 13 s · solid ground 8 s · the teleport 8 s |
+
+  (The v1260 table's preroll of 70 → 24 s compared a first load with a third: most of that gain was this, not the recorder.)
+  So a take is fastest right after the rehearsals of the same scene in the same kept page: rehearse twice, or let the first take
+  of a place cost its 30–55 s. Left in a take with the place loaded: drawing 14–19 s, simulation 12–17 s, the GPU readback 15–24 s,
+  the sound 16–22 s. Left in a rehearsal: the sound, then `wait loaded`.
+  The numbers move with the machine's load: page loads of 106 s, 142 s and 184 s were seen on the same day.
 - **Several cameras (§2j), measured on this laptop** (2026-12-24, recorder v9, one `--batch` of the same 15 s shot: `--vertical`
   1080x1920, 30 fps = 450 ticks, medium quality, `--seed 7`, three tanks bombed twice, the dev server, other jobs running on the machine):
 

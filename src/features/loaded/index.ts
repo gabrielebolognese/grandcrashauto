@@ -52,6 +52,8 @@ class Wait implements LoadWait {
   /** Moving fast: the kinds that were complete once. */
   readonly seen = new Set<string>();
   readonly waitedFor = new Set<string>();
+  // T2 hook (FR-0029-b): real s into the wait at which each kind was last missing (the reply says what took how long)
+  readonly until = new Map<string, number>();
   frames = 0;
 
   constructor(readonly scope: LoadScope, readonly maxS: number, private adopt: (w: Wait) => void) {}
@@ -196,7 +198,10 @@ class LoadedSystem implements FeatureSystem, LoadedApi {
     while (ctx.tasks.pending() > 0 && performance.now() < end) ctx.tasks.run();
     w.frames++;
     let miss = this.missing(w.scope);
-    for (const m of miss) if (w.waitedFor.size < 12) w.waitedFor.add(m.what);
+    for (const m of miss) {
+      if (w.waitedFor.size < 12) w.waitedFor.add(m.what);
+      if (w.waitedFor.has(m.what)) w.until.set(m.what, w.seconds); // T2 hook (FR-0029-b)
+    }
     if (miss[0]?.what !== TELEPORT) w.spent += Math.min(LCFG.frameCapS, frameMs / 1000);
     const s = w.spent;
     const late = s >= Math.min(LCFG.patienceS, w.maxS) || w.seconds >= w.maxS * 4 ? miss.filter((m) => !m.must) : [];
@@ -220,7 +225,7 @@ class LoadedSystem implements FeatureSystem, LoadedApi {
     w.calmFrames++;
     if (w.calmS < LCFG.settleS || w.calmFrames < LCFG.settleFrames) return;
     const on = w.scope.targets.map((t) => ` + ${t.name}`).join('');
-    w.reply = `ready in ${w.seconds.toFixed(1)} s: ${fmtR(w.scope.radius)}${on} loaded${w.waitedFor.size ? ` (waited for ${[...w.waitedFor].join(', ')})` : ' (it was all there)'}${late.length ? ` · still building, may appear later: ${list(late)}` : ''}`;
+    w.reply = `ready in ${w.seconds.toFixed(1)} s: ${fmtR(w.scope.radius)}${on} loaded${w.waitedFor.size ? ` (waited for ${[...w.waitedFor].map((k) => `${k} ${(w.until.get(k) ?? 0).toFixed(1)} s`).join(', ')})` : ' (it was all there)'}${late.length ? ` · still building, may appear later: ${list(late)}` : ''}`;
     this.last = w.reply;
   }
 

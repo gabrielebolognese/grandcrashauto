@@ -72,6 +72,9 @@
  *                         shares the machine with the game: a third of the CPU of "slow" for a 5 % bigger file; slow in
  *                         the classic loop)
  * Every take's .txt ends with "time": where its real seconds went (events.json "timing").
+ * Recorder v11: a kept browser that is slow to answer while it loads a page is in use, not dead (its idle watchdog looks at
+ * the process, not at one unanswered call), and a browser or page that dies during a take is noticed at once: the take
+ * starts over in a new browser (2 times at most) instead of waiting out --load-timeout.
  * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
@@ -88,7 +91,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 10;
+const RECORDER_VERSION = 11;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -306,7 +309,7 @@ setInterval(() => {
       /* gone */
     }
   }
-}, 60000).unref();
+}, 20000).unref();
 const pidAlive = (pid) => {
   try {
     process.kill(pid, 0);
@@ -391,15 +394,23 @@ class Cdp {
     this.id = 0;
     this.waiting = new Map();
     this.listeners = [];
+    /** v11: why no call can be answered any more (the browser is gone, the page crashed). */
+    this.dead = null;
+  }
+  /** Every call that waits, and every later one, fails now with this reason. */
+  fail(why) {
+    this.dead ??= why;
+    for (const w of this.waiting.values()) {
+      clearTimeout(w.timer);
+      w.rej(new Error(why));
+    }
+    this.waiting.clear();
   }
   open() {
     return new Promise((res, rej) => {
       this.ws.onopen = () => res();
       this.ws.onerror = () => rej(new Error('could not connect to the browser (DevTools websocket)'));
-      this.ws.onclose = () => {
-        for (const w of this.waiting.values()) w.rej(new Error('the browser closed the connection'));
-        this.waiting.clear();
-      };
+      this.ws.onclose = () => this.fail('the browser closed the connection');
       this.ws.onmessage = (m) => {
         const msg = JSON.parse(typeof m.data === 'string' ? m.data : Buffer.from(m.data).toString());
         if (msg.id) {
@@ -414,6 +425,8 @@ class Cdp {
     });
   }
   send(method, params = {}, sessionId, timeout = 120000) {
+    // (a closed WebSocket swallows what is sent: without this every call would wait for its timeout)
+    if (this.dead) return Promise.reject(new Error(this.dead));
     const id = ++this.id;
     return new Promise((res, rej) => {
       const timer = setTimeout(() => {
@@ -442,20 +455,28 @@ function readKept(file = keptFile()) {
     return null;
   }
 }
-/** Its DevTools websocket, or null when that browser is gone. */
-async function keptAlive(k) {
-  try {
-    const r = await fetch(`http://127.0.0.1:${k.port}/json/version`, { signal: AbortSignal.timeout(3000) });
-    const v = r.ok ? await r.json() : null;
-    return v && /Chrome|Edg/i.test(String(v.Browser)) && v.webSocketDebuggerUrl ? v.webSocketDebuggerUrl : null;
-  } catch {
-    return null;
+/**
+ * Its DevTools websocket, or null when that browser is gone. v11: a browser whose process lives but does not answer within
+ * 3 s (a page loading on a busy machine) is asked again, `tries` times in all.
+ */
+async function keptAlive(k, tries = 1) {
+  for (let i = 0; i < tries; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${k.port}/json/version`, { signal: AbortSignal.timeout(3000) });
+      const v = r.ok ? await r.json() : null;
+      return v && /Chrome|Edg/i.test(String(v.Browser)) && v.webSocketDebuggerUrl ? v.webSocketDebuggerUrl : null;
+    } catch {
+      /* no answer */
+    }
+    if (!pidAlive(k.pid)) return null;
+    if (i + 1 < tries) await sleep(1500);
   }
+  return null;
 }
 /** Close a kept browser for good (asked to quit; killed only if it is still there after that). Returns whether one was open. */
 async function dropKept(k, file = keptFile()) {
   if (!k) return false;
-  const ws = await keptAlive(k);
+  const ws = await keptAlive(k, 3);
   if (ws) {
     try {
       const c = new Cdp(ws);
@@ -489,18 +510,21 @@ async function dropKept(k, file = keptFile()) {
   return !!ws;
 }
 /** The kept page's own process (`film.mjs --kept-watchdog <state file>`): closes it when no recorder used it for its minutes. */
-async function watchdog(file) {
+async function watchdog(file, pid) {
   for (;;) {
     await sleep(20000);
     const k = readKept(file);
     if (!k) return; // a recorder closed it
+    if (pid && k.pid !== pid) return; // another browser has this file now: it came with its own watchdog
     let idle = Infinity;
     try {
       idle = Date.now() - statSync(file).mtimeMs;
     } catch {
       return;
     }
-    if (!(await keptAlive(k)) || idle > (k.ttlMin || 15) * 60000) {
+    // v11: gone = its process is gone. A browser that is slow to answer is loading a page for a recorder: one missed
+    // answer used to close it in the middle of that run
+    if (!pidAlive(k.pid) || idle > (k.ttlMin || 15) * 60000) {
       await dropKept(k, file);
       return;
     }
@@ -564,7 +588,7 @@ async function openBrowser() {
   let wsUrl = null;
   let was = keepMin ? readKept() : null;
   if (was) {
-    wsUrl = await keptAlive(was);
+    wsUrl = await keptAlive(was, 3);
     if (!wsUrl) {
       await dropKept(was);
       was = null;
@@ -602,7 +626,7 @@ async function openBrowser() {
             wsUrl = `ws://127.0.0.1:${port}${path}`;
             kept = { pid: chrome.pid, port: Number(port), profile, ttlMin: keepMin };
             writeFileSync(keptFile(), JSON.stringify(kept));
-            spawn(process.execPath, [fileURLToPath(import.meta.url), '--kept-watchdog', keptFile()], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
+            spawn(process.execPath, [fileURLToPath(import.meta.url), '--kept-watchdog', keptFile(), String(chrome.pid)], { stdio: 'ignore', detached: true, windowsHide: true }).unref();
           }
         } catch {
           /* not written yet */
@@ -654,6 +678,8 @@ async function openBrowser() {
       return;
     }
     if (msg.method === 'Page.frameNavigated' && hold && !msg.params.frame.parentId) pageLost = true;
+    // v11: a crashed page (out of memory) answers nothing any more: its calls fail now, the take starts over in a new browser
+    if (msg.method === 'Inspector.targetCrashed') cdp?.fail('the page crashed (the machine was out of memory?)');
     if (msg.method === 'Runtime.exceptionThrown') {
       const d = msg.params.exceptionDetails;
       pageErrors.push((d.exception?.description || d.text || 'exception').slice(0, 600));
@@ -734,6 +760,7 @@ async function loadPage() {
   let reloads = 0;
   for (;;) {
     st = await js(`typeof gca === 'object' ? (gca.film && gca.ready() ? 'ok' : gca.film ? 'boot' : 'old') : 'none'`, 30000).catch(() => 'none');
+    if (cdp?.dead) throw new Error(cdp.dead + ' while the game was loading');
     if (st === 'ok') {
       // a version that landed while the page was loading may have left it with half old, half new code: load it again
       const now = await servedVersion();
@@ -1533,7 +1560,9 @@ async function film() {
       // the evaluate that was running can fail a moment before the browser reports the navigation
       if (hold && /context was destroyed|Cannot find context|navigated or closed|gca is not defined/.test(String(e?.message))) pageLost = true;
       const lost = pageLost;
-      const gone = /browser closed the connection|browser did not start|browser exited|could not connect|timed out after/.test(String(e?.message));
+      const gone = /browser closed the connection|the page crashed|browser did not start|browser exited|could not connect|timed out after/.test(String(e?.message));
+      // v11: the browser or its page died under the take (closed, crashed, out of memory)
+      const died = /browser closed the connection|the page crashed/.test(String(e?.message));
       if (page) page.loaded = false; // whatever the take left behind: the next one gets a fresh page
       if (e instanceof FastFail && !t.classic && !lost && !gone) {
         // v10: the fast loop lost a frame: the same take again the old way (a fresh page, the same seed)
@@ -1547,14 +1576,15 @@ async function film() {
         k--;
         continue;
       }
-      if (lost && t.retakes < MAX_RETAKES) {
+      if ((lost || died) && t.retakes < MAX_RETAKES) {
         t.retakes++;
         await closeBrowser();
         if (t.framesDir) rmSync(t.framesDir, { recursive: true, force: true });
         t.framesDir = null;
         t.log.length = 0;
         for (const m of Object.keys(t.missing)) delete t.missing[m];
-        note(`retake  ${t.retakes}/${MAX_RETAKES}: the page was reloaded during the take, starting over`);
+        note(`retake  ${t.retakes}/${MAX_RETAKES}: ${died ? `${String(e.message).split('\n')[0]}: starting over in a new browser` : 'the page was reloaded during the take, starting over'}`);
+        if (died) console.error(`[film] ${String(e.message).split('\n')[0]}: filming this take again in a new browser (${t.retakes}/${MAX_RETAKES})`);
         k--;
         continue;
       }
@@ -1568,7 +1598,7 @@ async function film() {
 
 if (args[0] === '--kept-watchdog') {
   // the kept page's own idle timer (started by --keep, detached)
-  watchdog(args[1]).then(() => process.exit(0), () => process.exit(0));
+  watchdog(args[1], Number(args[2]) || 0).then(() => process.exit(0), () => process.exit(0));
 } else if (flag('keep-stop')) {
   // every kept page of this machine (whatever its --url / --quality)
   (async () => {

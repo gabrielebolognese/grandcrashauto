@@ -7,7 +7,7 @@
  *   run B            --keep --batch  the same two shots, fast loop, in the page run A left open        ← a kept page
  *   then   --keep-stop
  *
- *   node scripts/perf/film-timing.mjs --url http://localhost:600N/ [--out .smoke/film-timing] [--seconds 15] [--only A|B] [--no-audio]
+ *   node scripts/perf/film-timing.mjs --url http://localhost:600N/ [--out .smoke/film-timing] [--seconds 15] [--only A|B] [--no-audio] [--no-stop]
  *
  * It IS a browser run (two recorder runs, one page load, about 10–15 min on a busy machine): your ONE smoke run of the
  * task. Needs a dev server (or a static build) of the checkout you want to measure; never point it at port 5999 while
@@ -71,7 +71,8 @@ function run(tag, extra) {
 const runs = [];
 if (only !== 'B') runs.push(run('classic', ['--classic']));
 if (only !== 'A') runs.push(run('fast', []));
-spawnSync(process.execPath, [film, '--keep-stop'], { cwd: root, stdio: 'ignore' });
+// --no-stop: leave the kept page for the next film-timing run (its rehearsal then starts with a world reset, not a page load)
+if (!args.includes('--no-stop')) spawnSync(process.execPath, [film, '--keep-stop'], { cwd: root, stdio: 'ignore' });
 
 const rows = [];
 for (const r of runs) {
@@ -109,7 +110,7 @@ for (const r of rows) {
 console.log('\n(seconds; "Page" = the page load + settling, or the world reset of a batch / kept page)');
 for (const r of runs) console.log(`run ${r.tag}: exit ${r.code}, ${r.wallS.toFixed(0)} s wall`);
 
-const doc = { at: new Date().toISOString(), url, seconds: Number(seconds), runs: runs.map((r) => ({ tag: r.tag, code: r.code, wallS: Math.round(r.wallS) })), rows };
+const doc = { at: new Date().toISOString(), url, seconds: Number(seconds), audio: !args.includes('--no-audio'), runs: runs.map((r) => ({ tag: r.tag, code: r.code, wallS: Math.round(r.wallS) })), rows };
 writeFileSync(join(out, 'film-timing.json'), JSON.stringify(doc, null, 1) + '\n');
 try {
   appendFileSync(join(root, 'perf', 'history.jsonl'), JSON.stringify({ kind: 'film-timing', ...doc, rows: rows.map((r) => ({ shot: r.shot, loop: r.loop, error: r.error, timing: r.timing })) }) + '\n');
