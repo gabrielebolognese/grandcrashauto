@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1242 · 2026-12-24
+Endpoint version: 1243 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5483,6 +5483,47 @@ as `t`.
 Filmable scene, `--preroll 8 --seconds 14` (the dam bursts and the flood runs down the valley at full speed):
 ```
 autoslowmo off; director off; day; weather clear; dam go; wait 6; wait loaded; dam break nearest; wait 4; watch flood; wait 12
+```
+
+### FR-0016 · Frame a formation of aircraft
+
+**`camera frame jets side fill 0.5`**: the camera flies with the jets and keeps the whole formation at half of the frame, from the
+first frame on. No more dots at the start of a shot. Works for one jet or fifteen, and for every aircraft in the sky.
+
+| Command | Effect |
+|---|---|
+| `camera frame jets` | the fighter jets of the scene (planes you sent come before airline traffic): the whole group that flies together |
+| `camera frame 5 jets` · `camera frame 3` | the 5 nearest jets · the 3 nearest aircraft of any type |
+| `camera frame formation` · `planes` · `jumbos` · `#912` | exactly the newest `formation …` · any aircraft · one type (every plane type works) · by number (`traffic`) |
+| `side` (default) · `left` · `chase` · `below` · `front` · `above` | where the camera rides: right wing three-quarter · left wing · behind and a little over · underneath, looking up · ahead, they come at you · over them |
+| `zoom` | the camera stays where it is and the lens does it: from the ground, a long lens on them as they approach |
+| `fill 0.5` | share of the frame the group takes on its larger side, 0.05–0.95 (`fill 50` = the same). Default 0.5, in vertical video 0.75 |
+| `fov 40` · `up 20` · `az 90` · `spin 10` | lens · degrees over (−: under) them · degrees from the nose toward the right wing · orbit them, degrees per second |
+| `me` | your own plane belongs in the picture (`camera frame jets me`) |
+| `camera frame fill 0.8 over 4` · `camera frame below over 3` | change the shot you have, eased over S seconds: push in, swing round. Without `over` = a cut |
+| `camera frame off` · `camera frame status` | back to the game camera · how many, how far, how large |
+
+`camframe …` is the same command. The reply says how large each plane is: `5 aircraft, side, filling 75 % of the frame, 208 m away,
+lens 40°, each ≈ 17 % of the width`.
+
+- **Escalation (1 vs 5 vs 15):** the group takes the same share of the frame every time, so the single planes get smaller. In vertical
+  video 15 jets in a V are about 6 % of the width each. For bigger ones: `fill 0.9`, a tighter shape (`diamond`), or
+  `camera frame 5 jets` (the 5 nearest of them).
+- **A jet that is shot down** stays in the picture for 1.6 s, then the camera closes on the others. When all are gone it stays there and
+  takes the next group the scene sends by itself.
+- **Order:** `formation 5 jets … flyby; wait 1; camera frame jets side`. Sent in the same moment it waits up to 6 s for them.
+- It never goes under the ground: `below` on a very low pass looks from as far under them as there is air. `zoom` goes down to a
+  1.2° lens, so a single jet 8 km out is still small; five together fill the frame.
+- The director, the formation, bomber and strike cameras leave it alone. Any other camera command (`cam chase`, `freecam …`), C or a
+  drag ends it. The ground under planes many kilometres from you is coarse: for low shots let them fly to you (`at me`).
+- God menu: World → Camera → *Frame the formation* (Side / Behind / Below / Front / Above / Long lens).
+
+Check in a script: `gca.json().features.skyframe` = `{ on, angle, count, fill, shown, each, dist, fov, radius }`: `shown` = the share
+the group has now, `each` = one plane's share of the width.
+
+Filmable scene, `--vertical --preroll 3 --seconds 14` (five jets beside the lens, then from below, then a push in):
+```
+director off; autoslowmo off; airship off; day; weather clear; formation 5 jets v at me flyby in 35; wait 1; camera frame jets side; wait 6; camera frame below over 2; wait 5; camera frame fill 0.9 over 3; wait 5
 ```
 
 ### G01 · God menu
@@ -16358,6 +16399,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1243 · 2026-12-24:** FR-0016: `camera frame jets [side|chase|below|front|above|zoom] [fill 0.5]` flies with a group of aircraft and keeps it at that share of the frame from the first frame on. Try: formation 5 jets v at me flyby; wait 1; camera frame jets side. God menu: World → Camera → Frame the formation.
 
 - **v1242 · 2026-12-24:** `autoslowmo off` now switches off every slow motion the game adds on its own: blasts, waves reaching land, dam bursts, crashes, the director and replays. `slowmo`, `bullettime` and `timescale` still work. Try it: Tab → Time & Weather → Slow motion → Automatic slow-mo off, then `dam go; wait 6; dam break nearest`.
 

@@ -29,6 +29,9 @@ export interface FormationApi {
   lead(): string;
   cancel(): number;
   camOn: boolean;
+  /** T2 hook (FR-0016): sky-plane ids of the newest formation still flying; `pending` = called, not all in the sky yet. */
+  flying(): number[];
+  readonly pending: boolean;
 }
 
 declare module '../../game/features' {
@@ -123,6 +126,17 @@ class FormationFeature implements FeatureSystem, FormationApi {
   cancel(): number {
     this.cam.stop();
     return this.sys.cancel(true);
+  }
+
+  // T2 hook (FR-0016): the framing camera films exactly these
+  flying(): number[] {
+    const f = this.sys.last;
+    return f && !f.over ? f.members.filter((m) => m.state === 1 || m.state === 2).map((m) => m.id) : [];
+  }
+
+  get pending(): boolean {
+    const f = this.sys.last;
+    return !!f && !f.over && f.members.some((m) => m.state === 0);
   }
 
   get camOn(): boolean {

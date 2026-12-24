@@ -60,6 +60,7 @@ export class BomberCam implements CameraOverride {
   start(r: BomberRunState): void {
     const { ctx } = this;
     if (!BCFG.cam.on || !ctx.cameraRig.setOverride) return;
+    if (ctx.cameraRig.override?.owner === 'skyframe') return; // T2 hook (FR-0016): `camera frame` was asked for
     const off = ctx.origin.offset;
     _a.set(r.ax + r.dx * r.len * 0.5 - off.x, 0, r.az + r.dz * r.len * 0.5 - off.z);
     _a.y = surfaceAt(ctx, _a.x, _a.z);

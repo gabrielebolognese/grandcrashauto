@@ -1833,3 +1833,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   mp4, strict stop, dirty reset → fresh page). First real batch: read the `reset` lines in the `.txt`; a dirty one costs a page
   load, not a wrong shot.
 - Real-second timers (`setTimeout` releases of `holdTimeScale`…) last longer in game time during an undrawn preroll.
+
+## IN-my1aiicz29 / FR-0016 · `camera frame jets` · 2026-12-24
+- `src/features/skyframe/`: `Frame.ts` = CameraOverride 'skyframe' (rawFov, blend 0 = cut), `index.ts` = command (`camframe`, alias
+  `skyframe`; `cam frame …` goes there from DirectorFeature.cmdCam, every other `cam …` stops it), god item, Codex.
+- Distance is solved in closed form, not searched: a point (x aside, z toward the lens) fits when |x - cx| <= t (D - z), so
+  D = (max(x + t z) - min(x - t z)) / 2t, t = fill * tan(half lens). 6 silhouette points per plane. `zoom` solves the lens instead.
+- Members carry a weight (eased 0..1). A hit one keeps its SLOT (moves with the group): following the wreck pulled the camera back
+  at 1500 m/s. Selection: planes without a `flight` (put there by a scene) beat ambient traffic by 15 km.
+- `ctx.features.formation.flying() / pending` (hook). Formation / bomber / strike cams and the director check the owner
+  'skyframe': a new automatic aircraft camera should do the same.
+- Checked: typecheck, and the real Frame.ts bundled with vite against fake planes (fill exact at every angle, 1 / 5 / 15 jets, 9:16
+  and 16:9, losses, a new group). NOT seen in a browser.

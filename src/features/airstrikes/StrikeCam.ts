@@ -154,6 +154,7 @@ export class StrikeCam implements CameraOverride {
   private take(kind: Kind, at: THREE.Vector3, prefer: 'track' | 'side' | 'wide', eta: number, radius: number): boolean {
     const { ctx } = this;
     if (!ACFG.cam.on || !ctx.cameraRig.setOverride) return false;
+    if (ctx.cameraRig.override?.owner === 'skyframe') return false; // T2 hook (FR-0016): `camera frame` was asked for
     const d = ctx.director;
     if (d?.on && d.request({ position: at.clone(), kind: 'strike', prefer, predictedAt: Math.max(0.5, eta), radius, duration: Math.min(6, Math.max(2, eta + 2)), score: 2.4 })) return false;
     this.reset();

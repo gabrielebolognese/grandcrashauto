@@ -592,6 +592,7 @@ export class Director implements DirectorApi {
     if (ctx.game.mode === 'editor') return 'menu'; // G06: the world editor's free-fly camera is never taken over
     if (ctx.cameraRig.override?.owner.startsWith('photo')) return 'menu'; // G15: free cam / drone / sweep are yours
     if (ctx.cameraRig.override?.owner === 'shrapnel') return 'menu'; // T2-N12: a shrapnel ride owns the lens
+    if (ctx.cameraRig.override?.owner === 'skyframe') return 'menu'; // FR-0016: `camera frame` was asked for
     return null;
   }
 

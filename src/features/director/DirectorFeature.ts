@@ -402,6 +402,9 @@ export class DirectorFeature implements FeatureSystem, DirectorApi, DirectorCont
     const name = args[0];
     if (name === 'director' || name === 'dir') return this.cmdShot(args.slice(1));
     if (this.core.shot) this.core.cancel('user'); // any other camera command takes the camera back first
+    // FR-0016: `camera frame jets …`; any other camera command ends that shot
+    if (name === 'frame') return ctx.features.skyframe?.command(args.slice(1)) ?? 'error: the framing camera is off';
+    ctx.features.skyframe?.stop();
     // T7 hook (SH02): at a ship's helm the ship's own views answer (chase / bridge / bow / orbit / top)
     const sv = ctx.ships?.camView?.(name ?? 'next');
     if (sv) return sv;

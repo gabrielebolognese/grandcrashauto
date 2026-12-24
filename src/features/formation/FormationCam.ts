@@ -57,6 +57,7 @@ export class FormationCam implements CameraOverride {
   start(f: Formation): void {
     const { ctx } = this;
     if (!FCFG.cam.on || !ctx.cameraRig.setOverride) return;
+    if (ctx.cameraRig.override?.owner === 'skyframe') return; // T2 hook (FR-0016): `camera frame` was asked for
     const d = ctx.director;
     if (d?.on) {
       this.sys.target(f, _a);

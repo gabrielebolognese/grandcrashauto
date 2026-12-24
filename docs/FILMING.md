@@ -119,6 +119,13 @@ it. `--batch` turns it off between shots: put it in every scene file. Endpoint "
 Once, at the start of the scene: the ambient airship goes and none drifts in for the whole take (teleports included). No repeated
 `airship clear`. Airships the scene flies or spawns still work. `airship on` or a reset brings it back. Endpoint "FR-0014 · No ambient airship".
 
+## 2f. Aircraft that are not dots: `camera frame jets`
+
+`formation 5 jets v at me flyby in 35; wait 1; camera frame jets side fill 0.5` — the camera flies with the formation and keeps it at
+that share of the frame from frame 0 (`side`, `chase`, `below`, `front`, `above`; `zoom` = a long lens from where the camera is). Send it
+in the preroll. `camera frame below over 3` swings round, `camera frame fill 0.8 over 4` pushes in, `camera frame off` ends it. The
+reply and `gca.json().features.skyframe.each` say how large one plane is. Endpoint "FR-0016 · Frame a formation of aircraft".
+
 ## 3. `<name>.events.json`
 
 ```json

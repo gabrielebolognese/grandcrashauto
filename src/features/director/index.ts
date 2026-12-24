@@ -70,7 +70,7 @@ registerAgentCommand(
 registerAgentCommand(
   'cam',
   (args) => sys?.cmdCam(args) ?? 'error: the director is not running',
-  'cam [next|chase|hood|orbit|cockpit|wing] · cam director [kind] [at <where>] [for S] = a director shot on the best subject now',
+  'cam [next|chase|hood|orbit|cockpit|wing] · cam director [kind] [at <where>] [for S] = a director shot on the best subject now · cam frame [jets|planes|formation|n] [side|chase|below|front|above|zoom] [fill 0.5] = ride with a group of aircraft at that share of the frame (cam frame off)',
   { feature: NAME, aliases: ['camera'], override: true },
 );
 registerAgentState(NAME, () => sys?.json() ?? null);
