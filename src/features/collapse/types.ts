@@ -183,6 +183,8 @@ export interface ICollapse {
   chain(o: ChainOpts): StructureHandle;
   column(o: ColumnOpts): StructureHandle;
   readonly stats: CollapseStats;
+  /** T5 hook (FR-0006): the owner put remembered states / poses back on h by hand: D01's boxes follow. */
+  settled?(h: StructureHandle): void;
 }
 
 // ── events (module augmentation, Z00 rule) ──

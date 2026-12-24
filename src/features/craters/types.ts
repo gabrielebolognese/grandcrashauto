@@ -58,6 +58,8 @@ export interface ICraters {
    * colliders, pond and decal go; a real terrain bowl stays (W06 has no per-modifier removal). false = no such id.
    */
   remove(id: number): boolean;
+  /** T5 hook (FR-0006): live craters (not scorch marks) within r m of an ABSOLUTE point (`damage X Z`). */
+  cratersNear?(ax: number, az: number, r: number): number;
   readonly stats: Readonly<CratersStats>;
   /** Rain fill of every crater pond, 0..1 of the maximum (`crater fill`): returns the craters filled. */
   fill(f: number): number;

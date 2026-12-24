@@ -1082,6 +1082,11 @@ export class Highways implements IHighways {
     this.stats.routes = this.routes.size;
     this.addToGraph(r);
     this.addPois(r);
+    try {
+      BRIDGE_HOOK.h?.routed?.(r); // FR-0006: bridges broken earlier stay broken on a route that comes back
+    } catch (err) {
+      reportError('[highways] bridge memory failed', err);
+    }
     // R01-b: a site spur / Narrows approach joining a HIGHWAY junction: that junction's end chunks rebuild with a
     // guardrail + median gap for it (the chunk builder asks spurs.ts which spurs join there)
     if (r.key.startsWith('g:') && r.desc.b.kind !== 'gate' && !isCountryNode(r.desc.b.key)) this.reopenJunction(r.desc.b.key);
@@ -1358,7 +1363,7 @@ export class Highways implements IHighways {
   }
 
   private unloadChunk(c: ChunkRec): void {
-    // S08: the bridges feature lets go of this chunk's pieces (restored on the next build)
+    // S08: the bridges feature lets go of this chunk's pieces (it remembers what was broken: FR-0006)
     if (c.bridge) {
       try {
         BRIDGE_HOOK.h?.unload(c.bridge);
@@ -1504,6 +1509,7 @@ export class Highways implements IHighways {
       if (this.boxDist(r.minX, r.minZ, r.maxX, r.maxZ) > (minor && !r.desc.ref.sky ? farC : farR)) continue;
       // R01-b: the Narrows pylons read from afar (the chunk that owns a pylon draws the real one when it is built)
       for (const sp of r.pylons) {
+        if (r.downPylons?.[r.pylons.indexOf(sp)]) continue; // FR-0006: toppled
         const ci = Math.min(rec.chunks.length - 1, Math.floor(Math.round(sp / r.ds) / Math.max(1, rec.chunks[0].i1 - rec.chunks[0].i0)));
         if (ci < 0 || rec.chunks[ci]?.state === 'built') continue;
         const i = Math.max(0, Math.min(r.n, Math.round(sp / r.ds)));
@@ -1554,8 +1560,10 @@ export class Highways implements IHighways {
       for (const c of rec.chunks) {
         if (c.state === 'built') continue;
         const step = 4;
+        const dn = r.down;
         for (let i = c.i0; i < c.i1; i += step) {
           const j = Math.min(c.i1, i + step);
+          if (dn && (dn[i] || dn[j - 1])) continue; // FR-0006: a fallen bridge has a gap from afar too
           if (r.kind[i] === K_TUNNEL && r.kind[j] === K_TUNNEL) continue;
           if (neon) {
             for (let side = 1; side >= -1; side -= 2) {
@@ -2106,6 +2114,7 @@ export class Highways implements IHighways {
 
   /** S08: a fallen bridge closes its road for nav (A* sees a crawl: it goes round), rebuilt = open again. */
   setRouteClosed(key: string, closed: boolean): void {
+    this.farSig = -1; // FR-0006: (the bridge's gap opened / closed: the far ribbon follows)
     const id = this.edgeOfRoute.get(key);
     if (id === undefined) return;
     let changed = false;

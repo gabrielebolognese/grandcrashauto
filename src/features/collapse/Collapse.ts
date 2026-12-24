@@ -1470,6 +1470,11 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
   }
 
+  /** T5 hook (FR-0006): a streamed bridge came back with its old damage: D01's boxes follow the landed pieces. */
+  settled(h: StructureHandle): void {
+    if (h instanceof Structure && h.landed > 0) this.reposeDamage(h);
+  }
+
   /** D01 bounds + part boxes follow the landed pieces (they can be blown apart further). */
   private reposeDamage(st: Structure): void {
     const h = st.handle;

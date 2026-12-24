@@ -31,4 +31,8 @@ export const BRIDGES = defineFeatureConfig('bridges', {
   ropeRadius: 0.6,
   /** SH05: a ship hull hitting a pier with this much energy (J, ½ μ v²) takes it out (a trawler at 4 kn does it). */
   shipRamJ: 2e6,
+  /** FR-0006: hits of at least this many damage points are remembered for bridges that are not loaded (a rocket is
+   *  160–260); routes far from you are checked against new hits every scanS s. */
+  logMinDp: 15,
+  scanS: 0.25,
 });

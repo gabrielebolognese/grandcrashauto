@@ -36,6 +36,8 @@ export interface BridgeHooks {
   body(c: BridgeChunk): void;
   /** chunk about to unload (meshes still there) */
   unload(c: BridgeChunk): void;
+  /** FR-0006: a route was registered (its chunks are not built): remembered damage goes back on it (`down` rows) */
+  routed?(r: EdgeRoute): void;
 }
 
 /** Installed by the `bridges` feature (null = no breakable bridges: chunks are plain). */

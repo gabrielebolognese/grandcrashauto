@@ -326,6 +326,13 @@ export class CraterSystem implements FeatureSystem, ICraters {
     this.refreshStats();
   }
 
+  /** T5 hook (FR-0006): live craters within r m of an ABSOLUTE point. */
+  cratersNear(ax: number, az: number, r: number): number {
+    let n = 0;
+    for (const c of this.craters) if (c.state === 2 && len2(c.ax - ax, c.az - az) <= r + c.r) n++;
+    return n;
+  }
+
   remove(id: number): boolean {
     if (!(id > 0)) return false;
     for (let k = 0; k < 2; k++) {

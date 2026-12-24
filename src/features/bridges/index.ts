@@ -3,7 +3,7 @@
  * Every bridge you can see is built of deck pieces on piers: blow a pier and both spans on it swing down about their
  * other support (cars and trucks ride them down), shoot a hole in a deck and the span folds; a falling span can crush
  * the next pier (dominoes). Pieces plunging into the sea throw spray. Restore: Tab ▸ World ▸ Restore destruction,
- * `bridges reset`, or let the chunk stream out and back.
+ * `bridges reset`. The damage outlives streaming (FR-0006, Memory.ts); `damage <target | X Z>` = query.ts.
  * Code: pure plan src/highway/net/bridgePlan.ts (pieces, piers, tags), chunk tags in src/highway/build/chunkBuild.ts,
  * the Highways ↔ feature hook src/highway/bridgeHook.ts, BridgeSystem.ts (D03 sections), StandIns.ts (one BatchedMesh).
  */
@@ -18,6 +18,7 @@ import type { EdgeRoute } from '../../highway/net/route';
 import { playerPose } from '../../game/coreCommands';
 import { placeOn } from '../roads/place';
 import { BridgeSystem, type Section } from './BridgeSystem';
+import { damageQuery } from './query';
 import './config';
 import { len2 } from '../../core/math';
 import { flatHint } from '../../world/flat';
@@ -28,6 +29,13 @@ declare module '../../core/events' {
     'bridges.fall': { position: THREE.Vector3; pieces: number; height: number; water: boolean };
     /** S08-b / SH05: a ship rammed a bridge pier (LOCAL point of the hit). */
     'bridges.ram': { position: THREE.Vector3; shipId: string; bridge: string };
+  }
+}
+
+declare module '../../game/features' {
+  interface FeatureMap {
+    /** FR-0006: `damage <target | X Z>` → "broken: …" / "whole: …" / "unknown: …", null = names nothing. */
+    bridges: { query(words: string[]): string | null };
   }
 }
 
@@ -49,6 +57,7 @@ registerFeature({
     const s = sys;
     return Object.assign(s, {
       uiUpdate: (realDt: number) => s.ui(realDt),
+      query: (words: string[]) => damageQuery(ctx, s, words, lastBridge),
     });
   },
 });
@@ -111,6 +120,7 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
     const run = pickRun(ctx, args[1]);
     if (!run) return 'error: no breakable bridge streamed near you ("bridge go" first)';
     const n = sys.unzip(run.secs[0], p);
+    lastBridge = { x: run.secs[0].ax, z: run.secs[0].az };
     return n ? `🌉 ${run.secs[0].name}: ${n} piers blow one after another (0.35 s apart)` : `${run.secs[0].name} has no pier left`;
   }
   if (sub === 'break' || sub === 'blow' || sub === 'drop') {
@@ -119,12 +129,14 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
       const t = sys.nearestPylon(p);
       if (!t) return `error: no breakable cable-stayed pylon streamed near you ("drive road narrows" puts you on a sky-high crossing)${flatHint(ctx)}`;
       sys.blow(t.sec, t.i);
+      lastBridge = { x: t.sec.ax, z: t.sec.az };
       return `🌉 ${t.sec.name}: the pylon ${Math.round(t.d)} m away blown · its stays and the main span go into the sea`;
     }
     if (how === 'ahead') {
       const a = sys.pierAhead(p, fx, fz);
       if (a) {
         sys.blow(a.sec, a.i);
+        lastBridge = { x: a.sec.ax, z: a.sec.az };
         return `🌉 ${a.sec.name}: the pier ${Math.round(a.d)} m ahead blown`;
       }
       // nothing in front: the nearest one
@@ -134,6 +146,7 @@ function cmdBridge(args: string[], _raw: string, ctx: GameContext): string {
     let best: Section = run.secs[0];
     const o = ctx.origin.offset;
     for (const s of run.secs) if (len2(s.ax - o.x - p.x, s.az - o.z - p.z) < len2(best.ax - o.x - p.x, best.az - o.z - p.z)) best = s;
+    lastBridge = { x: best.ax, z: best.az };
     return sys.breakAt(best, p);
   }
   if (sub === 'info' || sub === 'list') return cmdBridges([], '', ctx);
@@ -208,6 +221,7 @@ function bridgeGo(ctx: GameContext, rest: string[]): string {
   if (ctx.game.mode === 'plane') ctx.planes.backToCar();
   else if (ctx.game.mode !== 'car') void ctx.control.become('car');
   const { r, a, b } = pick;
+  lastBridge = { x: r.x[(a + b) >> 1], z: r.z[(a + b) >> 1] };
   const fromA = a * r.ds >= r.L - b * r.ds; // approach from the end with more road before the bridge
   const s = fromA ? Math.max(0, a * r.ds - 300) : Math.min(r.L, b * r.ds + 300);
   let done = false;
@@ -247,7 +261,7 @@ registerCodex({
     pad: 'FIRE at a pier (or EXPLODE next to it). GOD ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, topple a tower, ram a pier with a ship, rebuild.',
     phone: 'FIRE at a pier, or 💥 next to it. ☰ ▸ World ▸ Bridges: drive onto one, drop the span ahead, unzip, topple a tower, ram a pier with a ship, rebuild.',
   },
-  tryIt: 'bridge go speed 22; wait 5; bridge break ahead; wait 8',
+  tryIt: 'bridge go speed 22; wait 5; bridge break ahead; wait 8; damage bridge',
 });
 
 for (const it of [
@@ -281,6 +295,8 @@ for (const it of [
 
 // ─────────────────────────────── targets (fly … target bridge) ───────────────────────────────
 let lastAim: { x: number; y: number; z: number } | null = null;
+/** FR-0006: the bridge last aimed at / blown / driven onto, ABSOLUTE (`damage bridge` answers about that one). */
+let lastBridge: { x: number; z: number } | null = null;
 const _segT = { center: new THREE.Vector3(), half: new THREE.Vector3(), quat: new THREE.Quaternion() };
 
 registerTargetProvider((words, ctx) => {
@@ -305,6 +321,7 @@ function bridgeTarget(ctx: GameContext, words: readonly string[]): CommandTarget
     const o = ctx.origin.offset;
     const x = _segT.center.x + o.x, z = _segT.center.z + o.z;
     lastAim = { x, y: _segT.center.y + _segT.half.y * 0.5, z };
+    lastBridge = { x, z };
     return { x, z, name: `${t.sec.name} pylon` };
   }
   if (!/^(bridge|viaduct|bridge pier|pier)s?$/.test(q)) return null;
@@ -317,6 +334,7 @@ function bridgeTarget(ctx: GameContext, words: readonly string[]): CommandTarget
       if (s.segs[i].kind !== 1 || !s.h.alive(i) || !s.h.segment?.(i, seg)) continue;
       const x = seg.center.x + o.x, z = seg.center.z + o.z;
       lastAim = { x, y: seg.center.y + seg.half.y * 0.6, z };
+      lastBridge = { x, z };
       return { x, z, name: s.name };
     }
   }

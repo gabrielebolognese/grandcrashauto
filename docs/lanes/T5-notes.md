@@ -426,6 +426,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
     starves 90 s after the lake is empty; `FloodCam` override (`watch flood`). Commands `dams`, `dam break|go|watch|
     reset`, `watch flood` (exec wrapper), places `dam-<lakeKey>` (🏞️ site), targets `dam`, god World → Dams + Chaos →
     Floods, Codex S08b, state `features.dams`, endpoint S08.md "Dams & valley floods".
+- **FR-0006 broken bridges stay broken** (`src/features/bridges/Memory.ts` + BridgeSystem "damage outlives streaming"):
+  - Causes found in the code (not reproduced in a browser): `unload` dropped all piece state; D01 only knows loaded
+    pieces, so hits before the chunk was built (or > 950 m from the focus) did nothing; the far ribbon ignored `down`.
+  - `mem` (route key → `run@i0` → damaged pieces, ABSOLUTE, matched back by rest position) + `BlastLog` (ring of 2048
+    `damage.hit` ≥ `logMinDp`; `since` = log position a chunk already took). `recall` (section built) / `evalChunk` (chunk
+    not loaded: an unregistered D03 `Structure` for the arithmetic) share `layout` + `settle`: broken pieces gone,
+    unsupported ones laid on `r.g`, no live fall. `syncRoute` rebuilds `r.down` / `r.downPylons` from both.
+  - Hooks: `BRIDGE_HOOK.routed` (route registered), `collapse.settled(h)`, `craters.cratersNear`, `damage` command default
+    branch → `features.bridges.query` (query.ts: `damage <target | X Z> [expect broken|whole]`).
+  - Gotchas: `breakSegment` lands on the next fixed step (ask `damage` a moment later); chain-bridge chains keep no
+    hit points across streaming (dropped spans do). Untested in a browser (user rule).
 - **S08-b polish** (v511):
   - Tags: tower beacons (`out.flash` GeoBuf, BridgeChunkMesh kind 'flash') carry PIER_TAG + pj; suspension main cables
     + hangers carry `CABLE_TAG + pj` (bridgePlan, 1 << 22) so they can vanish without the tower.

@@ -42,7 +42,7 @@ export function groundAt(ctx: GameContext, x: number, y: number, z: number): num
 
 const KINDS: DamageKind[] = ['explosion', 'impact', 'bullet', 'beam', 'fire', 'electric', 'crush', 'lava', 'flood', 'shake'];
 
-export const DAMAGE_DOC = `damage blast ahead 40 [r 14] [power 13] [kind explosion] · damage blast at X Z [r 30] [power 25] (X Z absolute) · damage chain road 400 [speed 120] [r 8] [power 10] [spacing 15] · damage tanks 6 [ahead 40] [spacing 7] · damage debris 30 [ahead 20] [size 0.8] · damage pile [ahead 20] [size 8] · damage restore · damage stats`;
+export const DAMAGE_DOC = `damage blast ahead 40 [r 14] [power 13] [kind explosion] · damage blast at X Z [r 30] [power 25] (X Z absolute) · damage chain road 400 [speed 120] [r 8] [power 10] [spacing 15] · damage tanks 6 [ahead 40] [spacing 7] · damage debris 30 [ahead 20] [size 0.8] · damage pile [ahead 20] [size 8] · damage restore · damage stats · damage <target | X Z> [expect broken|whole] (is it broken or whole? e.g. damage bridge, damage 2600 -2600)`;
 
 /** `damage …` agent command. args = words after "damage". */
 export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: GasTanks | null, args: string[]): string {
@@ -157,6 +157,9 @@ export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: Gas
       // T7 hook (P03): `damage engine2 40` = per-part damage on the plane you fly (the P03 film helper)
       if (/^(engine|wing|fin|tail|fuselage|cockpit|nose|canopy|gear|strut|left|right|middle|center|rear|front)/.test(sub)) return partDamageCommand(ctx, args);
       if (/^cell\d$/.test(sub) && ctx.commands.has('airship')) return ctx.commands.exec(`airship damage ${args.join(' ')}`); // T7 hook (P07): `damage cell3 200 fire` = the airship's gas cells
+      // T5 hook (FR-0006): `damage bridge`, `damage 2600 -2600`: broken or whole?
+      const state = ctx.features.bridges?.query(w);
+      if (state) return state;
       return `error: unknown "damage ${sub}". ${DAMAGE_DOC}`;
   }
 }

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1231 · 2026-12-24
+Endpoint version: 1232 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3258,6 +3258,7 @@ off your car, then freeze into rubble you can drive over. **Destruction stays un
 | `damage debris 30 ahead 20` | throws 30 hot chunks (`size 0.8`, `speed 14`, `look concrete` / `metal` / `glass` / `brick` / `wood` / `ice` / `crystal` / `neon` / `candy`) |
 | `damage pile ahead 20 size 8` | drops a smoking rubble heap (broken blocks on a mound) you can drive over |
 | `damage restore` | rebuilds everything that broke, clears debris and rubble (also: god menu ▸ World ▸ Restore destruction) |
+| `damage <target \| X Z> [expect broken\|whole]` | is it broken or whole? `damage bridge`, `damage 2600 -2600`; see FR-0006 |
 | `damage stats` | `hits, reached, destroyed, bodies, instances, piles`; the same numbers are in `gca.json().features.damage` |
 
 Budgets: 24 / 48 / 140 flying chunks (low / medium / high quality); past that, cheap non-colliding fragments stand in.
@@ -5201,6 +5202,34 @@ A game version that lands while the recorder films no longer costs the take. The
 Filmable scene (any scene works; a landing in the middle of it changes nothing), `--local --vertical --seconds 8 --preroll 4`:
 `director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
 freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`
+
+### FR-0006 · Broken stays broken
+
+**A bombed bridge no longer comes back whole.** Bridge damage used to be lost when that stretch of road streamed out and
+in again, and bombs that landed before the stretch had loaded did nothing. Now:
+
+- **Damage is remembered.** Missing piers, fallen spans, toppled towers and half-damaged pieces are the same when the road
+  loads again, however far you went. (Craters on roads already stayed.)
+- **Early hits count.** Bombs, missiles, crashes and blasts on a bridge that is still loading are kept and applied: when it
+  appears, it is already down (its spans lie in the water, without a second fall). A bridge hit while it is loaded falls
+  live, as before.
+- **From afar too.** The simplified far view of a road has a gap where the bridge is gone.
+- Only `bridges reset` and `damage restore` rebuild bridges. A page reload starts whole.
+
+**Check before you film**: the first word of the answer is always `broken:`, `whole:` or `unknown:` (not loaded yet).
+
+| Command | Effect |
+|---|---|
+| `damage bridge` | the bridge you last aimed at, blew up or drove onto (within 3 km), else the nearest one: `broken: Bridge 3.2 km E #412 · 6/40 deck pieces down, 2/12 piers gone · nearest gap 12 m from there · loaded` |
+| `damage X Z` | the same for a map point (absolute metres): a bridge within 60 m of it, else the buildings and other things within 40 m, else craters in the road. On a long bridge, `broken` means a gap within 400 m of the point |
+| `damage <target>` | any target word or place id (`target …` words) |
+| `damage <target \| X Z> expect broken` | the same answer, but `error: expected broken, but whole: …` when it is not (`expect whole` works too). With the recorder's `--strict` the take stops there instead of filming the wrong thing |
+
+Give a hit about 1 s of game time before you ask. A bridge with a stunt ramp or a rest stop on it cannot break; the answer
+says so.
+
+Filmable scene (the shot that failed: bomb soon after arriving, then check), `--local --strict --vertical --seconds 10 --preroll 14`:
+`director off; autoslowmo off; day; weather clear; drive road narrows; wait 8; bombs 30 bridge; wait 5; damage bridge expect broken; cam orbit`
 
 ### G01 · God menu
 
@@ -8537,7 +8566,9 @@ and when **the deck under your own car goes** the game dips into slow motion for
 **Traffic queues at the broken edge** from both sides (lanes close over the gap), **nav reroutes** around the broken
 road, and the road at the gap counts as gone (no respawn on it, the ground is the valley floor).
 A span cut by a streaming boundary still swings as one. Fallen pieces stay where they landed (you can drive on them)
-until `bridges reset`, Restore destruction, or until that stretch of road streams out (~1.2 km away) and back.
+until `bridges reset` or Restore destruction: **a broken bridge stays broken** when its road streams out and back in, seen
+from afar too, and bombs that hit a stretch that is not loaded yet count (FR-0006). `damage bridge` answers `broken: …`
+or `whole: …`.
 
 Commands:
 - `bridges` → the breakable bridges near you, nearest first: `1. Bridge 3.2 km E #412 · viaduct · 340 m long, 64 m
@@ -16072,6 +16103,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1232 · 2026-12-24:** A bombed bridge no longer comes back whole when its road reloads, bombs that hit while it is still loading count, and the gap shows from afar. Ask with the command: damage bridge (or damage X Z), which answers broken or whole; add expect broken to stop a --strict take.
 
 - **v1231 · 2026-12-24:** **A take is no longer lost when a game version lands while it films** (recorder v3, `film.mjs`, always on, no flag): once the game has loaded, page reloads are held until the film is done; a version landing during the load makes it load again; a page lost all the same starts the take over at once (twice at most). `events.json` gains `servedVersion`, `heldReloads`, `retakes`. Temp frames of takes with sound are deleted again. Fetch `film.mjs` again if you keep a copy. No gameplay change.
 

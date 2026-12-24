@@ -95,6 +95,8 @@ export interface EdgeRoute {
   /** S08 runtime (main thread only, set by the `bridges` feature): 1 = the deck of quad row i is down (fallen / falling
    *  bridge piece): road queries (height, respawn, on-highway) skip it */
   down?: Uint8Array;
+  /** FR-0006 runtime: 1 = pylon k (index in `pylons`) is down: the far ribbon leaves it out */
+  downPylons?: Uint8Array;
 }
 
 // ───────────────────────────── cross-section helpers ─────────────────────────────
