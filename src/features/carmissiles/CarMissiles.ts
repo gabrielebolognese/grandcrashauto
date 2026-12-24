@@ -183,7 +183,7 @@ export class CarMissiles implements FeatureSystem, MissileHooks {
     ]);
     const clear = () => this.clear();
     this.offs.push(
-      ctx.events.on('carReset', clear),
+      ctx.events.on('carReset', (e) => void (e.keepScene || clear())),
       ctx.events.on('controlChanged', clear),
       ctx.events.on('weaponHit', (e) => this.onHit(e.weapon, e.position)),
       ctx.events.on('damage.hit', (e) => {

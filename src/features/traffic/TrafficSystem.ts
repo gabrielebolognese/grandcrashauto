@@ -225,7 +225,7 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         // the old "Highway traffic" toggle maps to Light / Off
         if (keys.includes('traffic' as never)) this.setDensity(settings.traffic ? 'light' : 'off');
       }),
-      ev.on('carReset', () => this.sim.refill()),
+      ev.on('carReset', (e) => void (e.keepScene || this.sim.refill())),
       // Z05 "Clean up world": the budget already removed our physical wrecks (onRemove); tow the frozen / virtual ones
       ev.on('physicsBudget.cleanup', ({ owner }) => {
         if (owner === null || owner === 'traffic') this.clearWrecks();

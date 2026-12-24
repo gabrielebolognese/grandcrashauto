@@ -138,6 +138,10 @@ Read `targets[]` in `events.json` for "how many bombs hit it": `landed` is count
 was dropped on, also when `bombs` commands overlap (before FR-0018 the newest command got them all). `bombs expect 30` at the end of a
 scene fails a `--strict` take unless exactly 30 landed. Endpoint "FR-0018 · Bombs counted per target".
 
+**The car starts over, the scene goes on:** `reset` repairs and respawns only the car, meteors / missiles / fires stay (`reset all` clears them).
+`teleport` puts the car down standing still on the nearest road: `exact` = on the point, `speed 16` = moving. Endpoint "FR-0019 · Reset and
+teleport leave the scene alone".
+
 ## 3. `<name>.events.json`
 
 ```json

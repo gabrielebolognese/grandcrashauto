@@ -1246,7 +1246,7 @@ export class RiftSystem {
     this.lipT += dt;
     if (this.lipT > RC.lipCamS && !this.resetAsked) {
       this.resetAsked = true;
-      this.ctx.game.requestReset();
+      this.ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
     }
     if (this.lipT > RC.lipCamS + 4) this.stopLip();
   }

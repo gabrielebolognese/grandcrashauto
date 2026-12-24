@@ -33,7 +33,7 @@ registerCodex({
     phone: '🎬 chip in the top bar: tap = on/off, long-press = settings (how often, impact slow-mo, second angle) · a one-finger drag on the screen hands the camera back',
   },
   actions: ['director.toggle'],
-  tryIt: 'director on; car; teleport jump; turbo 3; gas 5',
+  tryIt: 'director on; car; teleport jump roll; turbo 3; gas 5',
   caption: { pc: 'O cycles the director · C takes the camera back', pad: 'View + D-pad → cycles the director', phone: 'Tap 🎬 in the top bar' },
   icon: '🎬',
 });

@@ -219,7 +219,7 @@ export class RagdollSystem implements FeatureSystem, IRagdolls {
     this.offs.push(
       ev.on('explosion', (e) => this.onBlast(e.position, e.radius, e.force)),
       ev.on('planeExplosion', (e) => !e.replay && this.onBlast(e.position, e.radius, e.kind === 'secondary' ? 1 : 1.5)),
-      ev.on('carReset', () => this.clear()),
+      ev.on('carReset', (e) => void (e.keepScene || this.clear())),
       ev.on('physicsBudget.cleanup', (e) => this.onCleanup(e.owner)),
       ev.on('originShift', (e) => this.onOriginShift(e.delta.x, e.delta.z)),
       ev.on('qualityChanged', () => this.applyQuality()),

@@ -60,7 +60,7 @@ export class PeopleSystem implements FeatureSystem, PeopleApi {
     this.stamp = new Stampede(this.ctx);
     this.offs.push(
       ev.on('crowds2.stampede', (e) => this.stamp?.add(e.x, e.z, e.dx, e.dz, e.len, e.delay, e.width)),
-      ev.on('carReset', () => this.stamp?.clear()),
+      ev.on('carReset', (e) => void (e.keepScene || this.stamp?.clear())),
       ev.on('explosion', (e) => this.onBoom(e.position, e.radius)),
       ev.on('planeExplosion', (e) => {
         if (!e.replay && e.kind !== 'secondary') this.onBoom(e.position, Math.max(C2.film.minRadius, e.radius));

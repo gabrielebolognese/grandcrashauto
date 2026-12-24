@@ -201,7 +201,7 @@ export class SkyRain implements FeatureSystem, SkyRainApi {
     ]);
     this.offs.push(
       ctx.events.on('originShift', ({ delta }) => this.shift(delta.x, delta.z)),
-      ctx.events.on('carReset', () => this.onReset()),
+      ctx.events.on('carReset', (e) => void (e.keepScene || this.onReset())),
       ctx.events.on('qualityChanged', () => {
         const s = !!ctx.quality.current.shadows;
         for (const m of this.meshes) if (m) m.castShadow = s;

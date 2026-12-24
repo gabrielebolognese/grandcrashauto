@@ -91,7 +91,7 @@ export class Guns implements FeatureSystem {
         this.decals?.setLimit(c.decals);
       }),
       // Reset clears brass, holes and pending hits (Become keeps the holes in the walls)
-      ev.on('carReset', () => this.clearAll()),
+      ev.on('carReset', (e) => void (e.keepScene || this.clearAll())),
       ev.on('damage.destroyed', (e) => {
         if (e?.position) this.decals?.removeNear(e.position, Math.max(2, (e.size ?? 2) * 1.1));
       }),

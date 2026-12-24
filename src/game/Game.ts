@@ -1001,7 +1001,7 @@ export class Game implements GameActions {
     // T2 hook (T2-N05): the countdown pauses while time stands still (rewind scrubbing back to before the blast, freeze)
     if (this.autoResetT >= 0 && driving && this.ctx.engine.timeScale > 0) {
       this.autoResetT -= realDt;
-      if (this.autoResetT < 0) this.requestReset();
+      if (this.autoResetT < 0) this.requestReset({ keepScene: true }); // FR-0019: what wrecked you goes on
     }
   }
 
@@ -1261,10 +1261,11 @@ export class Game implements GameActions {
     // auto-reset arms itself on the wreck's rising edge (updateAutoReset), for every way the car can blow up
   }
 
-  requestReset(): void {
+  requestReset(o?: { keepScene?: boolean }): void {
     const { ctx } = this;
+    const keepScene = o?.keepScene === true;
     if (this.state !== 'driving') return;
-    ctx.events.emit('resetRequested', { mode: this.mode }); // T2 hook (G13): Try this! presets give the world back on any reset
+    ctx.events.emit('resetRequested', { mode: this.mode, keepScene }); // T2 hook (G13): Try this! presets give the world back on any reset
     if (ctx.features.flatworld?.reset()) return; // T2 hook (G07): planes in a flat world respawn over its centre
     if (this.mode !== 'car' && this.mode !== 'plane') {
       const p = ctx.control.active;
@@ -1285,12 +1286,13 @@ export class Game implements GameActions {
       if (done) return;
       done = true;
       try {
-        this.endSlowMo();
+        if (!keepScene || !this.dipAsked) this.endSlowMo(); // FR-0019: a slow-mo the scene asked for runs on
         ctx.vehicle.reset();
-        ctx.fx.clearAll();
+        if (keepScene) ctx.fx.carMoved?.();
+        else ctx.fx.clearAll();
         ctx.cameraRig.setMode(ctx.cameraRig.mode === 'cinematic' ? 'chase' : ctx.cameraRig.mode);
         ctx.cameraRig.snap();
-        ctx.events.emit('carReset', { position: ctx.vehicle.state.position, yaw: 0 });
+        ctx.events.emit('carReset', { position: ctx.vehicle.state.position, yaw: 0, keepScene });
       } finally {
         this.resetting = false;
       }

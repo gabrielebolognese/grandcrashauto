@@ -494,7 +494,7 @@ export class WaterSystem implements FeatureSystem {
       if (this.phaseT >= sinkS) {
         this.phase = 'done';
         this.doneT = 0;
-        ctx.game.requestReset();
+        ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
         return;
       }
     }

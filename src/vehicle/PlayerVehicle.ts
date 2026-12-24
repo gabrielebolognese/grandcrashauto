@@ -1732,7 +1732,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
       const deep = !WATER_HOOK.carFloat && this.stepCount % 6 === 0 && t.y < CONFIG.world.waterLevel + 0.6 && this.safeDeepWater(t.x, t.z);
       if (t.y < this.killFloor(t.x, t.y, t.z) || deep) {
         this.resetRequested = true;
-        this.ctx.game.requestReset();
+        this.ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
       }
     }
     this.wallGuard(body, t.x, t.z, s.velocity);

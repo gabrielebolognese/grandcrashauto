@@ -156,7 +156,7 @@ export class WeirdWeapons implements FeatureSystem {
       this.bubbles.onShift(delta);
       this.size.onShift(delta);
     }));
-    this.offs.push(ev.on('carReset', () => this.clear()));
+    this.offs.push(ev.on('carReset', (e) => void (e.keepScene || this.clear())));
     this.offs.push(ev.on('weirdweapons.launch', (e) => this.models.kick(e.kind === 'car' ? 1 : 0.8)));
     this.offs.push(ev.on('physicsBudget.cleanup', () => this.clear()));
     // bullets, rockets and blasts pop bubbles

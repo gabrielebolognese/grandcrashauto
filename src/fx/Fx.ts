@@ -1725,6 +1725,16 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
     this.sheetAcc.v = 0;
   }
 
+  /** T4 hook (FR-0019): the player's car jumped, the scene stays: no skid / trail streak from the old spot to the new one. */
+  carMoved(): void {
+    if (!this.ok || !this.main) return;
+    this.skid.endAll();
+    this.vfx.reset();
+    this.autoTarget = null;
+    this.autoT = -1;
+    this.scrapeAcc = 0;
+  }
+
   /** Debug/testing snapshot (not part of IFx). */
   debugStats(): Record<string, number> {
     if (!this.ok) return { ok: 0, time: +this.time.toFixed(2) };

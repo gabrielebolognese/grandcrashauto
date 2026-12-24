@@ -105,7 +105,7 @@ export class SwampMud {
       if (this.swallowT >= M.swallowTime) {
         this.swallowT = -1e-3;
         this.swallowed++;
-        ctx.game.requestReset();
+        ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
       }
       return;
     }

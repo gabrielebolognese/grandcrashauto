@@ -195,7 +195,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     const ev = ctx.events;
     this.offs.push(
       ev.on('originShift', ({ delta }) => this.shift(delta.x, delta.z)),
-      ev.on('carReset', () => this.clear()),
+      ev.on('carReset', (e) => void (e.keepScene || this.clear())),
       ev.on('qualityChanged', () => this.onQuality()),
     );
     this.ready = true;

@@ -741,10 +741,10 @@ export class IceSystem implements FeatureSystem, IThinIce {
         const yaw = Math.atan2(_abs.x - u.hx, _abs.z - u.hz);
         ctx.vehicle.reset({ position: { x: _abs.x - o.x, y: s.top + 0.9, z: _abs.z - o.z }, yaw });
         ctx.cameraRig.snap();
-        ctx.events.emit('carReset', { position: ctx.vehicle.state.position, yaw });
+        ctx.events.emit('carReset', { position: ctx.vehicle.state.position, yaw, keepScene: true }); // T4 hook (FR-0019)
         _p.set(u.hx - o.x, s.level, u.hz - o.z);
         ctx.fx.splash?.({ position: _p, velocity: _v3.set(0, 7, 0), size: 5 });
-      } else ctx.game.requestReset();
+      } else ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
       this.endUnder(true);
     };
     ctx.ui.fade(back);

@@ -215,7 +215,8 @@ export class MawSystem implements FeatureSystem {
     ctx.events.on('originShift', ({ delta }) => this.shift(delta.x, delta.z));
     ctx.events.on('qualityChanged', () => this.view.requality());
     // R while it has you = it lets go (a teleport also emits carReset: a Maw you are not in keeps spinning)
-    ctx.events.on('carReset', () => {
+    ctx.events.on('carReset', (e) => {
+      if (e.keepScene && this.diveT <= 0) return; // FR-0019: only the car left, the Maw spins on
       if (this.caught || this.diveT > 0) this.endNow();
     });
     ctx.events.on('damage.restored', (e) => !e.near && this.endNow()); // T1 hook (HEALTH-1207-b): a partial restore (one chain site) is not ours

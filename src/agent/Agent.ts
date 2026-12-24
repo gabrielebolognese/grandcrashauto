@@ -1151,8 +1151,13 @@ export class Agent implements IAgent, ICommands {
           return 'fly again';
         case 'respawn':
         case 'reset':
-          ctx.game.requestReset();
-          return 'reset';
+          // T4 hook (FR-0019): only the car (plane, …) starts over; "reset all" clears the scene like the R key
+          if (/^(all|scene|everything|world)$/.test(w[1] ?? '')) {
+            ctx.game.requestReset();
+            return 'reset: the car and the scene (disasters, projectiles, fires)';
+          }
+          ctx.game.requestReset({ keepScene: true });
+          return ctx.game.mode === 'car' ? 'reset: only the car, the scene goes on ("reset all" clears disasters, projectiles and fires too)' : 'reset';
         case 'retry':
           planes.retryInAir();
           return 'retry in the air';
@@ -2057,7 +2062,7 @@ TARGET   fly <type> target <concert|stage|crowd|city|beach|airport|park|place|x 
          (spawns on a dive that crashes there) · target <place> (home on it from where you are) · target off
 CRASH    split · tail · engine 1..4 · explode · wing left|right far|half · gear · respawn · retry
 ON FOOT  walk · pilot · window · view · flyagain   (keys: W/S/A/D tap = 1 s, E grab)
-CAR      gas [s] · brake [s] · steer left|right [s] [0..1] · handbrake [s] · turbo [s] · barrel left|right · explode · reset
+CAR      gas [s] · brake [s] · steer left|right [s] [0..1] · handbrake [s] · turbo [s] · barrel left|right · explode · reset (only the car) | reset all (scene too)
 CAMERA   cam · cam chase|cockpit|wing|orbit|hood · replay · replay next|restart|stop
 TIME     freeze · go · run <s> (advance then freeze) · slowmo <scale> <s> · timescale <x> · cancel (clear the queue)
          wait <s> · wait loaded [radius] [at X Z | on <place>] [max S] (holds what follows until roads, sites, far land and spawned things are there) · loaded

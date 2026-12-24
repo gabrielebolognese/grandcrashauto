@@ -322,7 +322,7 @@ export class TarPits {
       ctx.events.emit('bones.sfx', { kind: 'groan', position: pos.clone(), freq: 0, gain: 0.4 });
       setTimeout(() => {
         try {
-          ctx.game.requestReset();
+          ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
         } catch {
           /* gone */
         }

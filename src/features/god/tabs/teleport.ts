@@ -55,7 +55,7 @@ function goCommand(env: BuildEnv, target: string, ax: number, az: number): strin
   const t = /^[a-z0-9._-]+$/.test(target) ? target : `at ${Math.round(ax)} ${Math.round(az)}`;
   // T5 hook (Y07): the 🚀 Space chip = a space jump over the place (on foot: skydive, a plane keeps flying)
   if (env.opt('tpAlt') === 'space' && env.ctx.features.spacejump) return `space over ${target === 'pin' ? `at ${Math.round(ax)} ${Math.round(az)}` : t}`;
-  return `teleport ${t}${alt}${foot}`;
+  return `teleport ${t}${alt}${foot} roll`; // T4 hook (FR-0019): from the menu you arrive moving, the bare command at rest
 }
 
 export function teleportCards(env: BuildEnv): Card[] {
@@ -144,7 +144,7 @@ export function teleportCards(env: BuildEnv): Card[] {
         const ok = ctx.features.map?.pickPoint?.(
           (pt) => {
             if (pt && env.opt('tpAlt') === 'space' && ctx.features.spacejump) ctx.commands.run(`space over at ${Math.round(pt.ax)} ${Math.round(pt.az)}`); // T5 hook (Y07)
-            else if (pt) ctx.commands.run(`teleport at ${Math.round(pt.ax)} ${Math.round(pt.az)}${alt}${foot}`);
+            else if (pt) ctx.commands.run(`teleport at ${Math.round(pt.ax)} ${Math.round(pt.az)}${alt}${foot} roll`);
           },
           { title: 'Pick where you teleport', icon: '🌍' },
         );
@@ -160,7 +160,7 @@ export function teleportCards(env: BuildEnv): Card[] {
       detail: 'A random place of the whole list: a far biome, a wonder, an airport, a bridge…',
       command: () => {
         const alt = altArg(env.opt('tpAlt'), true);
-        return `teleport random${alt}${env.opt('tpAs') === 'foot' ? ' foot' : ''}`;
+        return `teleport random${alt}${env.opt('tpAs') === 'foot' ? ' foot' : ''} roll`;
       },
       run: () => ctx.commands.run(card.command()),
     };

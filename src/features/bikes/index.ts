@@ -53,7 +53,7 @@ registerCodex({
     phone: '☰ ▸ Become ▸ Cars · drive stick on the left (push = gas, pull = brake) · WHEELIE (air: FLIP BACK) · STOPPIE (air: FLIP FWD) · BAIL · NITRO',
   },
   actions: ['bikes.back', 'bikes.fwd', 'bikes.bail', 'bikes.nitro'],
-  tryIt: 'teleport jump; bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4',
+  tryIt: 'teleport jump roll; bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4',
 });
 
 registerAgentCommand('bike', (args) => (sys ? sys.command(args) : 'error: bikes not created'), BIKES_DOC, { feature: 'bikes', aliases: ['bikes'] });

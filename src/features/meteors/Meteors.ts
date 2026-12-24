@@ -206,7 +206,7 @@ export class Meteors implements FeatureSystem, MeteorsApi {
     this.offs.push(
       ev.on('qualityChanged', () => this.applyQuality()),
       ev.on('originShift', ({ delta }) => this.onShift(delta.x, delta.z)),
-      ev.on('carReset', () => this.cancelAll()),
+      ev.on('carReset', (e) => void (e.keepScene || this.cancelAll())),
     );
   }
 

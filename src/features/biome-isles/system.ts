@@ -1805,7 +1805,7 @@ export class IslesSystem implements FeatureSystem {
       this.killT = -30;
       this.stats.kills++;
       ctx.events.emit('toast', { text: '☁️ Lost in the cloud sea' });
-      ctx.game.requestReset();
+      ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
     }
   }
 

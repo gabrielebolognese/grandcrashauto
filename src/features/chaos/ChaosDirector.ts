@@ -120,7 +120,7 @@ export class ChaosDirector implements FeatureSystem, ChaosApi {
       ctx.events.on('originShift', ({ delta }) => {
         for (const r of this.list) r.position.sub(delta);
       }),
-      ctx.events.on('carReset', () => this.onReset()),
+      ctx.events.on('carReset', (e) => void (e.keepScene || this.onReset())),
     );
   }
 

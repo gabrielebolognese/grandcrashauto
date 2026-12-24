@@ -257,8 +257,8 @@ export class PhysicsSliders implements FeatureSystem, IPhysicsSliders, BadgeHost
     this.push();
     this.saveT = -1;
     // R / Explode-reset ends the zones (the slider values stay)
-    const onReset = (): void => {
-      if (this.zonesSys.count) this.clearZones();
+    const onReset = (e: { keepScene?: boolean }): void => {
+      if (!e.keepScene && this.zonesSys.count) this.clearZones();
     };
     const offA = this.ctx.events.on('resetRequested', onReset);
     const offB = this.ctx.events.on('carReset', onReset);

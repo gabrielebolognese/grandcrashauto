@@ -143,7 +143,7 @@ export class Explosives implements FeatureSystem, IExplosives, ChargeHost {
     const ev = ctx.events;
     this.offs.push(
       // Reset (R / a car teleport): every charge, mine and barrel X04 put in the world goes
-      ev.on('carReset', () => this.resetAll()),
+      ev.on('carReset', (e) => void (e.keepScene || this.resetAll())),
       ev.on('originShift', ({ delta }) => {
         this.charges.shift(delta.x, delta.z);
         this.barrelSys.shift(delta.x, delta.z);

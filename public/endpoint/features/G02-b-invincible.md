@@ -17,4 +17,4 @@ Commands (`gca.do("…")`):
 
 Scenes:
 - A huge blast breaks on the shield (~8 s): `car; day; teleport downtown; cam chase; invincible 20; wait 1; blast huge ahead 90; wait 5`.
-- A mega jump that lands with a ripple instead of a fireball (~10 s): `car; invincible 30; teleport jump; turbo 3; gas 5; wait 8`.
+- A mega jump that lands with a ripple instead of a fireball (~10 s): `car; invincible 30; teleport jump roll; turbo 3; gas 5; wait 8`.

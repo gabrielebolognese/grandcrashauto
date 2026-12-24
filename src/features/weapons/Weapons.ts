@@ -617,7 +617,7 @@ export class Weapons implements IWeapons {
         }
       }),
       ev.on('qualityChanged', () => this.applyQuality()),
-      ev.on('carReset', () => this.clear()),
+      ev.on('carReset', (e) => void (e.keepScene || this.clear())),
       ev.on('planeSpawned', () => this.clear()),
       ev.on('controlChanged', () => this.clear()), // Become: projectiles and charges go, loadouts stay
       ev.on('modeChanged', () => {

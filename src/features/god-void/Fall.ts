@@ -301,7 +301,7 @@ export class Fall {
   private remove(i: number, b: RAPIER_T.RigidBody): void {
     if (this.bPl[i]) {
       this.drop(i, false);
-      this.ctx.game.requestReset();
+      this.ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
       return;
     }
     this.drop(i, false);

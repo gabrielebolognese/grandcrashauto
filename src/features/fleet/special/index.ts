@@ -252,7 +252,7 @@ function registerCodexEntries(): void {
     id: 'V02-dummies', title: 'School bus of crash-test dummies', category: 'Vehicles', feature: 'fleet',
     pitch: '20 yellow test dummies ride the Marlin Scholar. Take it off a jump and they bail out through the windows mid-air; crash it or blow it up and they all fly.',
     controls: { pc: 'Tab ▸ Become ▸ Trucks ▸ Marlin Scholar · X explodes it', pad: 'GOD ▸ Become', phone: '☰ ▸ Become' },
-    tryIt: 'teleport jump; become fleet.schoolbus; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3',
+    tryIt: 'teleport jump roll; become fleet.schoolbus; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3',
   });
   registerCodex({
     id: 'V02-icecream', title: 'Ice-cream van (sprinkle bomb)', category: 'Vehicles', feature: 'fleet',

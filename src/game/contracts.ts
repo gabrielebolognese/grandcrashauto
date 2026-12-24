@@ -164,7 +164,11 @@ export interface GameActions {
   toMainMenu(): void;
   /** Explode if driving & intact, otherwise reset. Same as the 💥/↺ button. */
   explodeOrReset(): void;
-  requestReset(): void;
+  /**
+   * The car back on the road, repaired (planes respawn, playables reset). As asked by the player (R, buttons) it clears the scene too;
+   * `keepScene` (FR-0019: the `reset` command, every automatic respawn) leaves disasters, projectiles, fires alone.
+   */
+  requestReset(o?: { keepScene?: boolean }): void;
   /** Called by the title screen after the first user gesture. */
   titleDone(): void;
   /** Part 2: who the player controls while in the 'driving' state. */
@@ -895,6 +899,8 @@ export interface IFx extends GameSystem {
   attachFire(target: THREE.Object3D, localOffset?: THREE.Vector3, scale?: number): FireHandle;
   /** Remove all transient effects, fires and skid marks (on reset). */
   clearAll(): void;
+  /** FR-0019 (T4): the car jumped (reset / short teleport) and the scene's effects stay: only its own trails restart. */
+  carMoved?(): void;
 
   // -- Part 2 (planes). All optional until the fx module implements them; callers use optional chaining. --
   /**

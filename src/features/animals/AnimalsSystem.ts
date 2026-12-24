@@ -99,7 +99,7 @@ export class AnimalsSystem implements FeatureSystem, AnimalsApi {
         const r = Math.min(42, 5 + e.speed * 0.11);
         H2.blast(e.position, r, Math.min(26, 7 + e.speed * 0.07), r * 4, 0.78, 'hero');
       }),
-      ev.on('carReset', () => this.herdsSys?.standAll()),
+      ev.on('carReset', (e) => void (e.keepScene || this.herdsSys?.standAll())),
       ev.on('qualityChanged', () => this.fitBudget()),
     );
   }

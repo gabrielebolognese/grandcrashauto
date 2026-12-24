@@ -38,7 +38,7 @@ const ENTRIES: Entry[] = [
       phone: 'TURBO by the gas pedal · ⟲ / ⟳ ROLL buttons appear while you fly (or the big BARREL ROLL swipe button) · 💥 explode',
     },
     caption: { pc: 'Hold Shift for turbo, Q / E to barrel roll in the air', pad: 'Hold A for turbo, D-pad ← / → to roll in the air', phone: 'Hold TURBO, then tap ⟲ / ⟳ in the air' },
-    tryIt: 'teleport jump; turbo 4; wait 2.2; barrel left',
+    tryIt: 'teleport jump roll; turbo 4; wait 2.2; barrel left',
   },
   {
     id: 'core.hoodcam', title: 'Hood cam: blinded by your own hood', category: 'Vehicles', icon: '🎥',

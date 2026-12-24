@@ -153,7 +153,7 @@ export class JetWeapons implements FeatureSystem {
         this.target = null;
         reset();
       }),
-      ctx.events.on('carReset', reset),
+      ctx.events.on('carReset', (e) => void (e.keepScene || reset())),
       ctx.events.on('controlChanged', reset),
       // the pip is X01's aim assist until the next frame recomputes it: keep it in the shifted frame
       ctx.events.on('originShift', ({ delta }) => {

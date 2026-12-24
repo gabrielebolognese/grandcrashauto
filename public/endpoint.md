@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1246 · 2026-12-24
+Endpoint version: 1247 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -214,7 +214,7 @@ the 3D view directly, so its videos never contain any buttons.
 | `fly jumbo agl 9` | **any `agl` below 150 starts over a forest along a straight stretch** and keeps terrain-following at that height, with the gear locked up. 9 m is just above the treetops. Without `agl` the plane starts 380 m up, east of the city, heading toward it |
 | `switch airliner` | swaps the plane type in mid-air |
 | `car` | back in the car |
-| `places` · `teleport <id>` | lists every place with its id · jumps to one (G02: 1–2 s behind a warp, `wait 2` after it). **Nothing is locked**: every place works from the first second, discovered or not, in a car, a plane or on foot (the city places `garage airport beach downtown park highway jump concert` = `city.<name>`, the highway / terrain places generated so far, and every registered place: biomes, airports, seas, towers, wonders). Cars roll in at 60 km/h on a road; `alt 500` / `3000` / `10000` / `meteor` pick the arrival (see G02) |
+| `places` · `teleport <id>` | lists every place with its id · jumps to one (G02: 1–2 s behind a warp, `wait 2` after it). **Nothing is locked**: every place works from the first second, discovered or not, in a car, a plane or on foot (the city places `garage airport beach downtown park highway jump concert` = `city.<name>`, the highway / terrain places generated so far, and every registered place: biomes, airports, seas, towers, wonders). Cars arrive standing still on a road (`speed 16` or `roll` = moving, FR-0019); `alt 500` / `3000` / `10000` / `meteor` pick the arrival (see G02) |
 
 **Flying (controls)**
 
@@ -304,7 +304,7 @@ The text view's AUTO line shows `HOMING on <target> (distance, seconds left)`, a
 | `handbrake` | handbrake |
 | `turbo 2` | turbo for 2 s |
 | `barrel left` | barrel roll (in the air off a ramp) |
-| `explode` · `reset` | blow up the car · reset |
+| `explode` · `reset` · `reset all` | blow up the car · a repaired car on the road, the scene goes on (meteors, tornadoes, missiles, fires stay) · the car and the scene cleared, like the R key. See "FR-0019 · Reset and teleport leave the scene alone" |
 
 **Camera**
 
@@ -364,8 +364,8 @@ Hits go through the destruction core: anything that can break, breaks.
 | `walk to <X Z>\|ahead N\|car\|camera\|<place> [run] [enter]` · `walk stop` | the character on foot walks there by himself (1.5 m/s, `run` 5), goes round obstacles and stops; the reply gives the seconds; see "FR-0003 · Walk to" in section 13 |
 | `board parked <nearest\|car\|truck\|jet\|plane\|<type>> [run] [wave]` · `board parked stop` | the character on foot climbs into something parked: door, truck cab, jet ladder and canopy, or airstairs; then he has the controls. The reply gives the seconds; see "FR-0004 · Get in" in section 13 |
 | `spawn <id> [xN] [ahead M \| sky \| at X Z]` | spawns anything registered in front of you (`ahead 40` = 40 m ahead), raining from the sky around you (`sky`) or at absolute X Z. `x40` = forty of them, spread so they never overlap. `spawn` alone lists the ids |
-| `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars roll in at 60 km/h on a road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
-| `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`. A plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
+| `teleport <place> [alt ground\|500\|3000\|10000\|meteor] [foot]` | any registered place or map place, whatever you are (the old syntax still works). G02: a warp of 1–2 s (`wait 2`), cars arrive standing still on the nearest road, planes arrive level at cruise, `alt meteor` rides a fireball into the place |
+| `teleport at X Z` | absolute coordinates, whatever you are. Options `alt 300` / `agl 300` (arrive in the air), `heading 90` (0 = north, 90 = east), `speed 120`, `exact` (no road search). A car stands still unless `speed` / `roll` is given; a plane arrives flying. Also `teleport biome <key>`, `teleport random [ring N]` |
 | `places [category]` | every place you can teleport to, with ids, by category (cities, airports, biomes, wonders, islands, towers, sites, roads) |
 | `try <codexId>` | runs the TRY IT demo of a feature's Codex page (`try H02`, `try core.split`, or a word of its title: `try split`): the scene is set up behind the warp (`wait 3` after it) and the reply prints the script it ran. **Every part-4 feature id works** (`codex` lists them) |
 | `codex [search]` · `codex tour 5 42` | every Codex page (id, title, NEW) · a SURPRISE TOUR: 5 seeded TRY IT scenes back to back, 20 s each, title cards between (same seed = same reel; see G11 in §13) |
@@ -4126,7 +4126,7 @@ the world goes **muffled for a beat**. A huge front that hits a cliff or a tall 
 | `shockwave huge ahead 400 air 150` | centre 150 m above the ground: the ring appears where the shell meets the ground and races out (air bursts up to ¼ of the reach still flatten trees) |
 | `shockwave huge ahead 300 x 2` | `x S` = strength multiplier (push, bend, damage, camera; 0–4) |
 | `shockwave ring 800 speed 150 ahead 500` | a custom ring: reach 800 m at 150 m/s (`dv N` = push Δv at 10 % reach) |
-| `shockwave clear` | every wave ends now (also on reset). Not needed over water: there the ring is only a faint ruffle that fades out near the camera (FR-0013) |
+| `shockwave clear` | every wave ends now (also on the R key and `reset all`). Not needed over water: there the ring is only a faint ruffle that fades out near the camera (FR-0013) |
 | `shockwave stats` | `waves [{r, reach, tier, age, pops, trees, targets}], echoes, total, pops, treesFelled, alarms, camHits, echoesTotal, sinceFront, grass, drawn`; the same object is `gca.json().features.shockwave` |
 | `spawn shockwave.huge` | Spawn → Explosions → "Shockwave only" (also `shockwave.medium`, `shockwave.nuke`); U repeats it at the crosshair |
 
@@ -4207,7 +4207,7 @@ The letterbox, the witness phone frame and the lens crack are page overlays: the
 
 Filmable scene (anticipation → impact slow-mo → orbit → home):
 `director on; fly jumbo target wizard in 10; wait 14`
-Car version: `director on; car; teleport jump; turbo 3; gas 5; wait 8` (low track during the jump, a lens at the landing).
+Car version: `director on; car; teleport jump roll; turbo 3; gas 5; wait 8` (low track during the jump, a lens at the landing).
 A giant coming down (TIMBER → looking up → drop zone → impact slow-mo → crane up), filmed whole:
 `director on; giant go nearest; wait 4; giant fell nearest; wait 1; director giant; wait 45` (without `director giant`
 a 3 km titan hands the camera back mid-fall and returns for the landing).
@@ -4243,7 +4243,8 @@ coin of a sun, ash falling like grey snow, the wind dropping (W07 preset `impact
 lighter one; overlapping impacts extend it).
 Meteors hit what is in their way first: buildings, bridges, towers, **planes** (a sky plane is marked hit and falls;
 big+ rocks blow it apart; your own plane breaks), the hero / you on foot. On water: a steam blast + spray (F09/E04
-take over when they land). R (reset) cancels every rock in the sky and the pending ejecta.
+take over when they land). The R key (or `reset all`) cancels every rock in the sky and the pending
+ejecta; the `reset` command and a teleport leave them alone (FR-0019).
 
 Commands (`gca.do("…")`):
 - `meteor [small|big|giant|extinction] [here | ahead N | at <place> | at X Z] [from n|ne|e|se|s|sw|w|nw|<deg>] [in S] [angle DEG] [breakup]`
@@ -4452,7 +4453,7 @@ thrown about (violent roll / pitch); jumbos break up (30 %/s inside), others tak
 orange, self-lit pillar of fire: flames climb it, everything it lifts burns, and it leaves burning fuel patches
 every 30 m (20 s each) and sets the ground alight. **Waterspout**: over a lake or the sea the funnel turns white and
 lifts spray (and boats). End: the funnel ropes out (thins and bends over 5 s) and drops everything it holds.
-R (reset) ends every tornado instantly. Max tornadoes: 3 (phones 1); captured bodies: 40 high / 20 medium / 12 low
+The R key (or `reset all`) ends every tornado instantly; the `reset` command only frees your car (FR-0019). Max tornadoes: 3 (phones 1); captured bodies: 40 high / 20 medium / 12 low
 & phones (nearest first; the rest are only pushed).
 
 Commands:
@@ -4858,8 +4859,8 @@ State: `gca.json().features.replay2 = { canReplay, active, mode: 'auto'|'classic
 'SIDE'|'ORBIT'|'WITNESS'|'CLOSER'|'TITLE', angle, speed (0.25 in the slow-mo), keyMoment: { kind, t } (while playing: t =
 seconds into the clip; else the last moment's { kind, score }), saved, auto, prompt, export: { state, bytes } | null }`.
 
-Filmable scene ("Mega jump, again like TV", ~25 s): `director off; replay auto off; car; teleport jump; turbo 3; gas 5;
-wait 7; replay; wait 13`. With a tanker at the landing: `car; teleport jump; spawn truck.tanker ahead 120; turbo 3; gas 5;
+Filmable scene ("Mega jump, again like TV", ~25 s): `director off; replay auto off; car; teleport jump roll; turbo 3; gas 5;
+wait 7; replay; wait 13`. With a tanker at the landing: `car; teleport jump roll; spawn truck.tanker ahead 120; turbo 3; gas 5;
 wait 7; replay; wait 13`. Crash-anything version: `car; gas 3; wait 2; explode; wait 2; replay; wait 12`.
 
 ### F13 · Earthquakes & sinkholes
@@ -5587,6 +5588,31 @@ Filmable scene, `--local --strict --vertical --fast-preroll --preroll 14 --secon
 film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6230 150 480 look 6035 8 305 fov 60; wait 1; bombs 10 at 6075 320 r 30 over 0.8; wait 1.4; bombs 10 at 6018 318 r 25 over 0.8; wait 1.3; bombs 10 at 5975 310 r 25 over 0.8; wait 6; bombs expect 30; bombs expect 10 target-2
 ```
 
+### FR-0019 · Reset and teleport leave the scene alone
+
+**`reset` gives you a repaired car on the road and touches nothing else, and `teleport` puts the car down standing still.** Before, a
+reset cancelled every meteor in the sky and a teleported car rolled in at 60 km/h, past its mark.
+
+| Command | Effect |
+|---|---|
+| `reset` | only the car starts over. Meteors, tornadoes, quakes, lightning, sky rain, black holes, missiles, bombs, bullets, planted charges, bodies, fires, smoke and a `slowmo` you asked for all go on |
+| `reset all` | the car and the scene: all of that is cleared too (what the R key and the ↺ button do) |
+| `teleport at X Z exact` | the car stands still right on the point. Without `exact` it stands on the **nearest road**, which can be many metres away |
+| `teleport … speed 16` · `teleport … roll` | it arrives moving: at 16 m/s · at 60 km/h |
+
+- **`speed 0` is no longer needed** in scenes; it still works. Scenes that relied on the roll-in (a run at a ramp) need `roll`.
+- **Automatic respawns leave the scene alone too:** a car that was blown up, sank or fell into a pit comes back while the meteors keep falling.
+- A teleport never cancelled disasters or projectiles. Hops under 1.5 km now also keep the fires, smoke and shockwaves of the scene.
+- `alt 500` drops the car straight down onto the point. Planes still arrive flying at cruise speed.
+- Still ended by `reset`: what is about the car itself (its chain, trailer, a ride inside a storm, the strike and bomb cameras).
+- In a plane, as the hero or on foot, `reset` respawns that; projectiles in the air can still be cleared there.
+- Between two shots use `--batch` or a fresh page, not `reset`.
+
+Filmable scene, `--preroll 6 --seconds 14` (two small rocks and a giant are on their way, the car is reset under them, all three hit):
+```
+director off; autoslowmo off; day; weather clear; car; teleport highway; wait loaded; meteor small ahead 120 in 6; meteor small ahead 180 in 8; meteor giant ahead 600 in 12; wait 1; reset; wait 14
+```
+
 ### G01 · God menu
 
 One button and the whole game is yours. **Everything is unlocked from the first second**: no progression, no
@@ -5667,7 +5693,7 @@ Commands (`gca.do("…")`):
 
 Scenes:
 - A huge blast breaks on the shield (~8 s): `car; day; teleport downtown; cam chase; invincible 20; wait 1; blast huge ahead 90; wait 5`.
-- A mega jump that lands with a ripple instead of a fireball (~10 s): `car; invincible 30; teleport jump; turbo 3; gas 5; wait 8`.
+- A mega jump that lands with a ripple instead of a fireball (~10 s): `car; invincible 30; teleport jump roll; turbo 3; gas 5; wait 8`.
 
 ### G02 · Teleport anywhere
 
@@ -5680,10 +5706,11 @@ after a teleport counts from the arrival (`teleport highway; wait 2; blast huge 
 between separate calls, wait until `gca.json().features.teleport.busy` is false (or `wait 3`). A meteor ride adds ~7 s.
 
 How you arrive:
-- **Ground**: a car / truck rolls in at **60 km/h on the nearest road** (city streets, highways, country roads; on the
-  deck of a bridge place), on foot you stand there, a plane flies over it 150 m up at cruise.
+- **Ground**: a car / truck stands **at rest on the nearest road** (city streets, highways, country roads; on the deck of a
+  bridge place); `exact` = right on the point instead. `speed 16` = already rolling at 16 m/s, `roll` = the 60 km/h roll-in
+  (what the menu and the map do), on foot you stand there, a plane flies over it 150 m up at cruise.
 - **500 m / 3 km / 10 km**: planes (and jets) arrive **level at cruise, 2 km back from the place, facing it** (the
-  wonder fills the windscreen); a car or truck is **dropped** there with the speed it had (crash-first: it falls);
+  wonder fills the windscreen); a car or truck is **dropped** there and falls straight down (with `speed N` it flies on; from the menu it keeps the speed it had);
   on foot you skydive; the hero hovers.
 - **☄ Meteor**: you ride an F04 re-entry fireball from 3 km on a 50° dive (the camera on its back, sonic boom, trail),
   it slams into the place (F01 blast, crater, everything within 40 m knocked flat, bullet time), and you stand in
@@ -5698,14 +5725,14 @@ Places (`places` lists them with ids): **Cities** (`city.downtown city.beach cit
 (`teleport beach`, `teleport highway`, `teleport jump`), from a car, a plane or on foot.
 Most lists only show the places near you, but any id the game listed once this session keeps working from anywhere,
 and cell ids resolve from anywhere even if never listed (`teleport anchorage.-1_-1`, `teleport anchorage.halcyon`,
-`teleport island.-1_1`, `teleport island.-1_1.ferry`). A car put on the ground rolls in at the place's own speed only
+`teleport island.-1_1`, `teleport island.-1_1.ferry`). With `roll`, a car rolls in at the place's own speed only
 when that speed is meant for the ground (max 144 km/h), otherwise at 60 km/h.
 
 | Command | Effect |
 |---|---|
 | `teleport <id or name>` | go there at the place's own height (biomes / seas: 500 m, the rest: the ground). `teleport city.downtown` · `teleport beach` · `teleport violet` (a name or biome key). A bare `teleport city` / `teleport town` = the start city's downtown (the titan-tree city is `teleport canopy city`) |
 | `teleport <id> alt ground\|500\|3000\|10000\|meteor` | the arrival height (`3k`, `agl 750` work too). `teleport city.downtown alt meteor` · `teleport biome.neon alt 3000` |
-| `… foot` · `… speed 40` · `… heading 90` | arrive on foot · at that speed (m/s) · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
+| `… foot` · `… speed 40` · `… roll` · `… heading 90` | arrive on foot · at that speed (m/s; a car stands still without it) · rolling at 60 km/h · facing that heading (0 = north; an explicit heading also skips the 2 km run-up) |
 | `… as plane.jumbo` · `… exact` · `… y 42` | become any playable behind the warp (`become` ids) · land exactly on the point (no road search, no run-up) · stand on that surface height (a deck / roof). Bookmarks use all three: `teleport at 1200 -3400 alt 600 heading 90 speed 110 as plane.jumbo exact` |
 | `teleport at X Z [alt …]` | ABSOLUTE coordinates (x east, z south): `teleport at 12000 -40000 alt 500`; the old `agl N heading H speed S` options still work |
 | `teleport biome <key or name> [alt …]` | the nearest site of that biome (W03 search): `teleport biome violet alt 500` · `teleport biome neon` (keys: `places biomes`) |
@@ -6166,7 +6193,7 @@ Explode / Reset (R) keeps the values; gravity zones end on reset.
 boot, now }], changes }`.
 
 Scenes:
-- **Moon jump** (~12 s): `physics preset moon; car; teleport jump; wait 1; turbo 3; gas 5; wait 4; barrel left; wait 6; physics preset earth`.
+- **Moon jump** (~12 s): `physics preset moon; car; teleport jump roll; wait 1; turbo 3; gas 5; wait 4; barrel left; wait 6; physics preset earth`.
 - **Blockbuster row** (~10 s): `physics preset blockbuster; car; spawn car x8 line ahead 40; wait 1; spawn explosives.barrel ahead 40; wait 6; physics preset earth`.
 - **Antigravity jam** (~20 s): `car; teleport city.downtown; wait 2; gravityzone ahead 60 scale -0.1 radius 120; wait 12; gravityzone off; wait 6`
   (cars, people and debris rise slowly, then everything comes down at once).
@@ -13946,8 +13973,8 @@ tune winds down. **Hypercar** (`hyper`): an electric whine that climbs with spee
 high centre of mass, weak anti-roll: it tips over in fast turns.
 
 Scene (catalogue, 15 s): `teleport downtown; day; fleet lineup; wait 3` (hold the camera on it: 31 vehicles in one frame).
-Scene (monster truck): `teleport jump; become fleet.monster; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3`.
-Scene (dummies fly, 12 s): `teleport jump; become fleet.schoolbus; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3`.
+Scene (monster truck): `teleport jump roll; become fleet.monster; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3`.
+Scene (dummies fly, 12 s): `teleport jump roll; become fleet.schoolbus; gas 6; turbo 3; wait 4; slowmo 0.3; wait 3`.
 Scene (sprinkle bomb, 8 s): `day; fleet spawn icecream ahead 22; wait 3; slowmo 0.4 4; fleet explode`.
 Scene (firefighting, 15 s): `become fleet.firetruck; fleet spawn sedan x3 ahead 28; wait 1; fleet explode all; wait 2; fleet spray 8`.
 Scene (police at night, 10 s): `night; become fleet.police; fleet spawn police x3 ahead 30 ai cruise speed 14; fleet siren on; gas 3`.
@@ -14339,7 +14366,7 @@ Commands:
   ejected, ejections, longestThrow, wheelieS }` (also `gca.json().features.bikes`).
 - Driving: `gas S`, `brake S`, `steer left|right S` and `turbo S` (= nitro) work on the bike.
 
-Filmable scene: `teleport jump; bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4`
+Filmable scene: `teleport jump roll; bike sport; gas 6; turbo 2; wait 3; bike flip back; wait 1.5; bike bail; slowmo 0.4; wait 4`
 — the superbike launches off the jump, backflips mid-air, the rider bails and tumbles in slow motion while the empty
 bike torpedoes on. Also: `bike sport; gas 8; turbo 3` straight down an avenue into a bus = the rider sails over the roof.
 
@@ -16461,6 +16488,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1247 · 2026-12-24:** FR-0019: the reset command and automatic respawns bring back only your car: meteors, tornadoes, missiles and fires go on (reset all or the R key clears them too). The teleport command puts a car down standing still unless you add speed 16 or roll. Try: meteor giant ahead 600 in 10; wait 1; reset
 
 - **v1246 · 2026-12-24:** bombs 10 ahead 80 drops the bombs 80 m in front of you, bombs 10 here on your own head. Try: bombs 10 ahead 80; wait 1; bombs 10 ahead 120; wait 5; bombs count.
 

@@ -139,7 +139,7 @@ export class QuakeSystem implements FeatureSystem, QuakeApi {
     warmMaterials(ctx, [{ material: crackMaterial() }]);
     const ev = ctx.events;
     this.offs.push(
-      ev.on('carReset', () => this.onReset()),
+      ev.on('carReset', (e) => this.onReset(e.keepScene)),
       ev.on('physicsBudget.cleanup', () => this.sinks.clear()),
       ev.on('damage.restored', (e) => {
         if (e.near) return;
@@ -628,9 +628,11 @@ export class QuakeSystem implements FeatureSystem, QuakeApi {
     }
   }
 
-  private onReset(): void {
-    this.stopAll();
-    this.releaseLiq();
+  private onReset(keepScene = false): void {
+    if (!keepScene) {
+      this.stopAll();
+      this.releaseLiq();
+    }
     // never respawn into an open pit
     const ctx = this.ctx;
     if (ctx.game.mode !== 'car' || !ctx.vehicle.active) return;

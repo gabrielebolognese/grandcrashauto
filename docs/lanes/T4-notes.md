@@ -1687,3 +1687,8 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   Unlisted owner = automatic: add an owner there only for a menu / rewind / a speed the player asked for. Also gated:
   `SlowMo.hitStop` (unless bullet time is on), both replay clocks. Left: the customizer's crash test shares the 'customizer' owner
   (menu, stays slow). Typechecked only, not run in a browser.
+- **IN-my1bml3u32 / FR-0019 `reset` = only the car, `teleport` = at rest**: `game.requestReset({ keepScene: true })` → `carReset` / `resetRequested`
+  carry `keepScene`; every disaster / projectile listener skips its clear on it (a NEW one must too: `(e) => void (e.keepScene || clear())`),
+  and Game calls `fx.carMoved()` instead of `fx.clearAll()`. Callers with keepScene: agent `reset`, auto-reset, falls / sinking. Full clear:
+  R, buttons, `reset all`, film.reset. Teleport: `opts.rest` (set by the command unless `speed` / `roll`; Try presets and the menu's
+  `… roll` still roll in; Nav / API calls never set it); hops < `TP.sameSceneM` keep the fx. Typechecked only, not run in a browser.

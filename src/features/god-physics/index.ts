@@ -54,7 +54,7 @@ registerCodex({
     pad: 'GOD → World → Physics · D-pad ↑/↓ pick a slider, ←/→ adjust (hold = fast) · A on a preset chip or a zone chip',
     phone: '☰ GOD → World → Physics · full-width sliders, preset chips in a row · the top-bar chip (🌙 0.17 g) opens the page, long-press it = back to Earth',
   },
-  tryIt: 'physics preset moon; car; teleport jump; wait 1; turbo 3; gas 5; wait 6; barrel left',
+  tryIt: 'physics preset moon; car; teleport jump roll; wait 1; turbo 3; gas 5; wait 6; barrel left',
   caption: { pc: 'Moon gravity: floor it off the ramp', pad: 'Moon gravity: floor it off the ramp', phone: 'Moon gravity: floor it off the ramp' },
   icon: '🌙',
 });

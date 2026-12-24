@@ -37,11 +37,13 @@ export const TP = defineFeatureConfig('teleport', {
   readyRadius: 160,
   /** Re-centre the floating origin on the target when it is farther than this from the local origin (m). */
   recentreDist: 1000,
-  /** Ground arrival: cars / trucks roll along the road at this speed (m/s; 16.7 = 60 km/h) for holdS seconds. */
+  /** Ground arrival: cars / trucks roll along the road at this speed (m/s; 16.7 = 60 km/h) for holdS seconds (menus, `roll`). */
   groundSpeed: 16.7,
   /** A place's own arrival speed is used for a ground vehicle only up to this (m/s; 40 = 144 km/h). */
   maxGroundRoll: 40,
   holdS: 1.1,
+  /** FR-0019: a jump shorter than this (m) stays in the same scene: its fires, smoke and shockwaves go on. */
+  sameSceneM: 1500,
   /** Search radius for a road at the destination (m), outside the city. */
   roadSearch: 600,
   /** Planes asked to arrive "on the ground" fly in this high (m AGL); altitude arrivals never lower than minPlaneAgl. */

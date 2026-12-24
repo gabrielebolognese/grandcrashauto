@@ -9,10 +9,10 @@ import { len2 } from '../../core/math';
 /** G02 · the `teleport` / `places` commands (they replace core's: the old syntax keeps working). */
 
 export const TELEPORT_DOC =
-  'teleport <place id | name> [alt ground|500|3000|10000|meteor] [foot | as <playable>] [speed m/s] [heading deg] [exact] [y Y] [flat] · ' +
+  'teleport <place id | name> [alt ground|500|3000|10000|meteor] [foot | as <playable>] [speed m/s | roll] [heading deg] [exact] [y Y] [flat] · ' +
   'teleport at <X> <Z> [alt …] (ABSOLUTE coordinates; agl N works too) · teleport biome <key> [alt …] · teleport random [ring N] [alt …] · ' +
   'any place, discovered or not, in whatever you are; takes 1–3 s (in a script, wait N after it counts from the arrival; a meteor ride adds ~7 s): ' +
-  'cars roll in at 60 km/h on the nearest road, planes arrive level at cruise (2 km back facing the place when high up), ' +
+  'cars arrive standing still on the nearest road (speed 16 = rolling at 16 m/s, roll = 60 km/h, exact = right on the point), planes arrive level at cruise (2 km back facing the place when high up), ' +
   'on foot skydives from altitude, cars dropped from altitude fall (crash-first) · "places" lists every id';
 
 export const PLACES_DOC = 'places [cities|airports|biomes|wonders|islands|towers|sites|roads|custom] · every place you can teleport to, with ids and distances (nothing is locked)';
@@ -36,7 +36,7 @@ export function altOf(w?: string): AltChoice | undefined {
 
 /** Pull the option words out of a command; what is left is the place phrase. */
 function parseOpts(words: string[]): { opts: TeleportOpts; rest: string[]; ring?: number } {
-  const opts: TeleportOpts = {};
+  const opts: TeleportOpts = { rest: true }; // FR-0019: a car stands on its mark unless a speed / "roll" is given
   const rest: string[] = [];
   let ring: number | undefined;
   for (let i = 0; i < words.length; i++) {
@@ -75,6 +75,10 @@ function parseOpts(words: string[]): { opts: TeleportOpts; rest: string[]; ring?
     }
     if (w === 'quiet') {
       opts.quiet = true;
+      continue;
+    }
+    if (w === 'roll' || w === 'rolling') {
+      opts.rest = false;
       continue;
     }
     if (w === 'exact') {

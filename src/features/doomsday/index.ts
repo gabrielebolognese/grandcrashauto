@@ -92,7 +92,7 @@ class DoomsdayFeature implements FeatureSystem, IDoomsday {
         this.fields.shift(delta);
       }),
       // Reset (R): every field ends (bodies restored first); mushrooms and trenches stay and fade on their own
-      ctx.events.on('carReset', () => this.endFields()),
+      ctx.events.on('carReset', (e) => void (e.keepScene || this.endFields())),
     );
   }
 

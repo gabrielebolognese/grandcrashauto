@@ -537,7 +537,7 @@ export class SinkSystem {
           pit.playerIn = false;
           this.bState[i] = 0;
           this.compact();
-          ctx.game.requestReset();
+          ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
         } else {
           this.bState[i] = 2;
           try {

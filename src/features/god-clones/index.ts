@@ -97,9 +97,9 @@ class ClonesSystem implements FeatureSystem, ClonesApi {
     this.offs.push(
       ev.on('originShift', ({ delta }) => this.army.shift(delta.x, delta.z)),
       ev.on('explosion', (e) => this.army.onBlast(e.position, e.radius)),
-      ev.on('resetRequested', () => this.army.dismiss(true)),
-      ev.on('carReset', () => {
-        if (this.ctx.game.mode === 'car') this.army.dismiss(true);
+      ev.on('resetRequested', (e) => void (e.keepScene || this.army.dismiss(true))),
+      ev.on('carReset', (e) => {
+        if (!e.keepScene && this.ctx.game.mode === 'car') this.army.dismiss(true);
       }),
       ev.on('physicsBudget.cleanup', () => this.army.dismiss(true)),
     );

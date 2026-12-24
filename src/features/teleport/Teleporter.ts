@@ -42,6 +42,8 @@ export interface TeleportOpts {
   jet?: boolean;
   /** Arrival speed (m/s). */
   speed?: number;
+  /** FR-0019: no speed given = a ground vehicle arrives standing still (the `teleport` command); else it rolls in / keeps its speed. */
+  rest?: boolean;
   /** Arrival heading (deg, 0 = north): explicit = no "2 km back" offset for flying arrivals. */
   heading?: number;
   /** Arrival LOCAL yaw (explicit, like heading). */
@@ -134,6 +136,8 @@ export class Teleporter implements FeatureSystem, TeleportApi {
   private yaw = 0;
   private explicitYaw = false;
   private speed0 = 0;
+  /** How far this jump goes (m). */
+  private hop = Infinity;
   /** Target, LOCAL (valid from the anchor on; shifted with the origin). */
   private tx = 0;
   private tz = 0;
@@ -279,6 +283,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const merged: Record<string, unknown> = { ...opts };
       for (const [k, v] of Object.entries(armed)) if (v !== undefined) merged[k] = v;
       opts = merged as TeleportOpts;
+      opts.rest = false; // a preset starts moving
       if (armed.as) {
         opts.jet = false;
         opts.asFoot = armed.as === 'foot';
@@ -320,6 +325,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.speed0 = Math.min(60, len2(hh.velocity.x, hh.velocity.z));
     const dx = dest.ax - here.x;
     const dz = dest.az - here.z;
+    this.hop = len2(dx, dz);
     const travel = dx * dx + dz * dz > 1 ? Math.atan2(dx, dz) : hh.yaw;
     this.explicitYaw = Number.isFinite(opts.heading) || Number.isFinite(opts.yaw);
     if (Number.isFinite(opts.heading)) this.yaw = Math.PI - (opts.heading! * Math.PI) / 180;
@@ -363,6 +369,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
    */
   private groundRoll(d: Dest): number {
     if (this.opts.speed !== undefined) return Math.max(0, this.opts.speed);
+    if (this.opts.rest) return 0;
     const own = d.speed && d.speed > 0 && !((d.agl ?? 0) > 5) ? Math.min(d.speed, TP.maxGroundRoll) : 0;
     return own > 0 ? own : TP.groundSpeed;
   }
@@ -550,7 +557,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     perf.end(sp.stream);
     perf.begin(sp.fx);
     try {
-      ctx.fx.clearAll(); // the old place's fires and smoke would hang in the air here
+      // the old place's fires and smoke would hang in the air here; a short hop stays in the same scene (FR-0019)
+      if (this.hop > TP.sameSceneM || !ctx.fx.carMoved) ctx.fx.clearAll();
+      else ctx.fx.carMoved();
     } catch {
       /* fx */
     }
@@ -805,7 +814,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       h.grounded = false;
       h.yaw = this.yaw;
       h.pitch = 0;
-      const sp = this.opts.speed ?? this.speed0;
+      const sp = this.opts.speed ?? (this.opts.rest && this.kind === 'vehicle' ? 0 : this.speed0);
       h.velocity.set(Math.sin(this.yaw) * sp, 0, Math.cos(this.yaw) * sp);
     } else if (this.kind === 'vehicle') {
       perf.begin(sp.road);
@@ -830,6 +839,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     ctx.control.place(h);
     if (this.kind === 'vehicle' && this.alt > 0.5) this.liftCar(h);
     perf.end(sp.place);
+    this.holdT = 0; // a roll-in of the jump before never pushes this one
     if (this.kind === 'vehicle' && roll > 0.5 && this.alt <= 0.5 && ctx.game.mode === 'car') {
       this.holdT = TP.holdS;
       this.holdSpeed = roll;

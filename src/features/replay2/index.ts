@@ -26,7 +26,7 @@ registerCodex({
     phone: '🎬 REPLAY button for 6 s after a big crash · in a replay: NEXT · SAVE · EXPORT (then SHARE) · tap anywhere skips',
   },
   actions: ['replay2.prompt'],
-  tryIt: 'replay auto on; car; teleport jump; turbo 3; gas 5; wait 7; replay',
+  tryIt: 'replay auto on; car; teleport jump roll; turbo 3; gas 5; wait 7; replay',
   caption: { pc: 'Crash big, then Enter', pad: 'Crash big, then X', phone: 'Crash big, then tap 🎬 REPLAY' },
   icon: '🎬',
 });

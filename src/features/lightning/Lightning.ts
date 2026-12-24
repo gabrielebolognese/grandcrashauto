@@ -130,7 +130,7 @@ export class Lightning implements FeatureSystem, LightningApi {
         this.balls.shift(delta.x, delta.z);
         this.outcomes.shift(delta.x, delta.z);
       }),
-      ev.on('carReset', () => this.reset()),
+      ev.on('carReset', (e) => (e.keepScene ? this.outcomes?.resetCar() : this.reset())),
       ev.on('planeSpawned', () => this.reset()),
       ev.on('qualityChanged', () => {
         if (lowQ(ctx)) this.balls.clear();

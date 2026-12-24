@@ -75,7 +75,7 @@ export class ActorFall {
     if (depth < VC.depth + 5) return;
     this.inId = -1;
     if (!VC.skyReturn || !Number.isFinite(v.mouthY)) {
-      ctx.game.requestReset();
+      ctx.game.requestReset({ keepScene: true }); // T4 hook (FR-0019)
       return;
     }
     act.handoff(_h);

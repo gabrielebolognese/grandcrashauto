@@ -90,7 +90,7 @@ export class ShipHits {
       if (this.sys.split(r.id, THREE.MathUtils.clamp(u, 0.15, 0.85))) this.counts.splits++;
     });
     // R / clean-up: your session's loose boxes and ducks go, deck fires out, punched blocks close
-    this.ctx.events.on('carReset', () => this.reset());
+    this.ctx.events.on('carReset', (e) => void (e.keepScene || this.reset()));
     this.ctx.events.on('physicsBudget.cleanup', ({ owner }) => {
       if (!owner || owner === 'ships') this.reset();
     });

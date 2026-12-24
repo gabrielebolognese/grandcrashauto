@@ -218,7 +218,7 @@ export class TornadoSystem implements FeatureSystem, TornadoApi {
     this.funnel.init();
     const ev = ctx.events;
     this.offs.push(
-      ev.on('carReset', () => this.endAll(true)),
+      ev.on('carReset', (e) => (e.keepScene ? this.dropCar() : void this.endAll(true))),
       ev.on('originShift', () => {
         /* positions are ABSOLUTE: nothing to shift */
       }),
@@ -318,6 +318,15 @@ export class TornadoSystem implements FeatureSystem, TornadoApi {
       this.flyT = -1;
     } else this.end();
     return n;
+  }
+
+  /** FR-0019: only the car started over: the funnels let go of it (and leave it alone for a moment) and spin on. */
+  private dropCar(): void {
+    this.flyT = -1;
+    const h = this.ctx.vehicle.chassis?.handle;
+    if (h === undefined) return;
+    for (const tw of this.list) for (let i = 0; i < tw.capN; i++) if (tw.capH[i] === h) tw.capH[i] = -1;
+    this.cool(h, TC.flingCooldown);
   }
 
   steer(ax: number, az: number, id?: number): boolean {

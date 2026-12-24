@@ -68,7 +68,8 @@ class SkyShowFeature implements FeatureSystem, SkyShowApi {
     this.shows.init();
     this.offs.push(
       // R: balloons and teams back to their schedule (wrecks clear with the breakup system)
-      ctx.events.on('carReset', () => {
+      ctx.events.on('carReset', (e) => {
+        if (e.keepScene) return; // T4 hook (FR-0019)
         for (const f of this.fiestas.list) this.fiestas.restart(f);
         this.shows.resetAll();
       }),

@@ -27,10 +27,13 @@ export interface GameEvents extends Record<string, unknown> {
   explosion: { position: THREE.Vector3; radius: number; force: number };
   /** The beach concert stage collapsed (a crash / blast hit it): the band and the crowd react. */
   concertStageBroken: { position: THREE.Vector3 };
-  /** The player car was respawned repaired (game/vehicle). */
-  carReset: { position: THREE.Vector3; yaw: number };
+  /**
+   * The player car was respawned repaired (game/vehicle). FR-0019 (T4): `keepScene` = only the car starts over (the
+   * `reset` command, automatic respawns): disasters, projectiles, bodies and fires stay. Clear them only without it.
+   */
+  carReset: { position: THREE.Vector3; yaw: number; keepScene?: boolean };
   /** G13: R / reset was asked in ANY mode (car, plane, hero, foot…), before the reset itself runs (Game.requestReset). */
-  resetRequested: { mode: string };
+  resetRequested: { mode: string; keepScene?: boolean };
   /** The player car was spawned into the world (vehicle). */
   carSpawned: { build: CarBuild };
   /** Glass broke on the player car or a parked car. */
