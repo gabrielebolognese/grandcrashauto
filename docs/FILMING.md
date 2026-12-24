@@ -36,7 +36,7 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | Flag | Default | Meaning |
 |---|---|---|
 | `--scene "<cmds>"` / `--scene-file f` | required | agent commands (`;` or newline separates, `wait N` = N s of game time later) |
-| `--seconds N` · `--fps N` | 15 · 30 (15 dry) | shot length · frame rate |
+| `--seconds N` · `--fps N` | 15 · 30 (15 dry) | shot length · frame rate (game time = film time at any rate, §8) |
 | `--size WxH` · `--vertical` · `--square` | 1920x1080 | `--vertical` = 1080x1920 |
 | `--name n` · `--out path.mp4` | `scene` | file name (`videos/<name>-<time>.mp4`) · exact path (all outputs sit next to it) |
 | `--url URL` · `--local` | live site | game URL · `http://localhost:5999/` |
@@ -212,6 +212,11 @@ camera cuts the wings of a close jet.
   events (the bomb landing frames, which strike breaks which part) come out close but not identical: physics
   timing, worker streaming and the audio bake noise still vary. Judge the real take by its own `events.json`.
   Without `--seed` debris, bomb spread and lightning part choice change every take.
+- **Rehearse at 10 fps** (`--dry --fps 10`): the clock is the take's clock (FR-0008). A frame longer than 1/30 s is played
+  as several ticks of ≤ 1/30 s and only the last is drawn, so hits come within about one frame (0.1 s) of the 30 fps
+  take. The `.txt` ends with `clock   N s of game time in M s of film` (`gameSeconds` in `events.json`): less game time =
+  slow motion in the scene. Recorder v4 also gives a teleport's loading the same chance at every rate. Waits that were
+  tuned on rehearsals before this fix need their real values back.
 - **Speed (this laptop, AMD integrated GPU):** a 15 s vertical take at 30 fps renders in about 3–4 min + ~1 min to
   load; a dry run ~1–3 min. The machine is shared with other projects' browsers: when another headless WebGL job
   runs, loads can stall for minutes (the recorder waits `--load-timeout` s, default 300, then exits 1: try again

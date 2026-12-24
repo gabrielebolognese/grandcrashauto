@@ -70,11 +70,24 @@ function put(s: RangeState, start: number, count: number): void {
   if (on.length > s.n) on.length = s.n; // ≥ 1: shrinks without freeing (V8 frees only at length 0)
 }
 
+let keep = false;
+/**
+ * FR-0008: on = `setUpdateRange` adds to the ranges that wait for their upload instead of replacing them. The engine
+ * turns it on for the later sub-ticks of a film frame (several updates, one draw), never in live play.
+ */
+export function keepUpdateRanges(on: boolean): void {
+  keep = on;
+}
+
 /**
  * Upload `[start, start + count)` of `a` this frame (array elements, like three's ranges) and flag it. REPLACES any
  * range added to `a` since its last upload (= `clearUpdateRanges(); addUpdateRange(start, count)` without garbage).
  */
 export function setUpdateRange(a: RangedBuffer, count: number, start = 0): void {
+  if (keep && a.updateRanges.length !== 0) {
+    addUpdateRange(a, start, count);
+    return;
+  }
   const s = stateOf(a);
   begin(a, s);
   put(s, start, count);

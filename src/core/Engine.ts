@@ -4,6 +4,7 @@ import type { Perf } from './Perf';
 import { installShadowDepthVariants } from './shadowDepth';
 import { installMaterialVariants } from './materialVariants';
 import { tickPools } from './InstancedPool';
+import { keepUpdateRanges } from './nogc';
 import { gpuMemory, installGpuMemory } from './gpuMemory';
 
 /**
@@ -83,6 +84,11 @@ export class Engine {
   private clock: Worker | null = null;
   /** Film mode (scripts/film.mjs): the loop stops ticking by itself; filmStep(dt) advances exactly dt and renders. */
   filming = false;
+  /**
+   * FR-0008: true during the sub-ticks of a film frame that are not drawn (filmStep below 30 fps). They belong to the
+   * film frame that is drawn after them: `frame` counts drawn film frames.
+   */
+  filmPartial = false;
   /** Z02: running average cost of one fixed step (systems + physics, ms): the adaptive sub-step cap reads it. */
   stepMs = 1;
   /** Z05: sub-steps per frame allowed by the physics budget's death-spiral guard (99 = no limit from it). */
@@ -299,10 +305,26 @@ export class Engine {
     this.acc = 0;
   }
 
-  /** Film mode: advance exactly dt seconds (fixed steps + update) and render one frame. */
+  /**
+   * Film mode: advance exactly dt seconds (fixed steps + update) and render one frame.
+   * FR-0008: a frame longer than 1/30 s runs as several whole ticks of ≤ 1/30 s and only the last one is drawn, so a
+   * 10 fps rehearsal plays like the 30 fps take: every physics step runs, dt clamps in features don't bite, and what
+   * waits for "calm" frames (the teleport warp: < fadeSettleMs) doesn't sit out its full maximum wait.
+   */
   filmStep(dt: number): void {
-    if (!this.filming) return;
-    this.tick(this.last + dt * 1000);
+    if (!this.filming || !(dt > 0)) return;
+    const n = Math.max(1, Math.ceil(dt * 30 - 0.01));
+    const ms = (dt * 1000) / n;
+    try {
+      for (let i = 0; i < n; i++) {
+        this.filmPartial = i < n - 1;
+        keepUpdateRanges(i > 0); // nothing was uploaded since the previous sub-tick: its partial uploads must survive
+        this.tick(this.last + ms, i > 0);
+      }
+    } finally {
+      this.filmPartial = false;
+      keepUpdateRanges(false);
+    }
   }
 
   stop(): void {
@@ -310,7 +332,8 @@ export class Engine {
     cancelAnimationFrame(this.rafId);
   }
 
-  private tick(now: number): void {
+  /** sameFrame: a later sub-tick of one film frame (FR-0008). */
+  private tick(now: number, sameFrame = false): void {
     if (this.contextLost) {
       this.last = now;
       return;
@@ -333,7 +356,7 @@ export class Engine {
     else this.paceMs += (Math.min(rawMs, 250) - this.paceMs) * 0.005;
     this.last = now;
     this.realDt = realDt;
-    this.frame++;
+    if (!sameFrame) this.frame++;
 
     // Smoothed frame stats.
     const ms = realDt * 1000;
@@ -345,8 +368,8 @@ export class Engine {
     this.acc += scaled;
     let steps = 0;
     // Z02: adaptive sub-step cap: as many steps as the running cost of one step fits in CONFIG.physics.stepBudgetMs
-    // (at least 1, at most maxSubSteps; film mode keeps them all, it must advance exactly dt)
-    const maxSteps = this.filming ? CONFIG.physics.maxSubSteps : Math.min(CONFIG.physics.maxSubSteps, this.subStepCap);
+    // (at least 1, at most maxSubSteps; film mode runs them all whatever maxSubSteps says, it must advance exactly dt)
+    const maxSteps = this.filming ? 60 : Math.min(CONFIG.physics.maxSubSteps, this.subStepCap);
     // Z07-b: the budget is per 60 Hz frame; under a frame cap (battery saver 30 fps) a frame carries 2+ steps by
     // design, so the budget scales with it (else a 40 ms frame lost its 3rd step: tour 52.6 steps / s, not 60)
     const budget = CONFIG.physics.stepBudgetMs * Math.max(1, this.minFrameMs * 0.06);
@@ -373,7 +396,7 @@ export class Engine {
 
     this.onUpdate(scaled, alpha, realDt);
     const t2 = timing ? performance.now() : 0;
-    if (!this.hidden) this.render(scaled);
+    if (!this.hidden && !this.filmPartial) this.render(scaled);
     const tEnd = performance.now();
     this.lastTickEnd = tEnd;
     this.stats.jsMs += (tEnd - this.lastTickAt - this.stats.jsMs) * 0.05; // Z10: CPU- vs GPU-bound

@@ -1800,3 +1800,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Fixed on the way: the temp frames of every take WITH sound were never deleted (the `else rmSync` hung on `if (audio)`).
 - Not run in a browser (build-don't-test rule): checked by reading and a Node check of HOLD_SCRIPT with a fake WebSocket.
 - Known gap: a worker the game restarts mid-take is fetched fresh, so it could be the new version's.
+
+## IN-my14kl5p21 / FR-0008 · film time = game time at any fps · 2026-12-24
+- `Engine.filmStep(dt)`: dt > 1/30 s = n whole ticks (fixed steps + update) of ≤ 1/30 s, only the last one renders. Two causes
+  fixed: `maxSubSteps` 4 (10 fps needs 6; film mode ignores it now) and `calmFrames` (100 ms frames > `fadeSettleMs` 40 were
+  never calm, so each warp sat out `maxWaitS`: the "2 s behind"). dt clamps at 1/30 in features also stop biting.
+- `engine.frame` counts DRAWN film frames (the event log's frame index); `engine.filmPartial` = true in the undrawn
+  sub-ticks: anything that must run once per film frame (projection, captures) checks it.
+- `core/nogc.keepUpdateRanges`: in later sub-ticks `setUpdateRange` adds instead of replacing (no upload happened between).
+  Raw `clearUpdateRanges(); addUpdateRange()` sites are not covered: at < 30 fps they may upload one tick's range late.
+- Recorder v4: `pace()` = real time per GAME second (30 ms per 1/30 s in the preroll, 100 while `gca.film.busy()`).

@@ -17,6 +17,7 @@
  *   --quality medium      low|medium|high (high's bloom can come out half-drawn in headless Chrome)
  *   --preroll 0.6         game seconds played before the first frame (spawn settles, world streams)
  *   --dry                 rehearsal: no video, small + fast; writes the state timeline + a contact sheet
+ *                         (game time = film time at any --fps: a 10 fps rehearsal has the timing of the 30 fps take)
  *   --no-open             don't open the video          --no-sheet  no contact sheet        --keep-frames
  *   --log-every 1         game seconds between state snapshots in the .txt timeline
  *   --chrome <path>       browser executable (else CHROME_PATH, else Chrome / Edge in the usual places)
@@ -51,7 +52,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 3;
+const RECORDER_VERSION = 4;
 const args = process.argv.slice(2);
 const opt = (n, d) => {
   const i = args.indexOf('--' + n);
@@ -456,9 +457,16 @@ async function main() {
   const reply = await js(`gca.do(${JSON.stringify(scene)})`);
   note('\n===== scene → game\n' + reply);
   checkStrict(await sceneCommands(), 'the scene');
+  // Real time for the terrain workers, per game second and not per frame: a low-fps rehearsal gets as much as the take.
+  // While the scene waits for loading (a teleport's warp) both get plenty, so the arrival comes at the same game time.
+  const hasBusy = await js(`typeof gca.film.busy === 'function'`).catch(() => false);
+  const pace = async (calmMs) => {
+    const perTick = hasBusy && (await js('gca.film.busy()')) ? 100 : calmMs; // ms per 1/30 s of game time
+    if (perTick > 0) await sleep(Math.round(perTick * dt * 30));
+  };
   for (let i = 0; i < prerollFrames; i++) {
     await js(`gca.film.advance(1, ${dt})`);
-    await sleep(30); // real time for the terrain workers
+    await pace(30);
   }
 
   const clock0 = await js('gca.json().t');
@@ -479,12 +487,15 @@ async function main() {
       writeFileSync(file, Buffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
       if (sheetAt.has(i)) stills.push({ file, t: i / fps });
     } else await js(`gca.film.advance(1, ${dt})`);
+    await pace(0);
     if (i % 60 === 59 && !dry) {
       const el = (Date.now() - tStart) / 1000;
       console.error(`[film] frame ${i + 1}/${total} · ${el.toFixed(0)} s · about ${((el / (i + 1)) * (total - i - 1)).toFixed(0)} s left`);
     }
   }
   note(`\n===== end of the shot (shot ${seconds.toFixed(1)} s)\n` + (await js('gca.state()')));
+  const gameSeconds = Math.round(((await js('gca.json().t')) - clock0) * 100) / 100;
+  note(`\nclock   ${gameSeconds} s of game time in ${seconds} s of film (less = slow motion in the scene)`);
   const cmdsEnd = await sceneCommands();
   checkStrict(cmdsEnd, 'end of the shot');
   const logData = hasLog ? await js('gca.film.log.end()').catch((e) => ((missing.events = 'event log failed: ' + e.message), null)) : null;
@@ -525,7 +536,7 @@ async function main() {
   if (logData) {
     const doc = {
       recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
-      seconds, preroll, prerollFrames, frames: total, dry, seed, scene,
+      seconds, gameSeconds, preroll, prerollFrames, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
       commands: logData.commands || [],

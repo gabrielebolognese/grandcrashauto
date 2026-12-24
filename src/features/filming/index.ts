@@ -194,6 +194,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   uiUpdate(): void {
     if (!this.log.active) return;
     this.log.watch();
+    if (this.ctx.engine.filmPartial) return; // FR-0008: project with the camera of the sub-tick that is drawn
     this.log.flushProjection();
   }
 

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1233 · 2026-12-24
+Endpoint version: 1234 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -384,7 +384,8 @@ New features add their own commands; `gca.help()` lists them grouped by feature 
 | `gca.freeze()` · `gca.step(s)` · `gca.cancel()` | freeze · play s seconds then freeze · clear the queue |
 | `gca.film.start()` | filming: the game now only moves on `frame` or `advance` |
 | `gca.film.frame(dt = 1/30, jpegQuality = 0.94)` | advances exactly dt and returns that frame as a JPEG data URL |
-| `gca.film.advance(n, dt)` | advances n frames without capturing them |
+| `gca.film.advance(n, dt)` | advances n frames without capturing them (a dt over 1/30 s is played as several ticks, nothing is lost) |
+| `gca.film.busy()` | true while the scene waits for loading (a teleport's warp, a command's code) |
 | `gca.film.stop()` | back to live |
 
 ## 7. What requests mean in commands
@@ -475,7 +476,7 @@ KEYS    …
 |---|---|---|
 | `--scene "<cmds>"` / `--scene-file f.txt` | (required) | the commands. The scene starts 0.6 s before the first frame |
 | `--seconds N` | 15 | length of the shot |
-| `--fps N` | 30 (15 with `--dry`) | frames per second |
+| `--fps N` | 30 (15 with `--dry`) | frames per second. Game time = film time at any rate: `--dry --fps 10` has the timing of the 30 fps take |
 | `--size WxH` / `--vertical` / `--square` | 1920x1080 | 1080x1920 · 1080x1080 |
 | `--name low-split` | `scene` | file name: `videos/low-split-<time>.mp4` |
 | `--out path.mp4` | | exact output path |
@@ -5237,6 +5238,31 @@ says so.
 
 Filmable scene (the shot that failed: bomb soon after arriving, then check), `--local --strict --vertical --seconds 10 --preroll 14`:
 `director off; autoslowmo off; day; weather clear; drive road narrows; wait 8; bombs 30 bridge; wait 5; damage bridge expect broken; cam orbit`
+
+### FR-0008 · Rehearsals keep the real time
+
+**Film time = game time at any frame rate.** A rehearsal at 10 fps now has the timing of the 30 fps take. There is no
+command and no flag: film mode always does it, for `--fps 10`, `15`, `24` or any other rate.
+
+- **What was wrong**: at 10 fps the game ran only 4 of the 6 physics steps each frame needs (2/3 of real speed), and a
+  teleport in the preroll always waited its longest time. Hits came late, more so the longer the shot.
+- **Now**: a film frame longer than 1/30 s is played as several game ticks of at most 1/30 s, and only the last one is drawn
+  (10 fps = 3 ticks a frame, 15 and 24 fps = 2). Physics, cameras, effects and `wait N` advance as in the 30 fps take.
+- **Loading** (recorder **v4**): while a teleport loads, the recorder gives the game more real time, so the arrival costs
+  about the same game time in a rehearsal and in the take. If you keep your own copy of `film.mjs`, fetch it again.
+- **Check it**: the end of the `.txt` says `clock   12 s of game time in 12 s of film`, and `events.json` has `gameSeconds`.
+  Less game time than film time = slow motion in the scene (`slowmo`, auto slow-mo, big blasts), as wanted.
+- **Rounds tuned on older rehearsals**: waits that were shortened to make up for the slow clock are now too short. Set
+  them back to the real times. A `timescale` used only as a workaround can go.
+- Takes at 30 fps and more play exactly as before. Hits land on the same moment within about one frame of the rehearsal
+  (0.1 s at 10 fps); random parts still need the same `--seed`.
+
+JS: `gca.film.frame(dt)` / `gca.film.advance(n, dt)` split long frames by themselves; `gca.film.busy()` = true while the
+scene waits for loading.
+
+Filmable scene, once with `--dry --fps 10` and once without, `--local --vertical --seconds 8 --preroll 4 --seed 7`:
+`director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
+freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`
 
 ### G01 · God menu
 
@@ -16110,6 +16136,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1234 · 2026-12-24:** Film mode: game time now matches film time at any frame rate, so a 10 fps rehearsal (film.mjs --dry --fps 10) hits at the same moment as the 30 fps take. Always on, no flag; recorder v4 writes the check as 'clock' in the .txt and gameSeconds in events.json. Waits shortened to suit the old slow rehearsals need their real values back.
 
 - **v1233 · 2026-12-24:** The grey soot tint inside far smoke and dust plumes now fades in and out smoothly, only when the camera is inside smoke you can see, and merging plumes grow instead of popping. New film switch: `plumes tint off` (or god menu → World → Soot tint inside smoke plumes) keeps the picture clean inside a plume.
 

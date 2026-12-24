@@ -281,6 +281,14 @@ export class Agent implements IAgent, ICommands {
           ctx.engine.setFilming(false);
           return 'live';
         },
+        /**
+         * FR-0008 · the scene waits for real loading (a teleport's warp, a command's code): the recorder gives the workers
+         * more real time per game second meanwhile, so the wait costs the same game time at any fps.
+         */
+        busy: (): boolean => {
+          const p = ctx.features.teleport?.phase;
+          return p === 'cover' || p === 'stream' || !!ctx.lazy?.busy;
+        },
         /** Z13 · the take's event log (src/features/filming): begin before the scene, mark before frame 0, end after. */
         log: {
           begin: (fps = 30) => ctx.features.filming?.logBegin(fps) ?? 'error: no filming kit',
