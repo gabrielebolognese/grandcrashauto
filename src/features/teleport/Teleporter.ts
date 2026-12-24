@@ -122,6 +122,8 @@ const altText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(m % 1000 ? 1 :
 export class Teleporter implements FeatureSystem, TeleportApi {
   readonly name = OWNER;
   phase: Phase = 'idle';
+  /** Game seconds since the warp began to cover (cover + stream). */
+  private coverT = 0;
   private dest: Dest | null = null;
   private opts: TeleportOpts = {};
   private t = 0;
@@ -347,6 +349,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     } else if (this.phase !== 'cover') {
       this.phase = 'cover';
       this.t = 0;
+      this.coverT = 0;
       this.opaque = false;
       this.anchored = false;
     }
@@ -394,6 +397,7 @@ export class Teleporter implements FeatureSystem, TeleportApi {
     this.busyAt = performance.now();
     if (ctx.game.state !== 'driving') return; // paused behind the cover: wait
     this.t += Math.min(0.1, realDt);
+    if (this.phase !== 'ride') this.coverT += Math.min(0.1, realDt);
     if (this.phase === 'cover') {
       if (this.t < TP.coverInMs / 1000) return;
       if (!this.opaque) {
@@ -455,7 +459,9 @@ export class Teleporter implements FeatureSystem, TeleportApi {
       const ready = this.ready(realDt);
       ctx.perf.end(this.sp.ready);
       this.cover?.progress(ready ? 1 : Math.min(0.92, this.t / TP.maxWaitS));
-      if ((ready && this.t >= TP.minHoldS) || this.t >= TP.maxWaitS) {
+      // FR-0009: a fast-preroll take arrives after a fixed game time, however fast the machine streamed
+      const steady = ctx.engine.filming ? (ctx.features.filming?.arrivalS ?? 0) : 0;
+      if ((ready && this.t >= TP.minHoldS && this.coverT >= steady) || this.t >= TP.maxWaitS) {
         try {
           this.arrive();
         } catch (err) {

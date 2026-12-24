@@ -4,7 +4,8 @@
  *    the never-use flags → the recorder writes `<name>.events.json`;
  *  - the scene's command log (game time, reply, ok) → events.json header and the recorder's `--strict`;
  *  - `bombs N on spawned | at X Z | <place>`: N bombs onto one spot (one round per command, counted exactly);
- *  - a seeded Math.random for takes (`gca.film.seed(n)`, the recorder's `--seed N`).
+ *  - a seeded Math.random for takes (`gca.film.seed(n)`, the recorder's `--seed N`);
+ *  - FR-0009: undrawn preroll steps (Skip.ts, `--fast-preroll`) and the world reset between takes (Reset.ts, `--batch`).
  * The offline sound render lives in the audio module (Audio.filmAudio*). Live play is untouched: nothing here runs
  * until a recorder (or the bombs command) asks.
  */
@@ -15,9 +16,13 @@ import { registerAgentCommand, registerAgentState, registerCodex } from '../../g
 import type { WeaponDef } from '../weapons/types';
 import type { Weapons } from '../weapons/Weapons';
 import { FilmLog } from './Log';
-import type { FilmCommandRecord, FilmingApi } from './types';
+import { StageReset } from './Reset';
+import { Skipper } from './Skip';
+import type { FilmCommandRecord, FilmingApi, FilmResetResult, FilmSkipResult } from './types';
 
 const NAME = 'filming';
+/** Fast preroll: a teleport's warp lasts this long in game time (what a drawn preroll took: 1.9 s measured). */
+const ARRIVAL_S = 2;
 
 /** The bombs command's bomb: X01 dropped projectile, a carpet bomb's punch, fireballs merge only within 3 m. */
 const FILM_BOMB: WeaponDef = {
@@ -50,6 +55,8 @@ function mulberry32(a: number): () => number {
 class FilmingSystem implements FeatureSystem, FilmingApi {
   readonly name = NAME;
   readonly log: FilmLog;
+  private readonly skipper: Skipper;
+  private readonly stage: StageReset;
   private cmds: FilmCommandRecord[] = [];
   private drops: Drop[] = [];
   private clock = 0;
@@ -62,6 +69,8 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
 
   constructor(private ctx: GameContext) {
     this.log = new FilmLog(ctx);
+    this.skipper = new Skipper(ctx);
+    this.stage = new StageReset(ctx, this.skipper);
   }
 
   init(): void {
@@ -71,6 +80,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   // ── FilmingApi ──
   logBegin(fps: number): string {
     this.cmds.length = 0;
+    this.arrivalS = 0;
     return this.log.begin(fps);
   }
   logMark(): number {
@@ -100,6 +110,25 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     Math.random = mulberry32((n | 0) ^ 0x5eed1234);
     this.seeded = n | 0;
     return this.seeded;
+  }
+
+  // ── FR-0009 ──
+  arrivalS = 0;
+  skip(n: number, dt: number, budgetMs?: number): Promise<FilmSkipResult> {
+    this.arrivalS = ARRIVAL_S;
+    return this.skipper.run(n, dt, budgetMs);
+  }
+  waiting(): number {
+    return this.skipper.waiting();
+  }
+  baseline(): string {
+    return this.stage.baseline();
+  }
+  reset(): Promise<FilmResetResult> {
+    this.seed(null);
+    this.drops.length = 0;
+    this.arrivalS = 0;
+    return this.stage.run(this.cmds.map((c) => c.cmd));
   }
 
   // ── bombs ──
@@ -200,6 +229,7 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
 
   dispose(): void {
     this.log.dispose();
+    this.skipper.dispose();
     this.seed(null);
     this.drops.length = 0;
   }

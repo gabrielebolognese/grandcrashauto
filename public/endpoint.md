@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1234 · 2026-12-24
+Endpoint version: 1235 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -483,6 +483,9 @@ KEYS    …
 | `--dry` | | rehearsal: small and fast. Writes the timeline and contact sheet, no MP4 |
 | `--quality low\|medium\|high` | medium | keep medium (see §11) |
 | `--preroll S` | 0.6 | game seconds played before frame 0 |
+| `--fast-preroll` | | play the preroll as fast as the machine allows (not drawn, except its last second). Same game time, same first frame |
+| `--batch a.scene b.scene` | | several scene files (or a `.json` shot list) in one page load, the world reset between them. See "FR-0009 · Fast preroll and batch filming" |
+| `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot · folder for the outputs |
 | `--log-every S` | 1 (0.5 with `--dry`) | gap between text snapshots in the `.txt` |
 | `--url URL` / `--local` | the live site | `--local` = http://localhost:5999/, the builder's dev server |
 | `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames |
@@ -507,7 +510,8 @@ KEYS    …
   UI sounds, voices or car alarms unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
 - Also with `--dry` (all but the MP4). The last stdout line is one JSON object with every output path:
   `{"ok":true,"video":…,"events":…,"audio":…,"sfx":…,"sheet":…,"log":…}`. Exit 0 = every requested file written,
-  1 = setup / load failure, 2 = `--strict` stopped the take, 3 = an output is missing.
+  1 = setup / load failure, 2 = `--strict` stopped the take, 3 = an output is missing. With `--batch`: one such line per
+  shot, then `{"ok":…,"takes":[…]}`.
 
 The full guide for unattended filming (field-by-field formats, vertical framing, recipes, what never to film) is
 `docs/FILMING.md` in the game repository.
@@ -5263,6 +5267,49 @@ scene waits for loading.
 Filmable scene, once with `--dry --fps 10` and once without, `--local --vertical --seconds 8 --preroll 4 --seed 7`:
 `director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
 freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`
+
+### FR-0009 · Fast preroll and batch filming
+
+**Two recorder options that cut the waiting out of filming** (recorder **v5**, `film.mjs`; fetch it again if you keep a copy).
+Live play is unchanged.
+
+**`--fast-preroll`**: the preroll runs as fast as the machine allows instead of being drawn frame by frame. The game plays the
+same steps (same game time, physics, `wait N`, sound), it only draws one frame per game second, and it stops to wait only
+while something loads (a teleport, ground under you, shaders). The last second of the preroll is drawn at the usual pace, so
+frame 0 is complete. A teleport's warp always takes 2 s of game time, so a rehearsal and its take arrive at the same moment
+(without the option it depends on how fast the ground loads: time the `wait` after a `teleport` again when you switch). Works with `--dry`, takes, `--strict` (a failing command stops the take during the preroll) and `--batch`.
+
+**`--batch a.scene b.scene c.scene`**: several scene files in one page load. Between two shots the game gives the world back: what
+the scene started stops, spawned things, wrecks, craters and fires go, broken buildings stand again, switches, settings,
+clock and weather are as after loading, and you are back at the start in your car. The recorder checks the result; if anything is
+not as it was, it loads a fresh page for the next shot by itself (the log says `reset not clean (…)`).
+
+```
+node film.mjs --local --vertical --dry --fps 10 --fast-preroll --strict --sound-sync --out-dir takes --batch s1.scene s2.scene s3.scene
+node film.mjs --local --vertical --fast-preroll --strict --sound-sync --out-dir takes --batch shots.json
+```
+
+- **Options per shot**: a scene file may start with `#! --seconds 8 --preroll 40 --seed 7 --name s1` (other lines starting with
+  `#` are comments), or give a `.json` list: `[{ "sceneFile": "s1.scene", "name": "s1", "seconds": 8, "preroll": 40, "seed": 7 }]`
+  (`"scene": "…"` works too; any long option, camelCase or dashed). They win over the command line, which sets the defaults.
+- **Files**: `<out-dir>/<name>.mp4` and its companions; the name is the scene file's name unless given. `--out` is for single takes.
+- **Output**: one JSON line per shot when it is done (`{"take":1,"of":3,"name":"s1","ok":true,"video":…}`), then the last line
+  `{"ok":…,"takes":[…]}`. A shot that fails or is stopped by `--strict` does not stop the others. Exit code: 1 if a shot
+  failed, else 2 (strict), else 3 (a file is missing), else 0.
+- **`--batch-fresh`**: a fresh page load per shot (the exact reset) in the same browser.
+- `events.json` has `fastPreroll`, `prerollRealSeconds`, `start` (`{ "page": "loaded" | "reset", "s": … }`) and `batch`.
+- A batch films the game version it loaded from the first shot to the last (unless a shot needs a fresh page).
+- If a shot looks different with `--fast-preroll`, film it without: a few effects run on real seconds.
+
+JS: `gca.film.skip(n, dt, budgetMs)` → `{ done, waitedMs, ms }` (undrawn steps, call again for the rest) · `gca.film.waiting()` ·
+`gca.film.baseline()` once after loading · `gca.film.reset()` → `{ ok, ms, dirty, restored }` (`dirty` empty = clean).
+
+Filmable scene, as `tanks.scene`, `--local --vertical --fast-preroll --batch tanks.scene` (two copies show the reset):
+```
+#! --seconds 6 --preroll 20 --seed 7
+director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 14
+spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 2; bombs 10 on spawned
+```
 
 ### G01 · God menu
 
@@ -16136,6 +16183,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1235 · 2026-12-24:** Recorder v5: film.mjs --fast-preroll plays the preroll undrawn, as fast as the machine allows (a 20 s preroll took 36 s instead of 82 s), and --batch a.scene b.scene films several scenes in one page load with the world reset between them. Try: node public/endpoint/film.mjs --local --vertical --dry --fast-preroll --batch s1.scene s2.scene
 
 - **v1234 · 2026-12-24:** Film mode: game time now matches film time at any frame rate, so a 10 fps rehearsal (film.mjs --dry --fps 10) hits at the same moment as the 30 fps take. Always on, no flag; recorder v4 writes the check as 'clock' in the .txt and gameSeconds in events.json. Waits shortened to suit the old slow rehearsals need their real values back.
 

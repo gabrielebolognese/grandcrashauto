@@ -290,6 +290,7 @@ export class Thermals {
       if (this.gain && this.ac) this.gain.gain.setTargetAtTime(0, this.ac.currentTime, 0.05);
       return;
     }
+    if (this.osc && this.ac !== (this.ctx.audio as unknown as { ac?: AudioContext | null }).ac) this.osc = null; // T2 hook (FR-0009): a new film take = a new context
     if (!this.osc) {
       const ac = (this.ctx.audio as unknown as { ac?: AudioContext | null }).ac ?? null;
       if (!ac || ac.state !== 'running') return;

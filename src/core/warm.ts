@@ -175,6 +175,12 @@ export function compileTarget(ctx: GameContext): THREE.WebGLRenderTarget | null 
   return dummyTarget;
 }
 
+let warming = 0;
+/** T2 hook (FR-0009): background compiles still running (the fast preroll gives them real time). */
+export function pendingWarms(): number {
+  return warming;
+}
+
 type CompileAsync = (scene: THREE.Object3D, camera: THREE.Camera, target?: THREE.Scene | null) => Promise<unknown>;
 
 /**
@@ -201,7 +207,11 @@ export function prewarm(ctx: GameContext, object: THREE.Object3D, capMs = CONFIG
     renderer.setRenderTarget(prev);
   }
   let timer = 0;
-  return Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => (timer = window.setTimeout(r, capMs)))]).finally(() => window.clearTimeout(timer));
+  warming++;
+  return Promise.race([p.then(() => undefined, () => undefined), new Promise<void>((r) => (timer = window.setTimeout(r, capMs)))]).finally(() => {
+    warming--;
+    window.clearTimeout(timer);
+  });
 }
 
 /** A layer no camera or shadow camera renders (objects waiting for their programs sit on it). */

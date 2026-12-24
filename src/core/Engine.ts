@@ -89,6 +89,10 @@ export class Engine {
    * film frame that is drawn after them: `frame` counts drawn film frames.
    */
   filmPartial = false;
+  /** T2 hook (FR-0009): the running film step is played but not drawn (fast preroll). */
+  private filmUndrawn = false;
+  /** T2 hook (FR-0009): steps were left undrawn: their buffer uploads still wait for the next drawn frame. */
+  private uploadsWait = false;
   /** Z02: running average cost of one fixed step (systems + physics, ms): the adaptive sub-step cap reads it. */
   stepMs = 1;
   /** Z05: sub-steps per frame allowed by the physics budget's death-spiral guard (99 = no limit from it). */
@@ -310,19 +314,23 @@ export class Engine {
    * FR-0008: a frame longer than 1/30 s runs as several whole ticks of ≤ 1/30 s and only the last one is drawn, so a
    * 10 fps rehearsal plays like the 30 fps take: every physics step runs, dt clamps in features don't bite, and what
    * waits for "calm" frames (the teleport warp: < fadeSettleMs) doesn't sit out its full maximum wait.
+   * T2 hook (FR-0009): draw = false plays the same step without rendering it (fast preroll).
    */
-  filmStep(dt: number): void {
+  filmStep(dt: number, draw = true): void {
     if (!this.filming || !(dt > 0)) return;
     const n = Math.max(1, Math.ceil(dt * 30 - 0.01));
     const ms = (dt * 1000) / n;
+    this.filmUndrawn = !draw;
     try {
       for (let i = 0; i < n; i++) {
         this.filmPartial = i < n - 1;
-        keepUpdateRanges(i > 0); // nothing was uploaded since the previous sub-tick: its partial uploads must survive
+        keepUpdateRanges(i > 0 || this.uploadsWait); // nothing was uploaded since the previous sub-tick: its partial uploads must survive
         this.tick(this.last + ms, i > 0);
       }
     } finally {
       this.filmPartial = false;
+      this.filmUndrawn = false;
+      this.uploadsWait = !draw;
       keepUpdateRanges(false);
     }
   }
@@ -396,7 +404,13 @@ export class Engine {
 
     this.onUpdate(scaled, alpha, realDt);
     const t2 = timing ? performance.now() : 0;
-    if (!this.hidden && !this.filmPartial) this.render(scaled);
+    if (this.filmUndrawn) {
+      // T2 hook (FR-0009): no picture, but the world matrices a render refreshes (muzzles, raycasts, event projection)
+      if (!this.filmPartial) {
+        if (this.view.scene.matrixWorldAutoUpdate) this.view.scene.updateMatrixWorld();
+        if (this.view.camera.parent === null) this.view.camera.updateMatrixWorld();
+      }
+    } else if (!this.hidden && !this.filmPartial) this.render(scaled);
     const tEnd = performance.now();
     this.lastTickEnd = tEnd;
     this.stats.jsMs += (tEnd - this.lastTickAt - this.stats.jsMs) * 0.05; // Z10: CPU- vs GPU-bound

@@ -42,6 +42,9 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--url URL` · `--local` | live site | game URL · `http://localhost:5999/` |
 | `--quality low\|medium\|high` | medium | keep medium |
 | `--preroll S` | 0.6 | game seconds played before frame 0 (not in the video, not in the WAV) |
+| `--fast-preroll` | | play the preroll as fast as the machine allows, not drawn except its last second (§2b) |
+| `--batch f1 f2 …` | | several scene files, or a `.json` shot list, in one page load; the world is reset between them (§2b) |
+| `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot, same browser · folder for the outputs |
 | `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
 | `--strict` | | a scene command replying `error…` or a page error after the scene started stops the take: only the `.txt` (with the error), exit 2. The game's "worker stopped answering" notice (a busy machine) does not count |
 | `--seed N` | | seeded `Math.random` in the page: takes come out much closer (§8) |
@@ -75,11 +78,32 @@ load) · 2 = `--strict` stopped the take · 3 = the take ran but a requested fil
 One headless browser at a time on this machine: the recorder waits for the shared lock (same lock files as the game's
 smoke tests). Never run two recorders in parallel.
 
+## 2b. Many shots, less waiting: `--fast-preroll` and `--batch` (recorder v5)
+
+```
+node public/endpoint/film.mjs --local --vertical --dry --fps 10 --fast-preroll --strict --sound-sync --no-open \
+     --out-dir <dir> --batch ep12-s1.scene ep12-s2.scene ep12-s3.scene
+```
+- **Fast preroll:** the same game steps, undrawn (one drawn frame per game second). It gives the game real time only while a
+  teleport, the ground under you or shaders load; the last game second is drawn at the usual pace. A teleport's warp always
+  takes 2 s of game time (without the flag: as long as the ground loads). Measured on a busy machine: a 20 s preroll with a
+  teleport in 36 s instead of 82 s. The `.txt` says
+  `preroll 60 s of game time in N s (fast: …)`, `events.json` `prerollRealSeconds`.
+- **Batch:** options per shot in the scene file's `#! --seconds 8 --preroll 40 --seed 7` line, or in a `.json` list
+  (`[{ "sceneFile": "s1.scene", "name": "s1", "seconds": 8, "preroll": 40 }]`); they win over the command line. Do not put what
+  you vary (`--dry`, `--fps`) there.
+- **Reset between shots:** see §7. A reset that is not clean, a failed or `--strict`-stopped shot, or a page over 1.8 GB of
+  heap = a fresh page load for the next shot, by itself. `--batch-fresh` = always.
+- **Results:** a JSON line per shot when it is done (pick finished shots up early), the summary as the last line. One bad shot
+  does not stop the batch. Exit 1 / 2 / 3 = the worst of the shots (failed / strict / file missing).
+- **The browser slot** is held for the whole batch. After 15 min it lets waiting smoke tests go first between two shots.
+- Keep `--seed` and `--fast-preroll` the same for a rehearsal and its take.
+
 ## 3. `<name>.events.json`
 
 ```json
 {
- "recorder": 3, "endpointVersion": 1213, "servedVersion": 1231, "heldReloads": 0, "retakes": 0, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
+ "recorder": 5, "endpointVersion": 1213, "servedVersion": 1231, "heldReloads": 0, "retakes": 0, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
  "quality": "medium", "fps": 30, "size": "1080x1920", "width": 1080, "height": 1920, "seconds": 15, "preroll": 0.6,
  "prerollFrames": 18, "frames": 450, "dry": false, "seed": 7, "scene": "…",
  "shotStart": { "gameT": 57.282, "clock": 28.5 },
@@ -196,7 +220,13 @@ camera cuts the wings of a close jet.
 
 ## 7. Resets and limits
 
-- **A fresh take = a fresh page**: the recorder reloads the game every take. That is the only exact reset.
+- **A fresh take = a fresh page**: the recorder reloads the game for every single take and with `--batch-fresh`. That is the only
+  exact reset.
+- **`--batch`** resets the world in the page instead (`gca.film.reset()`): commands of the last scene stopped, spawned things and
+  wrecks gone, damage rebuilt, every god-menu switch, setting, save block and CONFIG number as after loading, start clock and
+  weather, you in your car at the start. It checks itself and reports what is not as it was (`dirty`). Not reset: the game
+  clock `gameT` (it runs on) and the random state of ambient traffic and people. While a batch runs, `weather auto` holds
+  the start weather.
 - Inside a take: `cleanup` (sleeping / far bodies go), `despawn all` (spawned things that still exist). Wrecks of
   spawned machines are no longer "spawned": they stay; respawning on the same spot can be trimmed by the budget
   ("trimmed from 3 to stay smooth"). Put round 2 at a new spot, or film rounds as separate takes.

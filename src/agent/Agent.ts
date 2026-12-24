@@ -277,6 +277,15 @@ export class Agent implements IAgent, ICommands {
             return this.simT;
           })();
         },
+        /**
+         * FR-0009 · the recorder's --fast-preroll: up to n steps of dt s without drawing (one frame per game second), for about
+         * budgetMs real ms → { done, waitedMs, ms }; call again for the rest. waiting() = 0 | 1 catching up | 2 loading.
+         */
+        skip: (n = 1, dt = 1 / 30, budgetMs = 2000) => ctx.features.filming?.skip(n, dt, budgetMs) ?? Promise.reject(new Error('no filming kit')),
+        waiting: (): number => ctx.features.filming?.waiting() ?? 0,
+        /** FR-0009 · --batch: baseline() once after the load, reset() between takes → { ok, ms, dirty: [], restored }. */
+        baseline: () => ctx.features.filming?.baseline() ?? 'error: no filming kit',
+        reset: () => ctx.features.filming?.reset() ?? Promise.reject(new Error('no filming kit')),
         stop: () => {
           ctx.engine.setFilming(false);
           return 'live';

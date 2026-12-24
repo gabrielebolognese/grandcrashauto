@@ -11,7 +11,33 @@ export interface FilmCommandRecord {
   queued: boolean;
 }
 
+/** gca.film.skip: steps played, real ms spent waiting for loading, real ms in all. */
+export interface FilmSkipResult {
+  done: number;
+  waitedMs: number;
+  ms: number;
+}
+
+/** gca.film.reset: dirty = what is not as it was after the page load (empty = film the next scene here). */
+export interface FilmResetResult {
+  ok: boolean;
+  ms: number;
+  dirty: string[];
+  /** CONFIG numbers the last scene had changed. */
+  restored: number;
+}
+
 export interface FilmingApi {
+  /** FR-0009: play up to n steps of dt s without drawing, as fast as the machine allows, for about budgetMs. */
+  skip(n: number, dt: number, budgetMs?: number): Promise<FilmSkipResult>;
+  /** FR-0009: game seconds a teleport takes in the running take (0 = as long as it loads): the same arrival in every fast take. */
+  readonly arrivalS: number;
+  /** FR-0009: 0 = nothing loads · 1 = terrain / shaders catch up · 2 = the scene waits for loading. */
+  waiting(): number;
+  /** FR-0009: remember the freshly loaded game (once, before the first scene). */
+  baseline(): string;
+  /** FR-0009: give the world back between two takes. */
+  reset(): Promise<FilmResetResult>;
   /** Start a take's event log (clears the previous one). */
   logBegin(fps: number): string;
   /** The next film step renders MP4 frame 0. */

@@ -1810,3 +1810,26 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - `core/nogc.keepUpdateRanges`: in later sub-ticks `setUpdateRange` adds instead of replacing (no upload happened between).
   Raw `clearUpdateRanges(); addUpdateRange()` sites are not covered: at < 30 fps they may upload one tick's range late.
 - Recorder v4: `pace()` = real time per GAME second (30 ms per 1/30 s in the preroll, 100 while `gca.film.busy()`).
+
+## IN-my14svu022 / FR-0009 · fast preroll + batch filming · 2026-12-24
+- Recorder v5 (`film.mjs`): takes are objects (`makeTake`; options = shot list, then the scene's `#!` lines, then the command
+  line), `openBrowser / loadPage / preparePage / captureTake / finishTake`; `film()` loops over takes, a lost page = that take again.
+- `Engine.filmStep(dt, draw = true)`: draw = false = same step, no render, but `scene.updateMatrixWorld()` (else muzzles and the
+  event projection read stale matrices); `uploadsWait` keeps partial upload ranges until the next drawn step.
+- `filming/Skip.ts` (`gca.film.skip`): one drawn step per game second; real time only while `waiting()` (2 = teleport / lazy code,
+  1 = `terrain.arrivalReady` false or `pendingWarms()` in core/warm.ts). The recorder draws the last game second at the old pace.
+- `filming/Reset.ts` (`gca.film.baseline / reset`): generic, no list of features: CONFIG leaves, settings, `save.data.features` and
+  EVERY god item with get + set go back to the baseline; commands the scene used get `off / stop / clear / restore` when their doc
+  has that word (never "off" of an `on|off` switch); then despawn, restoreAll, cleanup, requestReset, teleport home. `dirty` lists
+  what is not back: the recorder then loads a fresh page. New feature with its own scene state: listen to `'filming.reset'`,
+  or give it a god item with get / set. Reset plays 4.6 s at the end so looping synths close (they go after 4 s of quiet).
+- Fast takes pin a teleport's warp to 2 s of game time (`FilmingApi.arrivalS`, `coverT` in Teleporter): it arrived after 0.8 s
+  undrawn, 1.9 s drawn. In `Skip.ts` the sound of step n renders while step n+1 plays (sound was ~45 % of the time).
+- Measured in the task's one browser run (busy machine, own dev server): 20 s preroll 81.6 s → 36 s;
+  `gca.film.reset()` 11–13 s versus a 127 s page load, and a take with sound worked after it.
+- NOT seen in a browser: what was fixed after that run, i.e. the 2 s arrival, the sound overlap (faster than 36 s, unmeasured),
+  the reset's exact start pose and its wait for slow motion (that run's resets were `dirty`: 48–63 m off, once 0.35× time), and a
+  whole `--batch` with the reset between shots. The recorder's side of it ran against a faked page (events.json, sheet, wav,
+  mp4, strict stop, dirty reset → fresh page). First real batch: read the `reset` lines in the `.txt`; a dirty one costs a page
+  load, not a wrong shot.
+- Real-second timers (`setTimeout` releases of `holdTimeScale`…) last longer in game time during an undrawn preroll.
