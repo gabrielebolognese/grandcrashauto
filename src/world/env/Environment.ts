@@ -58,6 +58,9 @@ function sstep(x: number, e0: number, e1: number): number {
 }
 const DAY_SUN_INTENSITY = 3.3; // GLOBAL_UNIFORMS.uSunColor is normalised to ≈1 for the full day sun
 const WEATHER_KINDS: WeatherKind[] = ['clear', 'fewClouds', 'cloudy', 'overcast', 'lightRain', 'heavyRain', 'storm', 'fog', 'snow', 'sandstorm'];
+/** ABSOLUTE point inside a bounds rectangle (edges included). */
+const inRect = (x: number, z: number, b: { minX: number; maxX: number; minZ: number; maxZ: number }): boolean => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+
 /** G10 hold owner of the flat worlds (G07). */
 const FLAT_OWNER = 'flatworld';
 
@@ -694,12 +697,32 @@ export class Environment implements IEnvironment {
     }
   }
 
+  /**
+   * T6 hook (FR-0012): the ground UNDER the roads for the ocean's depth bake. `world.groundHeightAt` answers the road
+   * deck on a bridge, so the sea had a hole in the shape of every bridge (the bare pale seabed showed under the deck
+   * and in the gap of a destroyed one). Outside the city / airport the terrain itself is the bed, roads left out.
+   */
+  private seabedAt(x: number, z: number): number {
+    const world = this.ctx.world;
+    const t = this.ctx.terrain;
+    const o = this.ctx.origin?.offset;
+    if (!t || !o || this.flat || inRect(x + o.x, z + o.z, CONFIG.world.cityBounds) || inRect(x + o.x, z + o.z, CONFIG.world.airportBounds)) {
+      return this.groundCoarse(x, z) ?? world.groundHeightAt(x, z);
+    }
+    t.setCoarse?.(true);
+    try {
+      return t.heightAt(x, z);
+    } finally {
+      t.setCoarse?.(false);
+    }
+  }
+
   /** Seabed depth + far land-mask samplers (once the world exists; world inits after env). */
   private bindSeabed(): boolean {
     if (this.seabedReady || !this.ctx.world?.data) return this.seabedReady;
     this.seabedReady = true;
     const world = this.ctx.world;
-    this.ocean?.setSampler((x, z) => this.groundCoarse(x, z) ?? world.groundHeightAt(x, z));
+    this.ocean?.setSampler((x, z) => this.seabedAt(x, z));
     const terrain = this.ctx.terrain;
     if (terrain?.oceanDistance) this.ocean?.setMaskSampler((x, z) => terrain.oceanDistance(x, z));
     else if (world.oceanDistance) this.ocean?.setMaskSampler((x, z) => world.oceanDistance!(x, z));

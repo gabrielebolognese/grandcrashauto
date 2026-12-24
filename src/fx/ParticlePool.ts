@@ -540,6 +540,22 @@ export class ParticlePool {
     }
   }
 
+  /** T6 hook (FR-0012): end the live particles `gone` picks (LOCAL scene position, start size), e.g. scorch on a fallen deck. */
+  dropWhere(now: number, gone: (x: number, y: number, z: number, size: number) => boolean): number {
+    const d = this.data;
+    const rp = this.root.position;
+    let n = 0;
+    for (let i = 0; i < this.high; i++) {
+      const o = i * STRIDE;
+      if (!(d[o + 7] > 0) || d[o + 3] + d[o + 7] <= now) continue;
+      if (!gone(d[o] + rp.x, d[o + 1] + rp.y, d[o + 2] + rp.z, d[o + 12])) continue;
+      d[o + 7] = 0;
+      this.markDirty(i);
+      n++;
+    }
+    return n;
+  }
+
   /** Instantly kill everything (shader side is handled by the shared uClear uniform). */
   clear(): void {
     this.lastDeath = -1;

@@ -27,6 +27,8 @@ declare module '../../core/events' {
   interface GameEvents {
     /** S08: a bridge span (pieces = deck pieces in the falling block) starts to fall. LOCAL position. */
     'bridges.fall': { position: THREE.Vector3; pieces: number; height: number; water: boolean };
+    /** T6 hook (FR-0012): deck rows of a route went down or came back this frame (its bounds, ABSOLUTE; reused object). */
+    'bridges.deck': { minX: number; maxX: number; minZ: number; maxZ: number };
     /** S08-b / SH05: a ship rammed a bridge pier (LOCAL point of the hit). */
     'bridges.ram': { position: THREE.Vector3; shipId: string; bridge: string };
   }

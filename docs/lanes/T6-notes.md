@@ -1742,3 +1742,14 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Merges set `toH / toW`; H / W and the near fade (`late`) ease (they jumped in one frame = a veil popping in / out).
 - `plumes tint on|off` → `FarPlumes.setTint` (`PLUMES.soot.on`, session only), god item `farplumes.tint`, state
   `farplumes.stats.tint / tintOn`. Not seen on screen (build rule): typecheck + code reading only.
+
+## IN-my18rv8q25 / FR-0012 (sand strip and black walls under a broken bridge, 2026-12-24)
+- Sand strip: `Ocean`'s seabed bake sampled `world.groundHeightAt`, which answers the DECK on a highway / country bridge, so the
+  sea was discarded (= land) under every bridge. `Environment.seabedAt` now samples `terrain.heightAt` (no roads) outside the
+  city / airport. Rule: outside the city `groundHeightAt` / `groundHeightNear` never answer the ground below a bridge.
+- Black walls: D04 compared deck and `groundHeightAt` (both the deck) → "not a deck" → a crater with a rim draped down to the
+  seabed. `CraterSystem.landUnder` (terrain without roads) decides now; `breakAtSteps` ends every pattern at a jump steeper than
+  ~55° (NaN vertices), rims fold back (`rimEdge`), no hull / pond / rubble / fire past an edge (`Rec.holed`).
+- New event `bridges.deck` (ABSOLUTE route bounds, emitted when `route.down` rows change): D04 frees the marks of a missing deck,
+  refits the rest, and `sweepDiscs` ends the flat fx scorch discs over the gap (`ParticlePool.dropWhere`, T8's file).
+- Not seen on screen (build rule): typecheck, code reading and the channel's round 1 / 2 contact sheets only.

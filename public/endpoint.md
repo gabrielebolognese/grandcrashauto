@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1238 · 2026-12-24
+Endpoint version: 1239 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3392,7 +3392,7 @@ with a 1.9 m rim right across the lanes, a nuke → 245 m with a 12 m rim and a 
   black cracks between them.
 - **Rain fills them**: in the rain, bowls slowly fill with muddy water (to 40 % of the way up the rim in ~3 min,
   rain rings on the surface); drive through and it sprays.
-- Viaduct and highway decks only get scorch marks; water hits leave nothing (the sea handles those). A blast inside an
+- Viaduct, bridge and highway decks only get scorch marks, which end at the deck's edge and go with it when it falls; water hits leave nothing (the sea handles those). A blast inside an
   older crater grows it instead of stacking. Caps (low / medium / high): 24 / 64 / 128 marks, 6 / 12 / 24 craters:
   beyond them the oldest far one sinks into the ground. **Tab ▸ World ▸ Restore destruction** (`damage restore`)
   clears everything and heals the ground.
@@ -5393,6 +5393,25 @@ flat beach islands, the coast lighthouse, hills and mountains within about 6 km 
 Filmable scene, `--local --vertical --fast-preroll --preroll 5 --seconds 8` (a jet over the sea with the volcano's place in the background):
 ```
 film normalworld on; director off; day; weather clear; fly viper at 0 1500 agl 500 heading 225; wait loaded 3000
+```
+
+### FR-0012 · Open water under a broken bridge
+
+**The gap in a bridge shows the sea.** No command and no switch: it is always so.
+
+- **Water under every bridge**, whole or broken. The sea used to have a hole in the shape of each road bridge, so a pale strip of
+  bare seabed showed beside the piers and in the gap. The same goes for bridges over lakes. Shallow water near a shore is still clear:
+  there the sand shows **through** the water, as on any beach.
+- **No black walls.** Bombs and missiles on a bridge deck leave flat scorch marks that end at the edge of the deck. When the deck
+  falls, its marks go with it, also the big round black ones of the explosions. Marks on the part that still stands stay.
+- The same rule holds on quays, cliffs and bridge ends: a crater or a scorch mark stops at the edge.
+- Smoke and fire over the gap are real and drift off by themselves; `craters clear` is no longer needed for the gap.
+
+A script can say "open water" when the bridge crosses the sea: `damage bridge expect broken` checks that the deck is really gone (FR-0006).
+
+Filmable scene, `--local --strict --vertical --fast-preroll --preroll 14 --seconds 14` (ten bombs, then the gap with the sea in it):
+```
+film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6165 95 292 look 6050 12 328 fov 60; wait 1; bombs 10 at 6075 320 r 30 over 3; wait 10; damage bridge expect broken
 ```
 
 ### G01 · God menu
@@ -16267,6 +16286,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1239 · 2026-12-24:** Destroy a bridge over the sea and the gap now shows the water: no pale sand strip in the shape of the deck and no black walls hanging from the bomb marks. Try: bridge go; bridge break ahead
 
 - **v1238 · 2026-12-24:** Lane notes only, nothing new to see: `film normalworld on` arrived in v1237.
 

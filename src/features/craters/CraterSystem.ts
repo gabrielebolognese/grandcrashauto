@@ -14,6 +14,7 @@ import { createMarkMaterial, createPondMaterial, createRimMaterial, MARK_KIND, M
 import { PatchBuffer, PatchTemplate } from './PatchBuffer';
 import type { CraterAdd, CratersStats, ICraters, MarkKind } from './types';
 import { runCraterCommand } from './agent';
+import { earthHidden } from '../../world/flat';
 
 /**
  * D04 · Craters & scorch marks (see types.ts). One top-level root (shifted by core's floating origin) holds three
@@ -102,6 +103,8 @@ class Rec {
   pondOn = false;
   pondLevel = NaN;
   pondR = 0;
+  /** The bowl or its rim hangs over an edge (a quay, an abutment): no rain pond. */
+  holed = false;
   body: RAPIER.RigidBody | null = null;
   wisp = 0;
   steam = 0;
@@ -239,6 +242,13 @@ export class CraterSystem implements FeatureSystem, ICraters {
         if (!e.near) this.clear();
       }),
       ctx.events.on('qualityChanged', () => this.applyQuality()),
+      ctx.events.on('bridges.deck', (e) => {
+        try {
+          this.onDeck(e);
+        } catch (err) {
+          reportError('[craters] marks of a fallen deck failed', err);
+        }
+      }),
     );
     this.perfBuild = ctx.perf.id('craters.build');
     this.perfFx = ctx.perf.id('craters.fx');
@@ -396,10 +406,92 @@ export class CraterSystem implements FeatureSystem, ICraters {
     try {
       const w = this.ctx.world;
       const g = w.groundHeightNear ? w.groundHeightNear(x, y, z) : w.groundHeightAt(x, z);
-      return Number.isFinite(g) ? g : y;
+      if (!Number.isFinite(g)) return y;
+      if (y < g - 3) {
+        // under a bridge (outside the city the world answers the deck above): the land or the sea floor down there
+        const u = this.landUnder(x, z);
+        if (u < g - 2) return u;
+      }
+      return g;
     } catch {
       return y;
     }
+  }
+
+  /**
+   * FR-0012: the terrain itself under a LOCAL point, roads and bridge decks left out (`world.groundHeightAt` answers the
+   * deck on a bridge). NaN in the city / airport (their own rasters are right) and in flat worlds.
+   */
+  private landUnder(x: number, z: number): number {
+    const ctx = this.ctx;
+    const off = ctx.origin.offset;
+    if (!ctx.terrain || this.inFlat(x + off.x, z + off.z) || earthHidden(ctx)) return NaN;
+    return ctx.terrain.heightAt(x, z);
+  }
+
+  /**
+   * FR-0012: deck pieces fell (or came back) somewhere inside these ABSOLUTE bounds. Marks whose deck is gone go with it,
+   * the others are fitted again to what is left; the black fx scorch discs hanging over the gap go too.
+   */
+  private onDeck(b: { minX: number; maxX: number; minZ: number; maxZ: number }): void {
+    if (!this.ready) return;
+    const w = this.ctx.world;
+    const off = this.ctx.origin.offset;
+    for (let q = 0; q < 2; q++) {
+      const list = q ? this.craters : this.marks;
+      for (let i = list.length - 1; i >= 0; i--) {
+        const r = list[i];
+        const pad = r.r * CRATER_EXT;
+        if (r.state === 0 || r.ax < b.minX - pad || r.ax > b.maxX + pad || r.az < b.minZ - pad || r.az > b.maxZ + pad) continue;
+        const x = r.ax - off.x, z = r.az - off.z;
+        if (r.deck) {
+          const h = this.sampleH(x, z, r);
+          if (h !== h) {
+            this.free(r);
+            continue;
+          }
+        } else if (this.inFlat(r.ax, r.az) || !w.isOnHighway?.(x, z)) continue;
+        if (r.state !== 3) this.enqueue(r);
+      }
+    }
+    this.refreshStats();
+    this.wantSweep(b.minX, b.maxX, b.minZ, b.maxZ);
+  }
+
+  /** FR-0012: ABSOLUTE bounds whose fx scorch discs are checked on the next update (sweepOn). */
+  private readonly sweep = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+  private sweepOn = false;
+
+  private wantSweep(x0: number, x1: number, z0: number, z1: number): void {
+    const b = this.sweep;
+    const on = this.sweepOn;
+    b.minX = on ? Math.min(b.minX, x0) : x0;
+    b.maxX = on ? Math.max(b.maxX, x1) : x1;
+    b.minZ = on ? Math.min(b.minZ, z0) : z0;
+    b.maxZ = on ? Math.max(b.maxZ, z1) : z1;
+    this.sweepOn = true;
+  }
+
+  /** The flat black scorch discs of the explosions (fx, 45 s) that hang past the edge of a bridge deck or over its gap. */
+  private sweepDiscs(): void {
+    this.sweepOn = false;
+    const k = fxKit(this.ctx);
+    if (!k) return;
+    const b = this.sweep;
+    const off = this.ctx.origin.offset;
+    k.decals.dropWhere(k.time, (x, y, z, size) => {
+      const ax = x + off.x, az = z + off.z;
+      if (ax < b.minX - 30 || ax > b.maxX + 30 || az < b.minZ - 30 || az > b.maxZ + 30) return false;
+      if (!(y - this.landUnder(x, z) > 2)) return false; // on the land
+      const wl = this.ctx.terrain?.waterAt?.(x, z);
+      if (wl !== null && wl !== undefined && y < wl + 1) return false; // a slick on the water
+      const e = size * 0.35;
+      for (let q = 0; q < 5; q++) {
+        const h = this.groundNear(x + (q === 1 ? e : q === 2 ? -e : 0), y, z + (q === 3 ? e : q === 4 ? -e : 0));
+        if (h < y - 1.5) return true;
+      }
+      return false;
+    });
   }
 
   private wet(x: number, z: number, g: number): boolean {
@@ -434,10 +526,13 @@ export class CraterSystem implements FeatureSystem, ICraters {
     } catch {
       /* keep g */
     }
+    const land = this.landUnder(x, z); // FR-0012: a highway / country bridge (groundHeightAt = its deck)
+    if (land < lowest) lowest = land;
     const deck = g - lowest > 2;
     const off = this.ctx.origin.offset;
     const ax = x + off.x, az = z + off.z;
     const now = this.clock;
+    if (deck) this.wantSweep(ax - rc, ax + rc, az - rc, az + rc);
     if (o.markOnly || deck || rc < CRATERS.scorchBelow) {
       if (k === K.dirt) return null;
       if (k === K.crater || k === K.molten || k === K.glass) k = K.scorch;
@@ -764,7 +859,12 @@ export class CraterSystem implements FeatureSystem, ICraters {
         const h = w.groundHeightNear(x, r.refY + 0.5, z);
         return Number.isFinite(h) && Math.abs(h - r.refY) < 1.2 ? h : NaN;
       }
-      const h = w.groundHeightAt(x, z);
+      let h = w.groundHeightAt(x, z);
+      if (h > r.refY + 2) {
+        // the ground beside / under a bridge, not its deck above
+        const u = this.landUnder(x, z);
+        if (u < h - 2) h = u;
+      }
       return Number.isFinite(h) ? h : r.y;
     } catch {
       return r.y;
@@ -796,7 +896,38 @@ export class CraterSystem implements FeatureSystem, ICraters {
     }
   }
 
+  /**
+   * FR-0012: a mark never drapes over an edge. Going outward along each spoke, a jump steeper than ~55° (the end of a
+   * deck, a quay, a cliff) ends the pattern there (NaN = draws nothing) instead of stretching it into a black wall.
+   */
+  private breakAtSteps(r: Rec): void {
+    const T = r.big ? this.TC : this.TM;
+    const h = r.h;
+    const h0 = h[0] === h[0] ? h[0] : r.refY;
+    for (let j = 0; j < T.segs; j++) {
+      let last = h0, rho = 0, off = false;
+      for (let i = 0; i < T.nRings; i++) {
+        const k = T.at(i, j);
+        const v = h[k];
+        // past an edge only the same level counts again (the far side of a hole)
+        if (!(Math.abs(v - last) <= (off ? 1.5 : 1.2 + 1.4 * (T.rho[k] - rho) * r.r))) {
+          h[k] = NaN;
+          off = true;
+          continue;
+        }
+        off = false;
+        last = v;
+        rho = T.rho[k];
+      }
+    }
+  }
+
   private finalize(r: Rec): void {
+    if (r.deck && r.h[0] !== r.h[0]) {
+      this.free(r); // its deck fell while it was being built
+      return;
+    }
+    if (!r.cut) this.breakAtSteps(r);
     const first = !r.built;
     r.built = true;
     if (r.state === 1) r.state = 2;
@@ -909,13 +1040,15 @@ export class CraterSystem implements FeatureSystem, ICraters {
     for (let ri = 0; ri < RT.nRings; ri++) {
       for (let j = 0; j < RT.segs; j++) {
         const kR = RT.at(ri, j);
-        let h = r.h[this.TC.at(ri + RIM_FROM, j)];
-        if (h !== h) h = r.y;
+        const h = r.h[this.TC.at(ri + RIM_FROM, j)];
         const pr = rimProfile(RT.rho[kR]);
         const i = base + kR;
-        pos[i * 3] = cx + RT.ox[kR] * r.r;
-        pos[i * 3 + 1] = h + hk * pr - (pr === 0 ? 0.05 : 0) - sink * 0.3;
-        pos[i * 3 + 2] = cz + RT.oz[kR] * r.r;
+        if (h !== h) this.rimEdge(r, pos, i, ri > 0 ? base + RT.at(ri - 1, j) : -1, j, cx, cz);
+        else {
+          pos[i * 3] = cx + RT.ox[kR] * r.r;
+          pos[i * 3 + 1] = h + hk * pr - (pr === 0 ? 0.05 : 0) - sink * 0.3;
+          pos[i * 3 + 2] = cz + RT.oz[kR] * r.r;
+        }
         if (sink > 0) continue;
         // fresh soil, broken asphalt on streets, a scorched crest; seeded per vertex
         const n = fract(Math.sin((j * 12.9898 + ri * 78.233 + r.seed * 437.58) * 1.7) * 43758.5453);
@@ -933,17 +1066,42 @@ export class CraterSystem implements FeatureSystem, ICraters {
     buf.touch(r.rimSlot, { pos: true, nrm: true, col: sink === 0 });
   }
 
+  /** A rim vertex past an edge folds onto its spoke's last one on the ground (nothing hangs in the air). */
+  private rimEdge(r: Rec, pos: Float32Array, i: number, inner: number, j: number, cx: number, cz: number): void {
+    if (inner >= 0) {
+      pos[i * 3] = pos[inner * 3];
+      pos[i * 3 + 1] = pos[inner * 3 + 1];
+      pos[i * 3 + 2] = pos[inner * 3 + 2];
+      return;
+    }
+    const T = this.TC;
+    let k = 0;
+    for (let q = RIM_FROM - 1; q >= 0; q--) {
+      const c = T.at(q, j);
+      if (r.h[c] === r.h[c]) {
+        k = c;
+        break;
+      }
+    }
+    const h = r.h[k];
+    pos[i * 3] = cx + T.ox[k] * r.r;
+    pos[i * 3 + 1] = (h === h ? h : r.y) - 0.1;
+    pos[i * 3 + 2] = cz + T.oz[k] * r.r;
+  }
+
   /** Floor / spill levels and ring minima for the rain ponds (LOCAL y). */
   private levels(r: Rec): void {
     const T = this.TC;
     const rimK = r.hasRim ? r.rim : 0;
     let floor = r.h[0] === r.h[0] ? r.h[0] : r.y;
+    r.holed = false;
     for (let i = 0; i < T.nRings; i++) {
       let mn = Infinity;
       const pr = rimK * rimProfile(CRATER_RINGS[i]);
       for (let j = 0; j < T.segs; j++) {
         const h = r.h[T.at(i, j)];
-        if (h === h && h + pr < mn) mn = h + pr;
+        if (h !== h) r.holed = r.holed || i <= CREST_RING;
+        else if (h + pr < mn) mn = h + pr;
       }
       r.ringMin[i] = mn === Infinity ? r.y : mn;
       if (i < 2 && r.ringMin[i] < floor) floor = r.ringMin[i];
@@ -964,8 +1122,9 @@ export class CraterSystem implements FeatureSystem, ICraters {
       for (let i = 0; i < n; i++) {
         const k = 1 + ((Math.random() * FLOOR_RINGS * SEGS) | 0);
         const h = r.h[k];
+        if (h !== h) continue; // past an edge
         try {
-          ctx.fx.fuelFire?.({ position: new THREE.Vector3(cx + T.ox[k] * r.r, (h === h ? h : r.y) + 0.1, cz + T.oz[k] * r.r), size: rnd(2, 4), duration: rnd(12, 30), onWater: false });
+          ctx.fx.fuelFire?.({ position: new THREE.Vector3(cx + T.ox[k] * r.r, h + 0.1, cz + T.oz[k] * r.r), size: rnd(2, 4), duration: rnd(12, 30), onWater: false });
         } catch {
           break;
         }
@@ -987,7 +1146,8 @@ export class CraterSystem implements FeatureSystem, ICraters {
           const a = (i / n + r.seed * 0.5) * Math.PI * 2 + rnd(-0.2, 0.2);
           const j = Math.round((a / (Math.PI * 2)) * SEGS);
           const h = r.h[T.at(CREST_RING, j)];
-          _v.set(cx + Math.cos(a) * r.r * 1.06, (h === h ? h : r.y) + rim * 0.9 - 0.3, cz + Math.sin(a) * r.r * 1.06);
+          if (h !== h) continue; // past an edge
+          _v.set(cx + Math.cos(a) * r.r * 1.06, h + rim * 0.9 - 0.3, cz + Math.sin(a) * r.r * 1.06);
           ctx.damage.rubble.addPile({
             center: _v, halfX: Math.min(26, 0.2 * r.r), halfZ: Math.min(12, 0.09 * r.r), height: Math.min(10, 0.06 * r.r + 0.8),
             yaw: -a + Math.PI / 2, look: 'dirt', smoke: i === 0 && r.fire ? 20 : 0,
@@ -1030,6 +1190,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
       const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(cx, r.y, cz));
       for (let s = 0; s < n; s++) {
         let p = 0;
+        let edge = false;
         for (let e = 0; e < 2; e++) {
           const a = ((s + e) / n) * Math.PI * 2;
           const ca = Math.cos(a), sa = Math.sin(a);
@@ -1037,12 +1198,16 @@ export class CraterSystem implements FeatureSystem, ICraters {
           for (let q = 0; q < PR.length; q++) {
             const ring = T.ringNear(Math.min(PR[q], 1.6));
             let h = r.h[T.at(ring, j)];
-            if (h !== h) h = r.y;
+            if (h !== h) {
+              edge = true;
+              h = r.y;
+            }
             _hull[p++] = ca * PR[q] * r.r;
             _hull[p++] = h - r.y + r.rim * PF[q] - PD[q];
             _hull[p++] = sa * PR[q] * r.r;
           }
         }
+        if (edge) continue; // no solid rim past an edge
         const desc = RAPIER.ColliderDesc.convexHull(_hull);
         if (!desc) continue;
         const col = world.createCollider(desc.setFriction(0.9).setCollisionGroups(groups(G.WORLD, G.ALL)), body);
@@ -1097,7 +1262,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
         if (rain > 0.02 && heat < 0.3) r.fill = Math.min(CRATERS.maxFill, r.fill + (dt * rain * CRATERS.maxFill) / Math.max(1, CRATERS.fillS));
         else if (rain <= 0.02) r.fill = Math.max(0, r.fill - (dt * CRATERS.maxFill) / Math.max(1, CRATERS.fillS * 4));
       }
-      if (low || r.fill < 0.004 || r.kind === K.dirt) {
+      if (low || r.fill < 0.004 || r.kind === K.dirt || r.holed) {
         if (r.pondOn) this.hidePond(r);
         continue;
       }
@@ -1151,6 +1316,7 @@ export class CraterSystem implements FeatureSystem, ICraters {
       perf.end(this.perfBuild);
     }
     if (this.sinkingN > 0) this.stepSinking();
+    if (this.sweepOn) this.sweepDiscs();
     this.tick -= dt;
     if (this.tick <= 0) {
       this.tick = 0.25;

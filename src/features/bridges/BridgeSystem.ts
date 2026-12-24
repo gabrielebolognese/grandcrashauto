@@ -73,6 +73,8 @@ export interface Section {
   cut: Map<number, number> | null;
 }
 
+const _deck = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+
 /** R02: D01 hit points of one chain of a chain-bridge bay (a rocket or a burst of gunfire cuts it). */
 const CHAIN_HP = 90;
 
@@ -1342,6 +1344,12 @@ export class BridgeSystem implements FeatureSystem, BridgeHooks {
         } catch (err) {
           reportError('[bridges] road closure failed', err);
         }
+        // T6 hook (FR-0012): scorch marks on a missing deck go
+        _deck.minX = r.minX;
+        _deck.maxX = r.maxX;
+        _deck.minZ = r.minZ;
+        _deck.maxZ = r.maxZ;
+        this.ctx.events.emit('bridges.deck', _deck);
       }
       this.dirtyRoutes.clear();
     }
