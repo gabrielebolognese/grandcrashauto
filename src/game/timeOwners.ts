@@ -32,4 +32,6 @@ export const PLAYER_TIME_OWNERS: ReadonlySet<string> = new Set([
   // time travel: the world stands still while it runs backwards
   'rewind',
   'timeloops',
+  // T2 hook (FR-0031-b): a replay tape plays over the frozen game (with `autoslowmo off` the game ran on underneath)
+  'scenetape',
 ]);

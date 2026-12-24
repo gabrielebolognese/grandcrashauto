@@ -115,6 +115,12 @@ const _savedSc = new THREE.Vector4();
 const _fbPos = new THREE.Vector2(0, 0);
 const _base = new THREE.Vector3();
 
+/**
+ * FR-0031-b · the installed renderer (the live feeds' own), for the replay tape: it records `views` per tick, and while
+ * a tape plays in the live game it draws the recorded views through `over` instead of the live ones.
+ */
+export const LIVE_PIP: { r: PipRenderer | null } = { r: null };
+
 export class PipRenderer {
   private readonly rts: (THREE.WebGLRenderTarget | null)[] = [null, null, null, null];
   private readonly screenLike = [false, false, false, false];
@@ -132,6 +138,8 @@ export class PipRenderer {
   count = 0;
   /** Called right before the passes (the owner updates its cameras' matrices / rects). */
   before: (() => void) | null = null;
+  /** FR-0031-b: set while a replay tape plays in the live game: called after the main frame INSTEAD of the live views. */
+  over: (() => void) | null = null;
   private time = 0;
   private perfId = -1;
   private readonly followPos: THREE.Vector3[] = [];
@@ -177,9 +185,11 @@ export class PipRenderer {
     this.origRender = orig;
     const fn = (dt?: number) => {
       orig.call(engine, dt);
-      if (this.count > 0 && !this.failed) this.after();
+      if (this.over !== null) this.over();
+      else if (this.count > 0 && !this.failed) this.after(null, 0);
     };
     this.patched = fn;
+    LIVE_PIP.r = this;
     (engine as unknown as { render: (dt?: number) => void }).render = fn;
     try {
       this.perfId = this.ctx.perf?.id('livefeeds.pass') ?? -1;
@@ -251,7 +261,19 @@ export class PipRenderer {
     this.rts[slot] = null;
   }
 
-  private after(): void {
+  /**
+   * FR-0031-b · draw `views` over the frame that was just rendered, for a replay tape (a renderer of its own, never
+   * installed): the same passes and composites as the live ones, without what belongs to the live game (camera
+   * followers, the streaming hold). `place(cam)` is called before each scene pass with that view's camera, then once
+   * with null when the passes are over (put the main camera's things back). `time` = the tape's clock (signal noise).
+   */
+  drawOver(place: (cam: THREE.PerspectiveCamera | null) => void, time: number): boolean {
+    if (this.count <= 0 || this.failed) return false;
+    this.after(place, time);
+    return !this.failed;
+  }
+
+  private after(place: ((cam: THREE.PerspectiveCamera | null) => void) | null, clock: number): void {
     const ctx = this.ctx;
     const r = ctx.engine.renderer;
     const perf = ctx.perf;
@@ -263,8 +285,10 @@ export class PipRenderer {
     r.getViewport(_savedVp);
     r.getScissor(_savedSc);
     try {
-      this.before?.();
-      this.time += ctx.engine.realDt;
+      if (place === null) {
+        this.before?.();
+        this.time += ctx.engine.realDt;
+      } else this.time = clock;
       r.getSize(_size);
       const sw = _size.x;
       const sh = _size.y;
@@ -272,7 +296,7 @@ export class PipRenderer {
       // ASK-T1-mxrd93ev: no scene pass while a warp / fade covers the screen, the teleport is busy or an arrival
       // streams (ctx.streaming.quiet): every new chunk's first draw in a feed was up to 783 ms of hitch frames right
       // after the anchor. The insets keep their last image (refresh stays set: they catch up once it is calm).
-      const hold = ctx.tasks.covered() || !!ctx.streaming?.quiet || !!ctx.features.teleport?.busy;
+      const hold = place === null && (ctx.tasks.covered() || !!ctx.streaming?.quiet || !!ctx.features.teleport?.busy);
       let anyPass = false;
       for (let i = 0; i < this.count; i++) {
         const v = this.views[i];
@@ -280,12 +304,13 @@ export class PipRenderer {
         if (!anyPass) {
           anyPass = true;
           r.shadowMap.autoUpdate = false;
-          this.findNamed();
+          if (place === null) this.findNamed();
         }
-        this.pass(v, v.slot);
+        this.pass(v, v.slot, place);
       }
       if (anyPass) {
-        this.restoreFollowers();
+        if (place === null) this.restoreFollowers();
+        else place(null);
         r.shadowMap.autoUpdate = prevShadow;
       }
       // 2 · the main frame copy (wall top-left): read the screen BEFORE any composite draws over it
@@ -360,7 +385,7 @@ export class PipRenderer {
     for (let i = 0; i < fl.length; i++) fl[i].apply(main);
   }
 
-  private pass(v: PipView, slot: number): void {
+  private pass(v: PipView, slot: number, place: ((cam: THREE.PerspectiveCamera | null) => void) | null): void {
     const ctx = this.ctx;
     const r = ctx.engine.renderer;
     const rt = this.rtFor(slot, v.scale);
@@ -375,7 +400,8 @@ export class PipRenderer {
     cam.layers.mask = main.layers.mask;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld();
-    this.placeFollowers(cam);
+    if (place === null) this.placeFollowers(cam);
+    else place(cam);
     const hidden = this.hideObj;
     for (let i = 0; i < hidden.length; i++) {
       const o = hidden[i];
@@ -462,8 +488,10 @@ export class PipRenderer {
       if (this.origRender && Object.prototype.hasOwnProperty.call(engine, 'render') && this.origRender !== Object.getPrototypeOf(engine).render) engine.render = this.origRender;
       else delete (engine as { render?: unknown }).render;
     }
+    if (this.patched && LIVE_PIP.r === this) LIVE_PIP.r = null;
     this.patched = null;
     this.origRender = null;
+    this.over = null;
     for (let i = 0; i < this.rts.length; i++) this.release(i);
     this.fbTex?.dispose();
     this.fbTex = null;

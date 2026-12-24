@@ -13,6 +13,12 @@ export interface ICommands {
   /** A built-in or registered command of this name (or alias) exists. */
   has(name: string): boolean;
   /**
+   * T2 hook (FR-0031-b): the queue's clock moves on by dt seconds although game time stands still, and what is due
+   * runs. For a feature that stops time to show something that plays in real time (a replay tape): without it
+   * "tape play; wait 6; tape stop" would never reach its `tape stop`.
+   */
+  advance?(dt: number): void;
+  /**
    * The point the autopilot is homing on (`target <place>`, `fly <type> target <place>`), null when nothing is homing
    * (no plane flying, crashed, `target off`). The live object, no allocation per read: read it, don't keep or mutate it.
    * Public API (ASK-T2-mxpsobl1): F03's director reads it for its anticipation shot, keep the name.

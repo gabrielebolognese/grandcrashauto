@@ -10,8 +10,12 @@
  * `gca.film.run({ replay: true })`, `close`).
  * Live: `tape rec 10` keeps the next 10 s in memory, `tape play orbit` shows them again from another camera while the
  * game is frozen, `tape save` downloads the file (film.mjs --replay reads it). God menu World → Camera.
+ *
+ * FR-0031-b: pictures between two ticks are drawn between them (60 fps replays, `tape speed 0.2` slow motion), the
+ * take's picture-in-picture inset and the heat shimmer over blasts are in the replay (the tape records the inset's
+ * camera and the hot air per tick: extras.ts), and `cockpit` / `wing` are replay cameras mounted on the recorded body.
  */
-import type { CameraOverride, CameraOverridePose, GameContext } from '../../game/contracts';
+import type { CameraOverride, CameraOverridePose, GameContext, HudButtonHandle } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
 import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../../game/registry';
 import { patchHead } from './format';
@@ -68,6 +72,10 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
   // live playback
   private playing = false;
   private playT = 0;
+  /** The camera's own clock: it runs on at the end of the tape (an orbit keeps circling the frozen last moment). */
+  private camT = 0;
+  private speed = 1;
+  private atEnd = false;
   private busy = false;
   private readonly through: CameraOverride;
   private lastReport: TapeReport | null = null;
@@ -79,10 +87,11 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
       owner: NAME, blendIn: 0, blendOut: 0, shake: false, cancellable: true, rawFov: true,
       pose: (_dt: number, out: CameraOverridePose): boolean => {
         if (!this.playing) return false;
-        const cam = this.ctx.engine.camera;
-        out.pos.copy(cam.position);
-        out.quat.copy(cam.quaternion);
-        out.fov = cam.fov;
+        // (the pose aim() solved, not the camera's: the rig may have written its own pose there since)
+        const p = this.player.aimed;
+        out.pos.copy(p.pos);
+        out.quat.copy(p.quat);
+        out.fov = p.fov;
         return true;
       },
       onEnd: (why) => {
@@ -97,7 +106,15 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
       if (this.rec.recording) void this.rec.end();
       this.rec.arm(false);
     });
+    // phones (and a mouse): one tap back to the game while a tape plays
+    this.backBtn = this.ctx.ui.addButton({
+      id: 'scenetape.back', slot: 'context', label: 'BACK TO GAME', icon: '⏹', modes: 'all', priority: 40,
+      visible: () => this.playing,
+      onPress: () => void this.close(),
+    });
   }
+
+  private backBtn: HudButtonHandle | null = null;
 
   // ── SceneTapeApi: the recorder's side ──
   arm(on = true): string {
@@ -195,6 +212,9 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
     if (this.ctx.engine.filming) return 'error: a recorder is filming: use film.mjs --tape';
     if (this.rec.recording) return 'error: a tape is already recording';
     if (this.player.open) this.close();
+    // the tape before this one goes first: two of them in memory at once is half a gigabyte
+    this.liveChunks = [];
+    this.liveS = 0;
     const s = Math.min(LIVE_MAX_S, Math.max(1, seconds || 10));
     const r = this.rec.begin({ ticks: 0, tickS: TICK_S, take: { name: 'live', seconds: s } });
     if (r.startsWith('error')) return r;
@@ -233,44 +253,80 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
     if (this.ctx.engine.filming) return 'error: a recorder is filming: use film.mjs --replay';
     if (this.rec.recording) await this.liveEnd();
     if (!this.liveChunks.length) return 'error: no tape yet: tape rec 10';
+    if (this.opening) return 'error: the tape is still opening';
     this.stopPlay();
-    const info = await this.player.load(this.liveStream());
-    if (!info.ok) return 'error: ' + info.error;
+    // the game stands still from the first moment: opening a tape takes a few seconds (its shaders compile)
+    this.opening = true;
+    this.freeze(true);
+    let info: ReplayInfo;
+    try {
+      info = await this.player.load(this.liveStream(), true);
+    } finally {
+      this.opening = false;
+    }
+    if (!info.ok) {
+      this.freeze(false);
+      return 'error: ' + (info.error ?? 'the tape was closed while it opened');
+    }
     const r = this.player.setCams([{ name: 'main', spec: spec || 'orbit' }]);
     if (!r[0].ok) {
       this.player.close();
+      this.freeze(false);
       return r[0].reply;
     }
     this.playing = true;
-    this.player.live = true;
-    this.playT = 0;
-    this.ctx.game.holdTimeScale(NAME, 0);
-    this.ctx.game.blockInput(NAME, true);
+    this.playT = this.camT = 0;
+    this.atEnd = false;
+    this.player.aim(0);
     const rig = this.ctx.cameraRig;
     rig.setOverride?.(this.through);
-    return `tape: playing ${info.seconds.toFixed(1)} s from ${r[0].reply} (tape cam <camera> = another angle, tape stop = back to the game)`;
+    return `tape: playing ${info.seconds.toFixed(1)} s from ${r[0].reply} (tape cam <camera> = another angle, tape speed 0.2 = slow motion, tape stop = back to the game)`;
+  }
+
+  private opening = false;
+  private frozen = false;
+
+  private freeze(on: boolean): void {
+    if (this.frozen === on) return;
+    this.frozen = on;
+    this.ctx.game.holdTimeScale(NAME, on ? 0 : null);
+    this.ctx.game.blockInput(NAME, on);
   }
 
   private stopPlay(): void {
     if (!this.playing) return;
     this.playing = false;
-    this.ctx.game.holdTimeScale(NAME, null);
-    this.ctx.game.blockInput(NAME, false);
+    this.freeze(false);
     const rig = this.ctx.cameraRig;
     if (rig.override === this.through) rig.setOverride?.(null, 0);
     this.player.close();
   }
 
-  /** Live playback: the tape runs on real time; the frozen game's own loop draws it, through the camera aim() placed. */
+  /**
+   * Live playback: the tape runs on real time (× `tape speed`), drawn between its ticks; the frozen game's own loop
+   * draws it, through the camera aim() placed. At the end the last moment stays and the camera's clock runs on.
+   */
   uiUpdate(realDt: number): void {
     if (!this.playing || this.busy || !this.player.open) return;
     const info = this.player.info();
-    this.playT = Math.min(this.playT + Math.min(0.1, realDt), Math.max(0, info.seconds - TICK_S));
+    const d = Math.min(0.1, realDt);
+    const end = Math.max(0, info.seconds - TICK_S);
+    this.playT = Math.min(this.playT + d * this.speed, end);
+    this.camT += d * (this.atEnd ? 1 : this.speed);
+    if (!this.atEnd && info.ticks > 0 && this.playT >= end) {
+      this.atEnd = true;
+      this.ctx.events.emit('toast', { text: '⏵ End of the tape · tape play = again · tape cam <camera> = another angle · tape stop = back to the game' });
+    }
+    // queued commands ("tape play; wait 6; tape cam wing; wait 6; tape stop") run on the tape's real time: game time stands still
+    // (real time, not the 0.1 s a slow frame is capped to: at 1 fps a "wait 2" would take 20 s)
+    this.ctx.commands?.advance?.(Math.min(1, Math.max(0, realDt)));
+    if (!this.playing || !this.player.open) return;
     this.busy = true;
+    const camT = this.camT;
     this.player
-      .frame(Math.round(this.playT * 30), 30, null)
+      .at(this.playT, true)
       .then(() => {
-        if (this.playing) this.player.aim(this.playT);
+        if (this.playing) this.player.aim(camT);
       })
       .catch((err) => {
         console.error('[scenetape] play', err);
@@ -307,19 +363,30 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
     if (w === 'cam' || w === 'camera') {
       if (!this.player.open) return 'error: no tape is playing: tape play';
       const r = this.player.setCams([{ name: 'main', spec: a.slice(1).join(' ') || 'main' }]);
+      // the very next picture is from the new camera (not one frame later, through the old pose)
+      if (r[0].ok && this.playing) this.player.aim(this.camT);
       return r[0].ok ? `tape: ${r[0].reply}` : r[0].reply;
     }
     if (w === 'stop' || w === 'close' || w === 'off') {
       if (this.rec.recording && !this.ctx.engine.filming) void this.liveEnd();
       return this.close();
     }
+    if (w === 'speed' || w === 'slow' || w === 'slowmo') {
+      const v = Number(a[1]);
+      this.speed = Number.isFinite(v) && v > 0 ? Math.min(4, Math.max(0.02, v)) : w === 'speed' ? 1 : 0.2;
+      return `tape: plays at ${this.speed} × (drawn between its ticks: slow motion stays smooth)`;
+    }
+    if (w === 'smooth' || w === 'blend') {
+      this.player.smooth = a[1] !== 'off' && a[1] !== '0';
+      return `tape: pictures between two ticks are ${this.player.smooth ? 'drawn between them (what moves: bodies, crowds, lamps, the cameras)' : 'the earlier tick, exactly as recorded'}`;
+    }
     if (w === 'save' || w === 'download') return this.save();
     if (w === 'arm') return this.arm(a[1] !== 'off');
     if (w === 'status' || w === 'list') {
       const j = this.json();
-      return `tape: ${j.recording ? `recording (tick ${j.ticks}, ${j.mb} MB)` : j.replaying ? `playing (tick ${j.tick})` : j.live ? `a ${j.live} s tape is ready (tape play · tape save)` : 'idle'} · tape rec 10 · tape play [camera] · tape cam <camera> · tape stop · tape save`;
+      return `tape: ${j.recording ? `recording (tick ${j.ticks}, ${j.mb} MB)` : j.replaying ? `playing (tick ${j.tick})` : j.live ? `a ${j.live} s tape is ready (tape play · tape save)` : 'idle'} · tape rec 10 · tape play [camera] · tape cam <camera> · tape speed 0.2 · tape stop · tape save`;
     }
-    return `error: unknown "tape ${w}" (tape rec 10 · tape play [camera] · tape cam <camera> · tape stop · tape save · tape status)`;
+    return `error: unknown "tape ${w}" (tape rec 10 · tape play [camera] · tape cam <camera> · tape speed X · tape smooth on|off · tape stop · tape save · tape status)`;
   }
 
   json(): Record<string, unknown> {
@@ -335,6 +402,10 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
       tick: this.player.tick,
       drawn: this.player.drawn,
       cams: this.player.camNames(),
+      playing: this.playing,
+      at: Math.round(this.playT * 100) / 100,
+      speed: this.speed,
+      smooth: this.player.smooth,
       live: this.liveChunks.length ? Math.round(this.liveS * 10) / 10 : 0,
       last: last ? { ticks: last.ticks, mb: Math.round(last.bytes / 1e5) / 10, objects: last.objects, materials: last.materials, textures: last.textures, firstMs: Math.round(last.firstMs), ms: Math.round(last.ms), error: last.error, notes: last.notes } : null,
       error: this.player.error ?? r.error,
@@ -342,15 +413,20 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
   }
 
   /** God menu. */
-  ui(what: 'rec' | 'play' | 'stop' | 'save'): void {
-    const r = what === 'rec' ? this.liveStart(10) : what === 'play' ? this.command(['play', 'orbit']) : what === 'save' ? this.save() : this.command(['stop']);
+  ui(what: 'rec' | 'play' | 'stop' | 'save' | 'slow' | 'pit'): void {
+    const r = what === 'rec' ? this.liveStart(10) : what === 'play' ? this.command(['play', 'orbit']) : what === 'save' ? this.save() : what === 'slow' ? this.command(['speed', this.speed < 1 ? '1' : '0.2'])
+      : what === 'pit' ? this.command(this.player.open ? ['cam', 'cockpit'] : ['play', 'cockpit']) : this.command(['stop']);
+    if (what === 'slow') this.ctx.events.emit('toast', { text: this.speed < 1 ? '⏵ Tape in slow motion (0.2 ×)' : '⏵ Tape at full speed' });
     if (r.startsWith('error')) this.ctx.events.emit('toast', { text: r.replace(/^error: /, '') });
   }
 
   dispose(): void {
+    this.backBtn?.remove();
+    this.backBtn = null;
     this.hook(false);
     this.stopPlay();
-    this.player.close();
+    this.freeze(false);
+    this.player.dispose();
     this.rec.arm(false);
     this.liveChunks = [];
   }
@@ -372,9 +448,10 @@ registerFeature({
 });
 
 const DOC =
-  'tape rec [seconds] · tape play [camera] · tape cam <camera> · tape stop · tape save · tape status — record the world once, watch it again from any camera. ' +
+  'tape rec [seconds] · tape play [camera] · tape cam <camera> · tape speed X · tape stop · tape save · tape status — record the world once, watch it again from any camera. ' +
   'rec keeps the next seconds (10, up to 60) in memory: everything that is drawn, per 1/30 s. play freezes the game and shows the tape from <camera>: ' +
-  'main (as it was filmed) · orbit dist 14 up 4 spin 10 · track side|behind|front|left dist 8 up 2 · at X Z up H look me | look X Z [to X Z up H over S] · fov F. ' +
+  'main (as it was filmed, with its picture-in-picture inset) · orbit dist 14 up 4 spin 10 · track side|behind|front|left dist 8 up 2 · cockpit · wing (mounted on what you controlled: they roll with it) · ' +
+  'at X Z up H look me | look X Z [to X Z up H over S] · fov F · pip / nopip (the inset) · nohaze. speed 0.2 = slow motion (0.02–4; pictures are drawn between the ticks), smooth off = exact ticks. ' +
   'save downloads the .replay file for "film.mjs --replay". Filming: film.mjs --tape writes <name>.replay next to the take, film.mjs --replay <file> renders it again without simulating';
 
 registerAgentCommand('tape', (a) => sys?.command(a) ?? 'error: the tape is not running', DOC, { feature: NAME, aliases: [NAME] });
@@ -389,6 +466,16 @@ registerGodItem({
   id: 'scenetape.play', tab: 'world', section: 'Camera', label: 'Tape: watch it from an orbit', icon: '⏵', feature: NAME, kind: 'button',
   onPress: () => sys?.ui('play'),
   command: 'tape play orbit',
+});
+registerGodItem({
+  id: 'scenetape.pit', tab: 'world', section: 'Camera', label: 'Tape: watch it from the cockpit', icon: '🎥', feature: NAME, kind: 'button',
+  onPress: () => sys?.ui('pit'),
+  command: 'tape play cockpit',
+});
+registerGodItem({
+  id: 'scenetape.slow', tab: 'world', section: 'Camera', label: 'Tape: slow motion on / off', icon: '🐌', feature: NAME, kind: 'button',
+  onPress: () => sys?.ui('slow'),
+  command: 'tape speed 0.2',
 });
 registerGodItem({
   id: 'scenetape.stop', tab: 'world', section: 'Camera', label: 'Tape: back to the game', icon: '⏹', feature: NAME, kind: 'button',
@@ -408,9 +495,9 @@ registerCodex({
   category: 'Camera & time',
   feature: NAME,
   controls: {
-    pc: 'Tab → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit · Tape: back to the game',
-    pad: 'GOD → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit · Tape: back to the game',
-    phone: '☰ GOD → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit · Tape: back to the game',
+    pc: 'Tab → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit / from the cockpit · Tape: slow motion on / off · Tape: back to the game',
+    pad: 'GOD → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit / from the cockpit · Tape: slow motion on / off · Tape: back to the game',
+    phone: '☰ GOD → World → Camera → Tape: record the next 10 s · Tape: watch it from an orbit / from the cockpit · Tape: slow motion on / off · Tape: back to the game',
   },
-  tryIt: 'tape rec 6; gas 3; wait 3; explode; wait 4; tape play orbit dist 16 up 5 spin 30; wait 6; tape cam track side dist 9 up 2; wait 6; tape stop',
+  tryIt: 'tape rec 6; gas 3; wait 3; explode; wait 4; tape play orbit dist 16 up 5 spin 30; wait 6; tape speed 0.2; tape cam cockpit; wait 6; tape speed 1; tape cam track side dist 9 up 2; wait 6; tape stop',
 });

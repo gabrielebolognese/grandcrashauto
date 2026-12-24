@@ -18,11 +18,14 @@
  */
 import * as THREE from 'three';
 import { cameraFollowers } from '../../camera/pip/followers';
+import { LIVE_PIP } from '../../camera/pip/PipRenderer';
+import { CONFIG } from '../../config';
 import { tickPools } from '../../core/InstancedPool';
+import { HEAT_WORLD } from '../../fx/blast/HeatHaze';
 import type { GameContext } from '../../game/contracts';
 import {
   arrName, KIND_END, KIND_HEAD, KIND_TICK, TAPE_VERSION, TapeWriter,
-  type AttrRef, type BufDef, type CellDef, type Enc, type GeoDef, type LightDef, type MatDef, type ObjDef, type TapeHead, type TexDef, type TickJson,
+  type AttrRef, type BufDef, type CellDef, type Enc, type GeoDef, type LightDef, type MatDef, type ObjDef, type PipDef, type TapeHead, type TexDef, type TickJson,
 } from './format';
 import { adoptHook, hasShaderHook, installShaderTap, tappedShader } from './shaderTap';
 
@@ -206,6 +209,10 @@ const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _s3 = new THREE.Vector3();
 const _col = new THREE.Color();
+const _eu = new THREE.Euler();
+const _sz = new THREE.Vector2();
+const r4 = (x: number): number => Math.round(x * 1e4) / 1e4;
+const r6 = (x: number): number => Math.round(x * 1e6) / 1e6;
 const LIGHT_N = 32;
 const _ls = new Float64Array(LIGHT_N);
 
@@ -263,6 +270,9 @@ export class TapeRecorder {
   private readonly camPos = new Float32Array(3);
   private readonly camMats: THREE.Matrix4[] = [new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4(), new THREE.Matrix4()];
   private sceneStr = '';
+  private mountStr = '';
+  private heatOn = false;
+  private pipOn = false;
   private standGeo: THREE.BufferGeometry | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private c2d: CanvasRenderingContext2D | null = null;
@@ -312,6 +322,9 @@ export class TapeRecorder {
     this.first = true;
     this.tick = -1;
     this.sceneStr = '';
+    this.mountStr = '';
+    this.heatOn = false;
+    this.pipOn = false;
     this.seq = 0;
     this.pending = 0;
     this.mem = [];
@@ -1652,9 +1665,103 @@ export class TapeRecorder {
     try {
       const h = ctx.control.handoff();
       this.j.sub = [h.position.x, h.position.y, h.position.z, h.velocity.x, h.velocity.y, h.velocity.z, h.yaw];
+      this.subjectFrame(h.position, h.yaw, h.pitch);
     } catch {
       /* nothing is controlled right now */
     }
     this.j.org = [ctx.origin.offset.x, ctx.origin.offset.z];
+    this.heatTick();
+    this.pipTick();
+  }
+
+  /**
+   * FR-0031-b · the body of what the player controls (position + full orientation) and where a cockpit / wing camera
+   * sits on it, so a replay can mount cameras the take never had. Aircraft give their own eye and wing camera; a car
+   * gets a hood eye and a rear-quarter fender camera; anything else an eye-level and an over-the-shoulder one.
+   */
+  private subjectFrame(pos: THREE.Vector3, yaw: number, pitch: number): void {
+    const { ctx } = this;
+    const c = CONFIG.camera;
+    const mode = ctx.game.mode;
+    let obj: THREE.Object3D | null = null;
+    // eye x y z · wing x y z · wing target x y z · eye lens · wing lens
+    let mt: number[];
+    const t = mode === 'plane' ? ctx.planes?.cameraTarget ?? null : null;
+    if (t?.object && t.kind !== 'wreck') {
+      obj = t.object;
+      const size = Math.max(6, t.size);
+      const e = t.cockpitEye, w = t.wingCam;
+      mt = [
+        e ? e.x : 0, e ? e.y : size * 0.08, e ? e.z : size * 0.3,
+        w ? w.position.x : size * 0.3, w ? w.position.y : size * 0.06, w ? w.position.z : -size * 0.05,
+        w ? w.target.x : size * 0.12, w ? w.target.y : 0, w ? w.target.z : size * 2,
+        c.planeCockpitFov, c.planeWingFov,
+      ];
+    } else if (mode === 'car' && !ctx.walker?.active && ctx.vehicle?.object) {
+      obj = ctx.vehicle.object;
+      mt = [0, 1.05, 1.0, 1.25, 0.6, -1.5, 0.55, 0.7, 20, c.hoodFov, 55];
+    } else mt = [0, 1.6, 0.3, 0.9, 1.75, -2.2, 0, 1.2, 10, 70, 55];
+    if (obj) {
+      obj.updateWorldMatrix(true, false);
+      obj.matrixWorld.decompose(_v3, _q, _s3);
+    } else {
+      _v3.copy(pos);
+      _q.setFromEuler(_eu.set(-(pitch || 0), yaw || 0, 0, 'YXZ'));
+    }
+    if (!Number.isFinite(_v3.x + _v3.y + _v3.z + _q.x + _q.y + _q.z + _q.w)) return;
+    this.j.sf = [r4(_v3.x), r4(_v3.y), r4(_v3.z), r6(_q.x), r6(_q.y), r6(_q.z), r6(_q.w)];
+    for (let i = 0; i < mt.length; i++) mt[i] = r4(mt[i]);
+    const str = mt.join(',');
+    if (str !== this.mountStr) {
+      this.mountStr = str;
+      this.j.mt = mt;
+    }
+  }
+
+  /** FR-0031-b · the hot air over blasts as the world has it (fx/blast/HeatHaze): a replay projects it for its own cameras. */
+  private heatTick(): void {
+    const n = HEAT_WORLD.n;
+    if (n > 0 || HEAT_WORLD.chroma > 0.002) {
+      const out: number[] = [r4(HEAT_WORLD.chroma), r4(HEAT_WORLD.time)];
+      const src = HEAT_WORLD.src;
+      for (let i = 0; i < n * 5; i++) out.push(r4(src[i]));
+      this.j.heat = out;
+      this.heatOn = true;
+    } else if (this.heatOn) {
+      this.heatOn = false;
+      this.j.heat = [0, r4(HEAT_WORLD.time)];
+    }
+  }
+
+  /** FR-0031-b · the picture-in-picture views of this tick (the live feeds' inset, the wall): camera, place, look. */
+  private pipTick(): void {
+    const pr = LIVE_PIP.r;
+    const n = pr ? pr.count : 0;
+    if (!pr || n <= 0) {
+      if (this.pipOn) {
+        this.pipOn = false;
+        this.j.pip = [];
+      }
+      return;
+    }
+    this.ctx.engine.renderer.getSize(_sz);
+    const sw = Math.max(1, _sz.x), sh = Math.max(1, _sz.y);
+    const list: PipDef[] = [];
+    for (let i = 0; i < n; i++) {
+      const v = pr.views[i];
+      if (!v) continue;
+      const p = v.cam.position, q = v.cam.quaternion;
+      if (!Number.isFinite(p.x + p.y + p.z + q.w + v.cam.fov)) continue;
+      list.push({
+        s: v.slot === 'main' ? -1 : v.slot,
+        c: [r4(p.x), r4(p.y), r4(p.z), r6(q.x), r6(q.y), r6(q.z), r6(q.w), r4(v.cam.fov)],
+        r: [r6(v.rect.x / sw), r6(v.rect.y / sh), r6(v.rect.w / sw), r6(v.rect.h / sh)],
+        v: [r4(v.weak), r4(v.alpha), r4(v.look), r6(v.radius / sh), r6(v.border / sh), r4(v.flash), Math.round(v.far), r4(v.scale)],
+        k: [r4(v.color.r), r4(v.color.g), r4(v.color.b)],
+        f: v.refresh ? 1 : 0,
+      });
+    }
+    this.pipOn = true;
+    this.j.pip = list;
   }
 }

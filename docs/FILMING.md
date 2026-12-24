@@ -322,16 +322,23 @@ node film.mjs --local --vertical --fps 30 --keep --replay takes/crash.replay --o
 - **`--replay <file>`** needs no scene, no preroll, no seed and plays no sound render. `--cam "<camera>"` = the main video (default
   `main`, the take's own camera), `--cams "name: camera; …"` = more videos. Cameras: `main` · a camera the take had, by name ·
   `at X Z up H look X Z up H | look me [to X Z up H over S from T]` · `track side|left|behind|front|top dist D up H` · `chase` ·
-  `hood` · `orbit dist D up H spin S` · plus `fov F`, `roll D`. `--start S` / `--seconds N` = a part of the tape.
+  `hood` · `orbit dist D up H spin S` · `cockpit` · `wing` (mounted on the recorded body of what was controlled: they roll and
+  pitch with it; no need to have had such a camera in the take) · plus `fov F`, `roll D`, `pip` / `nopip` (the take's
+  picture-in-picture inset over this camera: default only over `main`), `nohaze`. `--start S` / `--seconds N` = a part of the tape.
+- **`--fps 60` from a normal tape is a real 60**: a picture between two ticks is drawn between them (bodies, wheels, debris,
+  instanced crowds and traffic, bones, lamps, shader clocks, the take's cameras, the subject). Particles, crumpling metal and
+  textures still step 30 times a second. Jumps (pooled slots, teleports, camera cuts) are never blended. 30 fps = the ticks, unchanged.
 - Outputs as for a take. `<out>.events.json` = the take's events on the new frame numbers with their place in each new camera's
   frame (the take's `events.json` must lie next to the tape); the take's `.wav` / `.sfx.wav` are copied.
 - **Keep the take's files together** (`.replay`, `.events.json`, `.wav`) and **record with the `--quality` of the final**: the tape
   holds that quality's models, particles and lights.
 - `node scripts/tape-info.mjs <file.replay> [--tex] [--mat] [--owners] [--json]` (game repo): what a tape holds, no browser.
 
-**What a replay does not redo** (see the feature page for the full list): screen effects made for the take's picture (heat shimmer,
-god rays, turbo blur, photo-mode depth of field, the picture-in-picture inset of a missile camera), detail beyond what the take's camera and player had loaded, pictures inside the
-picture more often than twice a second. The take's `.txt` lists what its tape could not hold (`tape … not in the tape`).
+**What a replay does not redo** (see the feature page for the full list): god rays, turbo blur, photo-mode depth of field, detail
+beyond what the take's camera and player had loaded, pictures inside the picture more often than twice a second. The take's `.txt`
+lists what its tape could not hold (`tape … not in the tape`). **Redone since FR-0031-b** (tapes recorded from then on): the heat
+shimmer over blasts, for every replay camera, and the picture-in-picture inset (missile / bomb / falling-plane feed, the multicam
+wall), re-rendered from its recorded camera. Neither has been looked at in a browser yet: compare the first such replay with its take.
 
 **Measured** (the builder's laptop, GPU, quality medium, vertical; the game's own dev server): 
 

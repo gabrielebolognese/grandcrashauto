@@ -775,6 +775,13 @@ export class Agent implements IAgent, ICommands {
     return null;
   }
 
+  /** T2 hook (FR-0031-b) · ICommands.advance: time stands still (a replay tape plays) but queued commands go on. */
+  advance(dt: number): void {
+    if (!(dt > 0) || !this.queue.length || this.frozen || this.ctx.engine.timeScale > 0) return;
+    this.simT += dt;
+    this.runDue();
+  }
+
   /** The commands whose time has come (exact game time); holds while a chunk is on its way. */
   private runDue(): void {
     while (this.queue.length && this.queue[0].at <= this.simT + 1e-6 && !this.ctx.lazy?.busy) {

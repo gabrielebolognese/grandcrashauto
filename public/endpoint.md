@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1264 · 2026-12-24
+Endpoint version: 1265 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6127,11 +6127,17 @@ videos of that very run. A bad camera = the second line again with another `--ca
 | `track side dist 8 up 2` | rides with what you controlled: `side` (its right), `left`, `behind`, `front`, `top`; `low`, `high` |
 | `chase dist 9 up 2.4` · `hood` | behind it, looking at it · on its nose, looking ahead |
 | `orbit dist 14 up 4 spin 10 angle 30` | circles it, `spin` degrees per second, from `angle` |
+| `cockpit` | mounted in what you controlled, looking ahead: it rolls, pitches and shakes with the body. An aircraft: the pilot's eye. A car: on the hood. On foot / a ship / a hero: eye level |
+| `wing` | mounted on its side, looking ahead along the body. An aircraft: its wing camera. A car: the rear fender, low over the road. Otherwise: over the shoulder |
 | `… fov F` · `… roll D` | on any of them: the lens · a tilted horizon |
+| `… pip` · `… nopip` | the take's picture-in-picture inset over this camera's picture too · not even over `main` (default: only over `main`) |
+| `… nohaze` | without the heat shimmer over blasts |
 
 `freecam`, `cam` and `camera` in front of a spec are accepted and ignored (`freecam at …` = `at …`), so the camera lines of a multi-camera
-scene (FR-0028) work as they are. `cockpit`, `wing`, `camera frame …` and `here` need the live game: name them in the take
-(`cams add wing cam wing`) and ask the replay for `wing`.
+scene (FR-0028) work as they are (`cams add pit cam cockpit` in a scene = the replay camera `cockpit`). `cockpit` and `wing` come from
+the recorded body, so they exist for every tape recorded from now on, whether or not the take had such a camera; on an
+older tape they sit on the subject's heading only (no roll). `camera frame …` and `here` need the live game: name them in the take
+(`cams add wide camera frame jets me side`) and ask the replay for `wide`.
 
 **Outputs of a replay**: `<out>.mp4` + `<out>.sheet.jpg`, `<out>-<cam>.mp4` + sheet per extra camera, `<out>.txt`, and, when the take's
 files lie next to the tape, `<out>.events.json` (the take's events on the new frame numbers, `where.screen` / `where.cams.<name>` = their
@@ -6156,12 +6162,22 @@ animals, debris, buildings, bridges, dams, terrain, the ocean, weather and every
 - **Detail follows the take's camera and player**, as in a multi-camera take: ground, props, people and traffic exist around what you
   controlled, in the detail they had for the take's camera. Keep replay cameras within a few hundred metres of the action. While a tape
   is recorded nothing is culled away behind the take's camera, so a replay camera may look in any direction.
-- **Screen effects made for the take's picture are not drawn**: heat shimmer over blasts, god rays, the turbo blur, photo-mode depth
-  of field, and the game's picture-in-picture insets (the small missile / bomb camera in a corner). Bloom, grade, fog, exposure and
-  shadows are. The sun's shadows cover the area around the take's camera.
+- **Two screen effects of the take are redone for every replay camera**: the **heat shimmer** over blasts (the tape holds the hot air
+  per tick and each camera projects it; the short lens split of a blast wave reaching the camera only in `main`) and the **picture-in-
+  picture inset** (the live feed in a corner: missile, bomb, falling plane, the multicam wall): the tape holds the inset's camera, place,
+  border and signal look per tick, and the replay renders that camera again from the tape, at the cadence the take refreshed it. Over
+  `main` by default, over any camera with `… pip`, nowhere with `main nopip`. Its lower-third caption is HTML and is not in a replay.
+  Both need a tape recorded by this version or later. **Still not drawn**: god rays, the turbo blur, photo-mode depth of field.
+  Bloom, grade, fog, exposure and shadows are. The sun's shadows cover the area around the take's camera.
 - **Models and effects have the quality the tape was recorded with.** `--quality` of a replay changes the picture's post chain
   (bloom, antialiasing), not the amount of debris or the polygon count. Record with the quality of the final.
-- **Above 30 fps** a replay shows each recorded tick for two frames (60 fps): record the take at 60 fps for a real 60.
+- **Above 30 fps (and at any frame rate that falls between ticks)** a picture between two ticks is drawn between them: every body,
+  wheel and shard (place straight, rotation along the shortest arc), instanced crowds / traffic / debris, people's bones, lamps and
+  headlights, shader clocks (water, flames, flags), the take's cameras and what you controlled. So `--fps 60` from a 30-ticks-per-second
+  tape moves at 60. Not blended (they step with the ticks, 30 per second): particle clouds and smoke puffs, vertex animation (crumpling
+  metal, ribbons), textures, colours, the inset's place. A thing that jumps instead of moving (a pooled slot handed to another
+  thing, a teleport, a camera cut, an origin shift) is never blended: it changes on its tick. At 30 fps nothing is blended: the picture
+  is the tick, bit for bit as before.
 - **Pictures on things in the world** (portals, live screens, mirror ground) are refreshed twice a second in the tape, not every tick.
 - **Sound** is the take's own file: it is right for every camera in time, and heard from the take's camera in space.
 - A tape's first tick holds the whole visible world: 31 MB on disk for 8 s in open country, 55–78 MB for 14 s downtown (medium quality).
@@ -6169,21 +6185,39 @@ animals, debris, buildings, bridges, dams, terrain, the ocean, weather and every
   the same zip) when a replay must be rendered weeks later.
 
 **Live, without the recorder** (command `tape`, god menu World → Camera → *Tape: record the next 10 s* · *Tape: watch it from an
-orbit* · *Tape: back to the game* · *Tape: save the replay file*):
+orbit* · *Tape: watch it from the cockpit* · *Tape: slow motion on / off* · *Tape: back to the game* · *Tape: save the replay file*).
+The game stands still from the moment `tape play` is given (opening a tape takes a few seconds the first time: its shaders compile);
+at the end of the tape the last moment stays on screen and an orbit keeps circling it until `tape play` (again) or `tape stop`:
 
 | Command | Effect |
 |---|---|
 | `tape rec [seconds]` | keep the next seconds (10, up to 60) of the world in memory |
 | `tape play [camera]` | freeze the game and watch the tape from `<camera>` (default `orbit`) |
-| `tape cam <camera>` | another angle while it plays |
-| `tape stop` | back to the game where you left it |
+| `tape cam <camera>` | another angle while it plays (`tape cam cockpit`, `tape cam wing`, `tape cam main`) |
+| `tape speed X` | playback speed 0.02–4 (`tape speed 0.2` = slow motion, drawn between the ticks so it stays smooth; `tape speed` = 1) |
+| `tape smooth off` / `on` | pictures between two ticks: the earlier tick exactly · drawn between them (default) |
+| `tape stop` | back to the game where you left it (also the on-screen **⏹ BACK TO GAME** button while a tape plays) |
 | `tape save` | download the `.replay` file: `film.mjs --replay` renders it |
 | `tape status` | what is recorded / playing |
 
 JS (what the recorder calls): `gca.film.tape.arm()` before the scene, `gca.film.tape.begin({ sink, ticks, … })` at frame 0,
 `gca.film.tape.end()` → `{ ticks, bytes, objects, geometries, materials, textures, lights, ms, firstMs, notes, error }`; replay:
 `gca.film.tape.open(url)` → `{ ok, ticks, tickS, seconds, recorded: [cameras], take }`, `gca.film.tape.cams([{ name, spec }])`,
-`gca.film.run({ replay: true, … })`, `gca.film.tape.close()`. Check: `gca.json().features.scenetape`.
+`gca.film.run({ replay: true, … })`, `gca.film.tape.close()`. Check: `gca.json().features.scenetape` (`recording`, `ticks`, `mb`,
+`replaying`, `playing`, `tick`, `at` seconds, `speed`, `smooth`, `cams`, `live` seconds of the tape in memory, `last`, `error`).
+
+**What was looked at for these extras** (one headless run, software rendering, quality high): a tape of a jumbo in flight, played
+from `orbit`, `cockpit` (the jumbo's own cockpit with its instruments) and `wing`, then `tape stop` back into the flight; no errors.
+Not looked at yet: a 60 fps replay film, the heat shimmer and the inset in a replay, `tape speed`, cockpit / wing on a car. Record
+with the world loaded (`wait loaded` before `tape rec` / the take): a tape started while the ground is still streaming in shows it
+streaming in.
+
+Live example, typed into the page (`gca.do`), not through film.mjs (a filmed replay is `--tape` + `--replay`): a low pass that
+breaks up, then the same seconds from the cockpit in slow motion, from the wing and from an orbit. `wait` runs on real time while a
+tape plays (the game itself stands still):
+```
+fly jumbo agl 9 speed 140; wait 1; tape rec 7; wait 2.5; pitch up 1.6; wait 1.6; split; wait 3; tape play cockpit; tape speed 0.25; wait 12; tape cam wing; wait 8; tape speed 1; tape cam orbit dist 60 up 20 spin 25; wait 8; tape stop
+```
 
 Filmable scene (three tanks bombed in open country), rehearsed with `--dry --fps 10 --tape`, then rendered from four cameras with
 `--replay`, both `--vertical --preroll 6 --seconds 8`:
@@ -17068,6 +17102,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1265 · 2026-12-24:** Replays now draw between the recorded ticks (film.mjs --replay --fps 60 is a real 60), carry the take's picture-in-picture inset and the heat shimmer over blasts, and have cockpit / wing cameras mounted on what you controlled. Try: tape rec 6; (crash something); tape play cockpit; tape speed 0.2; tape cam wing; tape stop (god menu World > Camera > Tape).
 
 - **v1264 · 2026-12-24:** FR-0031: film.mjs --tape writes <name>.replay next to a take or a --dry rehearsal (the world as drawn on every simulation tick: vehicles, debris, breaking buildings, fire, smoke, particles, water, sky, lights); film.mjs --replay <file> --cams "low: at X Z up 2 look me; ride: track side dist 8 up 2; top: orbit dist 40 up 30" renders that exact run again without simulating, from any cameras, at any fps / size (recorder v13; 14 s at 30 fps in 41 s). Live: god menu World > Camera > Tape: record the next 10 s, then Tape: watch it from an orbit (commands tape rec 10 · tape play orbit · tape cam track side · tape stop · tape save).
 

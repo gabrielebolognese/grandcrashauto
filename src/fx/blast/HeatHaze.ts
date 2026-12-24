@@ -240,6 +240,14 @@ export class HeatDirect implements PostProcessor, HeatSink {
 /** Source record: x, y, z (local), haze radius, birth (fx clock), life (s), strength, rise speed (m/s). */
 const STRIDE = 8;
 
+/**
+ * T2 hook (FR-0031-b): what the last update had in the air, in LOCAL space and before any camera test, per entry
+ * x, y, z, radius (m), weight (< 0 = an F02 shock ring of that strength). The replay tape records it per tick and
+ * projects it again for its own cameras (src/features/scenetape). `held` = a replay draws: the live haze leaves
+ * `engine.post` alone.
+ */
+export const HEAT_WORLD = { n: 0, chroma: 0, time: 0, held: false, src: new Float32Array(HEAT_N * 5) };
+
 /** Manages the sources, projects them each frame and routes the pass (see the file header). */
 export class HeatHaze {
   private readonly src = new Float32Array(HEAT_N * STRIDE);
@@ -351,6 +359,8 @@ export class HeatHaze {
     const U = this.uni;
     const k0 = BLAST.haze.strength;
     let n = 0;
+    const W = HEAT_WORLD.src; // T2 hook (FR-0031-b)
+    let wn = 0;
     for (let i = 0; i < this.count; ) {
       const o = i * STRIDE;
       const age = now - S[o + 4];
@@ -367,6 +377,15 @@ export class HeatHaze {
       const env = Math.min(1, age / 0.15) * (1 - smooth(0.45 * life, life, age));
       if (env <= 0.01) continue;
       const R = S[o + 3];
+      if (wn < HEAT_N) {
+        // T2 hook (FR-0031-b): the source as the world has it (any camera may project it later)
+        const b5 = wn++ * 5;
+        W[b5] = S[o];
+        W[b5 + 1] = S[o + 1] + S[o + 7] * age;
+        W[b5 + 2] = S[o + 2];
+        W[b5 + 3] = R;
+        W[b5 + 4] = env * S[o + 6] * k0;
+      }
       const v = this.v.set(S[o], S[o + 1] + S[o + 7] * age, S[o + 2]).applyMatrix4(cam.matrixWorldInverse);
       const depth = -v.z;
       let u: number, w: number, rr: number;
@@ -397,6 +416,14 @@ export class HeatHaze {
     for (let i = 0; i < this.ringN && on && n < HEAT_N; i++) {
       const o = i * 5;
       const R = G[o + 3];
+      if (wn < HEAT_N) {
+        const b5 = wn++ * 5; // T2 hook (FR-0031-b)
+        W[b5] = G[o];
+        W[b5 + 1] = G[o + 1];
+        W[b5 + 2] = G[o + 2];
+        W[b5 + 3] = R;
+        W[b5 + 4] = -G[o + 4];
+      }
       const v = this.v.set(G[o], G[o + 1], G[o + 2]).applyMatrix4(cam.matrixWorldInverse);
       const dist = v.length();
       const depth = -v.z;
@@ -417,10 +444,14 @@ export class HeatHaze {
     this.ringN = 0;
     const chroma = on ? this.chroma * BLAST.haze.chroma : 0;
     this.aspect = aspect;
+    HEAT_WORLD.n = wn; // T2 hook (FR-0031-b)
+    HEAT_WORLD.chroma = chroma;
+    HEAT_WORLD.time = now;
     this.route(n, chroma, now);
   }
 
   private route(n: number, chroma: number, time: number): void {
+    if (HEAT_WORLD.held) return; // T2 hook (FR-0031-b): a replay tape draws its own recorded haze
     const engine = this.ctx.engine;
     const want = n > 0 || chroma > 0.002;
     if (!want && !this.active) return;
@@ -478,6 +509,9 @@ export class HeatHaze {
 
   /** Switch the pass off now (reset / dispose). */
   private off(): void {
+    HEAT_WORLD.n = 0; // T2 hook (FR-0031-b)
+    HEAT_WORLD.chroma = 0;
+    if (HEAT_WORLD.held) return; // (still `active`: the first update after the replay switches the pass off)
     const engine = this.ctx.engine;
     const post = engine.post as (PostProcessor & HeatSink) | null;
     if (post && post === this.direct) engine.post = null;

@@ -2039,3 +2039,66 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   made in one synchronous capture (hundreds of MB in memory at once) · a replay could re-render the sound per camera if the tape
   carried the audio events.
 
+
+## FR-0031-b · replay tape extras: between-tick pictures, inset + heat in replays, cockpit / wing, live fixes · 2026-12-24
+- **Between ticks** (`Player.at(t, blend)`, helpers in `scenetape/extras.ts`): the next tick is READ AHEAD (`peek`, records kept
+  un-applied in `ahead`), `prepare` builds blend tables against the unblended current tick, `applyBlend(k)` writes the in-between
+  state, `unblend` puts the tick back (always before the next apply: `seek` and `at` call it). Blended: object world matrices
+  (decompose → lerp place / scale, slerp rotation; pure translation has a fast path), InstancedMesh instance matrices (the changed
+  range widened to whole matrices), skinned bone arrays (element-wise), light place / target, number uniforms whose NAME looks like a
+  clock (`/time|clock|now/`, only when they ran on by < 0.25), the take's cameras, the subject (`sub`) and its body frame (`sf`).
+  **Never blended: a jump.** `continuous(prev, cur, next)` = the next move must be the last move ± (0.3 m + half the last move); the
+  place one tick ago is kept per object id (`mot`, Float32Array × 4), per instance buffer (`BufP.prev`, synced range by range) and
+  per light (`userData.tape*`). That is what keeps a pooled slot handed to another thing (InstancedPool band refills reorder
+  slots!), teleports, re-bases and origin shifts (`org` differs → nothing blended) from smearing. Zero-scale matrices (hidden pool
+  slots) are skipped. 30 fps = k is 0 = the old code path, bit for bit. Not blended: particle / vertex buffers, BatchedMesh tables,
+  textures, colours, material numbers, the inset's rectangle.
+- **Tape format additions** (`TickJson`, all optional, old tapes still play): `sf` (subject body px py pz + quaternion), `mt`
+  (mounts: eye, wing camera, wing target, two lenses; written when they change), `heat` ([chroma, fx clock, x y z R weight …],
+  `[0, t]` = ended), `pip` (PipDef per view: camera, rect as fractions, look numbers, refresh flag; `[]` = ended).
+- **Cockpit / wing** (`Cam.kind`): mounted on `sf` with `mt`. Recorder `subjectFrame()`: plane = `ctx.planes.cameraTarget`
+  (object matrixWorld, `cockpitEye`, `wingCam`), car = `ctx.vehicle.object` + fixed hood eye (0, 1.05, 1.0) and a rear-fender mount,
+  else handoff position + yaw / pitch with eye-level / over-the-shoulder mounts. Lens = the design lens through `aspectFov`.
+  A tape without `sf` falls back to `sub`'s heading (no roll) and the car mounts.
+- **Heat in replays**: `fx/blast/HeatHaze.ts` got a T2 hook: `HEAT_WORLD` (sources of the last update in LOCAL space, before the
+  camera test; `held` = a replay is attached → `route()` leaves `engine.post` alone). The recorder writes it per tick; the player
+  projects it per camera (`projectHeat`, a port of HeatHaze.update's maths) in a `scene.onBeforeRender` hook (only for
+  `engine.camera`) and hands it to whatever `engine.post` has `setHeat` (the bloom chain on High; a `HeatDirect` of the tape's own
+  on Medium: film replays set it for the frame, live playback installs it while `engine.post` is null and removes it on close).
+- **Inset in replays**: `camera/pip/PipRenderer.ts` (ours): `LIVE_PIP.r` = the installed renderer (the recorder reads its `views`),
+  `over` = called instead of the live views while set (the player sets it on attach, so the frozen game's inset never draws over
+  a replay), `drawOver(place, time)` = the same passes for a renderer that is never installed (the player owns one; `place(cam)`
+  moves riders / camera uniforms to the inset's camera, `place(null)` puts them back). The inset is re-rendered from the tape, once
+  per tick when the take refreshed it (`f`). Default: over `main` only; `… pip` / `… nopip` per camera.
+- **Live path, found by reading** (each would have broken `tape play`):
+  - `holdTimeScale('scenetape', 0)` was an AUTOMATIC hold: with `autoslowmo off` the game ran on under the replay. Now in
+    `game/timeOwners.ts`.
+  - The command queue runs on sim time: `tape play; wait 6; tape stop` never reached its stop. `ICommands.advance(dt)` (T2 hook in
+    `agent/Agent.ts` + `game/commands.ts`): scenetape's `uiUpdate` moves the queue clock while a tape plays (not while it opens:
+    `wait` counts from the first picture).
+  - The game froze only AFTER the tape had opened (seconds of shader compile with the car driving on, unseen): now frozen first.
+  - The camera override read the pose back from `engine.camera` (the rig may have written its own there): now `player.aimed`.
+  - `tape cam <typo>` left the replay with no camera: a list with nothing usable keeps the cameras that were drawing.
+  - Things the live game adds to the scene top level during a replay are hidden right before each render (`sweep`), shown on close.
+  - New: `tape speed X` (0.02–4, smooth through the blend), `tape smooth on|off`, the last moment stays at the end of the tape and
+    the camera clock runs on (an orbit keeps circling), a ⏹ BACK TO GAME context button, god items "watch it from the cockpit" /
+    "slow motion on / off".
+- **Seen in a browser** (the task's ONE smoke run: SwiftShader, `?tape&quality=high`, machine at 82–91 % CPU, ~0.25 fps):
+  `tape rec 2` on a jumbo in flight (60 ticks, 258 MB, 429 objects, no notes, no page errors) → `tape play orbit` (opened in 1 s on
+  a page that had played a tape before) → `tape cam cockpit` (the jumbo's cockpit with its live instrument canvases, horizon ahead)
+  → `tape cam wing` (the wing camera: engine, wing, trees below) → `tape stop` (the live world back, the plane flying on). The
+  ⏹ BACK TO GAME button shows. A car blast taped too (60 ticks, 193 MB, 493 objects) and its replay opened in 17 s; its first
+  screenshot starved (machine saturated), so that replay was not looked at.
+  - The orbit picture (0.2 s into the tape) had white land without trees, the wing picture (1.5 s in) was green with trees. Read as:
+    the tape was started 1–2 frames after `fly jumbo` at 0.25 fps, so it RECORDED the world still streaming in (which is also why
+    that tape took 2.6 s per tick to record against 40 ms for the car). Not checked a second time: if a tape made in a loaded world
+    ever shows white land in its first ticks, look at hooked terrain uniforms (snow line) in the first frames of `Player.load`.
+  - `tape cam main` right before a screenshot still showed the wing: the new camera took effect one frame late (now `aim()` at
+    once). `tape cam …; wait 2; tape stop` had not stopped after 31 s: the queue clock got the 0.1 s frame cap (now real time).
+    Both fixes are NOT re-run.
+- **NOT seen in a browser**: any between-tick picture in a film (`--replay --fps 60`), the heat shimmer and the inset in a replay
+  (no blast haze / no feed was on screen in the run), `tape speed`, a ship / people scene, `tape save` → `film.mjs --replay` of
+  that file (the download was made: 258 MB), the car replay's pictures, cockpit / wing on a car.
+- **Follow-ups**: film `--replay --fps 60` on a GPU and compare with a 60 fps take · a missile take with the feed inset, replay
+  `main` vs the take's sheet · blend particle buffers (same vertex count, small moves) · `--slow X` for film replays (events and
+  sound would need remapping) · measure what a plane tape costs per tick on a GPU.

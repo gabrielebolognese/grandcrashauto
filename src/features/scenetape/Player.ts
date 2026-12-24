@@ -12,12 +12,15 @@
  * the camera that is being drawn.
  */
 import * as THREE from 'three';
+import { LIVE_PIP, PipRenderer, type PipView } from '../../camera/pip/PipRenderer';
 import { Engine } from '../../core/Engine';
 import { prewarm } from '../../core/warm';
+import { HEAT_N, HEAT_WORLD, HeatDirect, type HeatSink } from '../../fx/blast/HeatHaze';
 import type { GameContext } from '../../game/contracts';
+import { aspectFov, blendMat, continuous, degenerate, mixPose, mixSub, projectHeat } from './extras';
 import {
   arrOf, KIND_END, KIND_HEAD, KIND_TICK, TapeReader,
-  type BufDef, type Enc, type GeoDef, type LightDef, type MatDef, type ObjDef, type TapeHead, type TexDef, type TickJson,
+  type BufDef, type Enc, type GeoDef, type LightDef, type MatDef, type ObjDef, type PipDef, type TapeHead, type TapeRecord, type TexDef, type TickJson,
 } from './format';
 import { CAM_POS, CAM_PROJ, CAM_PROJ_INV, CAM_VIEW, CAM_VIEW_PROJ, CAM_WORLD } from './Recorder';
 
@@ -34,6 +37,33 @@ interface BufP {
   objs: Set<number>;
   /** Called after its data changed (bone / batch textures, instance bounds). */
   hooks: (() => void)[];
+  /** Instance matrices (blended between ticks) · bone matrices of a skinned mesh (blended element by element). */
+  inst: boolean;
+  skin: boolean;
+  /** Instance matrices: the data one tick before its last update (range ps, pc elements; made on tick pt). */
+  prev: Float32Array | null;
+  ps: number;
+  pc: number;
+  pt: number;
+}
+/** The next tick, read ahead and not applied yet: what moves is drawn between the current tick and this one. */
+interface Ahead {
+  recs: TapeRecord[];
+  /** Its tables below were made against the current tick. */
+  ready: boolean;
+  /** The floating origin is the same on both ticks (else every number jumps: nothing is blended). */
+  same: boolean;
+  /** World matrices: ids, the next tick's, the current tick's, and per object 1 = blend it. */
+  mx: { ids: Uint32Array; next: Float32Array; base: Float32Array; how: Uint8Array }[];
+  /** Instance / bone buffers: elements [at, at + base.length) of p.arr now and on the next tick. */
+  bufs: { p: BufP; at: number; base: Float32Array; next: Float32Array; how: Uint8Array | null }[];
+  /** Shader clocks. */
+  cells: { c: Cell; a: number; b: number }[];
+  lights: { l: Any; a: number[]; b: number[] }[];
+  cam: number[] | null;
+  cams: Record<string, number[]> | null;
+  sub: number[] | null;
+  sf: number[] | null;
 }
 interface HookP {
   priv: Record<string, Cell>;
@@ -77,12 +107,21 @@ const _q2 = new THREE.Quaternion();
 const _s = new THREE.Vector3(1, 1, 1);
 const _up = new THREE.Vector3(0, 1, 0);
 const _fw = new THREE.Vector3();
+const _size = new THREE.Vector2();
+/** Uniform names that are a clock (blended between ticks when they simply ran on). */
+const CLOCK = /time|clock|^u?now$/i;
+/** Mounts of a tape that has none (recorded before FR-0031-b): a car's hood eye and rear fender. */
+const MOUNTS = [0, 1.05, 1.0, 1.25, 0.6, -1.5, 0.55, 0.7, 20, 70, 55];
 
 const num = (s: string | undefined): number => (s !== undefined && s !== '' && Number.isFinite(Number(s)) ? Number(s) : NaN);
 
 /** One camera of a replay: `solve` gives its pose for a film frame (frames are asked in order). */
 class Cam {
-  kind: 'main' | 'rec' | 'fixed' | 'track' | 'orbit' = 'main';
+  kind: 'main' | 'rec' | 'fixed' | 'track' | 'orbit' | 'cockpit' | 'wing' = 'main';
+  /** The take's picture-in-picture inset over this camera's picture (null = only over the take's own camera). */
+  pip: boolean | null = null;
+  /** The heat shimmer over blasts. */
+  haze = true;
   readonly pos = new THREE.Vector3();
   readonly quat = new THREE.Quaternion();
   fov = 50;
@@ -130,9 +169,12 @@ class Cam {
       this.dist = 14;
       this.up = 4;
       w.shift();
-    } else if (w[0] === 'cockpit' || w[0] === 'wing' || w[0] === 'frame' || w[0] === 'here') {
+    } else if (w[0] === 'cockpit' || w[0] === 'pit' || w[0] === 'wing' || w[0] === 'fender') {
+      this.kind = w[0] === 'cockpit' || w[0] === 'pit' ? 'cockpit' : 'wing';
+      w.shift();
+    } else if (w[0] === 'frame' || w[0] === 'here') {
       return `"${w[0]}" is a camera of the live game: name it in the take (cams add ${this.name} …), the replay then has it as "${this.name}"`;
-    } else return `unknown camera "${w[0]}": main · <a camera of the take> · at X Z up H look X Z | look me [to X Z up H over S] · track side|behind|front|left dist D up H · orbit dist D up H spin S`;
+    } else return `unknown camera "${w[0]}": main · <a camera of the take> · at X Z up H look X Z | look me [to X Z up H over S] · track side|behind|front|left dist D up H · orbit dist D up H spin S · cockpit · wing`;
     const point = (i: number): [[number, number, number, boolean], number] | null => {
       const a = num(w[i]), b = num(w[i + 1]), c = num(w[i + 2]);
       if (Number.isNaN(a) || Number.isNaN(b)) return null;
@@ -161,7 +203,13 @@ class Cam {
           i = p[1];
         }
       } else if (k === 'me') i++;
-      else if (k === 'side' || k === 'left' || k === 'right' || k === 'behind' || k === 'back' || k === 'front' || k === 'ahead' || k === 'low' || k === 'high' || k === 'top') {
+      else if (k === 'pip' || k === 'inset' || k === 'nopip' || k === 'clean') {
+        this.pip = k === 'pip' || k === 'inset';
+        i++;
+      } else if (k === 'nohaze' || k === 'noheat' || k === 'haze' || k === 'heat') {
+        this.haze = k === 'haze' || k === 'heat';
+        i++;
+      } else if (k === 'side' || k === 'left' || k === 'right' || k === 'behind' || k === 'back' || k === 'front' || k === 'ahead' || k === 'low' || k === 'high' || k === 'top') {
         if (k === 'low') this.up = 0.6;
         else if (k === 'high') this.up = this.dist * 0.7;
         else if (k === 'top') {
@@ -188,22 +236,43 @@ class Cam {
   }
 
   describe(): string {
-    return this.kind === 'main' ? "the take's own camera, as recorded" : this.kind === 'rec' ? `the take's camera "${this.rec}", as recorded` : this.kind === 'fixed' ? (this.to ? 'a moving tripod' : 'a fixed camera') : this.kind === 'orbit' ? 'an orbit around what the player controlled' : `rides with what the player controlled (${this.side})`;
+    return this.kind === 'main' ? "the take's own camera, as recorded" : this.kind === 'rec' ? `the take's camera "${this.rec}", as recorded` : this.kind === 'fixed' ? (this.to ? 'a moving tripod' : 'a fixed camera') : this.kind === 'orbit' ? 'an orbit around what the player controlled'
+      : this.kind === 'cockpit' ? 'the cockpit of what the player controlled (a car: on its hood), rolling and pitching with it' : this.kind === 'wing' ? 'on the wing of what the player controlled (a car: its rear fender), looking ahead' : `rides with what the player controlled (${this.side})`;
   }
 
   /** t = film seconds, dt = since the last frame. False = no picture (a recorded camera that did not exist yet). */
   solve(p: TapePlayer, t: number, dt: number): boolean {
-    const rc = this.kind === 'rec' ? p.recCams[this.rec] : p.recCam;
-    this.fov = Number.isNaN(this.fovSet) ? p.recCam[7] || 50 : this.fovSet;
-    this.near = p.recCam[8] || 0.3;
+    const rc = this.kind === 'rec' ? p.vCams[this.rec] : p.vCam;
+    this.fov = Number.isNaN(this.fovSet) ? p.vCam[7] || 50 : this.fovSet;
+    this.near = p.vCam[8] || 0.3;
     if (this.kind === 'main' || this.kind === 'rec') {
       if (!rc) return false;
       this.pos.set(rc[0], rc[1], rc[2]);
       this.quat.set(rc[3], rc[4], rc[5], rc[6]);
       if (Number.isNaN(this.fovSet)) this.fov = rc[7];
       this.near = rc[8] || this.near;
+    } else if (this.kind === 'cockpit' || this.kind === 'wing') {
+      // mounted on the recorded body: it rolls, pitches and shakes with it
+      const f = p.frameNow();
+      const m = p.mounts;
+      const aspect = p.aspect();
+      _p.set(f[0], f[1], f[2]);
+      _q.set(f[3], f[4], f[5], f[6]);
+      if (this.kind === 'cockpit') {
+        this.pos.set(m[0], m[1], m[2]).applyQuaternion(_q).add(_p);
+        // (a camera looks down -Z, a nose points +Z)
+        this.quat.copy(_q).multiply(_q2.setFromAxisAngle(_up.set(0, 1, 0), Math.PI));
+        if (Number.isNaN(this.fovSet)) this.fov = aspectFov(m[9] || 70, aspect);
+      } else {
+        this.pos.set(m[3], m[4], m[5]).applyQuaternion(_q).add(_p);
+        _t.set(m[6], m[7], m[8]).applyQuaternion(_q).add(_p);
+        _m.lookAt(this.pos, _t, _up.set(0, 1, 0).applyQuaternion(_q));
+        this.quat.setFromRotationMatrix(_m);
+        if (Number.isNaN(this.fovSet)) this.fov = aspectFov(m[10] || 58, aspect);
+      }
+      this.near = 0.08;
     } else {
-      const sub = p.sub;
+      const sub = p.vSub;
       _t.set(sub[0], sub[1] + 1, sub[2]);
       if (this.kind === 'fixed') {
         p.local(this.at, 1.6, this.pos);
@@ -295,6 +364,58 @@ export class TapePlayer {
   private lastSc: Record<string, Enc> | null = null;
   /** Renders made, tape bytes read. */
   drawn = 0;
+  // ── FR-0031-b: between ticks ──
+  /** Draw what moves between the current tick and the next one (frames that fall between two ticks). */
+  smooth = true;
+  private ahead: Ahead | null = null;
+  private sawEnd = false;
+  private blended = false;
+  /** The tick being applied. */
+  private applying = 0;
+  /** Per object id: where it was before its last matrix (x, y, z) and the tick of that matrix. */
+  private mot = new Float32Array(4096 * 4);
+  private readonly clocks = new Set<number>();
+  private readonly lightS = new Map<number, number[]>();
+  private prevCam: number[] | null = null;
+  private prevCams: Record<string, number[]> = {};
+  private prevSub: number[] | null = null;
+  private prevSf: number[] | null = null;
+  /** What the cameras solve from: the recorded tick, or the blend toward the next one. */
+  vCam: number[] = this.recCam;
+  vCams: Record<string, number[]> = this.recCams;
+  vSub: number[] = this.sub;
+  private vSf: number[] | null = null;
+  private readonly tmpCam: number[] = [];
+  private readonly tmpCams: Record<string, number[]> = {};
+  private readonly tmpSub: number[] = [];
+  private readonly tmpSf: number[] = [];
+  private readonly tmpFrame: number[] = [0, 0, 0, 0, 0, 0, 1];
+  /** Seconds past the current tick the picture is at. */
+  private fracS = 0;
+  /** Live playback: the pose aim() solved last (the camera override hands it to the rig). */
+  readonly aimed = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fov: 50 };
+  /** The body of what the player controlled (px py pz qx qy qz qw), null = a tape without it. Its camera mounts. */
+  private sf: number[] | null = null;
+  mounts: number[] = MOUNTS;
+  // ── FR-0031-b: on top of the scene ──
+  private heat: number[] | null = null;
+  private readonly heatUni = new Float32Array(HEAT_N * 4);
+  private direct: HeatDirect | null = null;
+  private drawing: Cam | null = null;
+  private pipDefs: PipDef[] = [];
+  private pipR: PipRenderer | null = null;
+  private readonly pipViews: PipView[] = [];
+  private readonly pipSeen = [-2, -2, -2, -2];
+  private readonly pipReady = [false, false, false, false];
+  private strangers: THREE.Object3D[] = [];
+  /** What the picture-in-picture passes need: the things that ride on the camera, at THEIR camera, then back. */
+  private readonly place = (cam: THREE.PerspectiveCamera | null): void => this.ride(cam ?? this.ctx.engine.camera);
+  /** Live playback: the game's own render drew the frame: the recorded inset goes over it. */
+  private readonly liveOver = (): void => {
+    if (!this.live || !this.attached) return;
+    const c = this.cams[0];
+    if (c && (c.pip ?? c.kind === 'main')) this.drawPip();
+  };
 
   constructor(private readonly ctx: GameContext) {
     this.root.name = 'scenetape.replay';
@@ -311,9 +432,10 @@ export class TapePlayer {
   }
 
   // ── opening ──
-  async load(stream: ReadableStream<Uint8Array>): Promise<ReplayInfo> {
+  async load(stream: ReadableStream<Uint8Array>, live = false): Promise<ReplayInfo> {
     this.close();
     this.error = null;
+    this.live = live;
     this.reader = new TapeReader(stream.getReader());
     try {
       const rec = await this.reader.next();
@@ -323,6 +445,7 @@ export class TapePlayer {
       if (h.ground) this.ground = arrOf('Float32Array', rec.bin, h.ground.off, h.ground.n * h.ground.n, true) as unknown as Float32Array;
       this.attach();
       await this.seek(0);
+      this.view(null, 0);
       // every program of the first tick compiles now, in the background of the GPU process, not one by one in frame 0
       // (the whole scene, not the replay's root: three would count the root's lights twice and compile for nothing)
       await prewarm(this.ctx, this.ctx.engine.scene, 240000);
@@ -354,7 +477,8 @@ export class TapePlayer {
       out.push({ name: c.name, spec: c.spec, ok: !err, reply: err ? 'error: ' + err : cam.describe() });
       if (!err) cams.push(cam);
     }
-    this.cams = cams;
+    // (a list with nothing usable keeps the cameras that were drawing: `tape cam <typo>` must not blind a live replay)
+    if (cams.length || !this.cams.length) this.cams = cams;
     this.lastT = 0;
     return out;
   }
@@ -434,10 +558,17 @@ export class TapePlayer {
       const before = s.onBeforeRender;
       const self = this;
       s.onBeforeRender = function (this: unknown, ...a: unknown[]) {
-        if (self.live && self.attached && self.lastSc) self.sceneState(self.lastSc, EMPTY);
+        if (self.attached) {
+          if (self.live && self.lastSc) self.sceneState(self.lastSc, EMPTY);
+          self.sweep();
+          if (a[2] === self.ctx.engine.camera) self.heatFor(a[2] as THREE.PerspectiveCamera);
+        }
         before.apply(this, a);
       };
     }
+    // the live game's own haze and picture-in-picture stay out: the tape brings the ones it recorded
+    HEAT_WORLD.held = true;
+    if (LIVE_PIP.r) LIVE_PIP.r.over = this.liveOver;
     // screen-space passes are made for the live game's camera and state: a replay is drawn without them
     const post = e.post as Any;
     if (post) {
@@ -472,7 +603,19 @@ export class TapePlayer {
       cam.far = s.cam[9];
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
+      for (const c of this.strangers) c.visible = true;
+      // the heat pass off, whoever carries it; a pass of ours leaves the engine
+      this.heatUni.fill(0);
+      try {
+        (e.post as HeatSink | null)?.setHeat?.(this.heatUni, 0, 0, 0, cam.aspect || 1);
+      } catch {
+        /* a post chain that is gone */
+      }
+      if (this.direct && e.post === this.direct) e.post = null;
+      HEAT_WORLD.held = false;
+      if (LIVE_PIP.r && LIVE_PIP.r.over === this.liveOver) LIVE_PIP.r.over = null;
     }
+    this.strangers = [];
     this.attached = false;
     this.live = false;
     this.saved = null;
@@ -516,25 +659,335 @@ export class TapePlayer {
     this.lastSc = null;
     this.marks = [];
     this.markAt = 0;
+    this.ahead = null;
+    this.sawEnd = false;
+    this.blended = false;
+    this.clocks.clear();
+    this.lightS.clear();
+    this.mot.fill(0);
+    this.prevCam = this.prevSub = this.prevSf = this.sf = this.vSf = null;
+    this.prevCams = {};
+    this.vCam = this.recCam;
+    this.vCams = this.recCams;
+    this.vSub = this.sub;
+    this.mounts = MOUNTS;
+    this.fracS = 0;
+    this.heat = null;
+    this.drawing = null;
+    this.pipDefs = [];
+    this.pipSeen.fill(-2);
+    this.pipReady.fill(false);
+  }
+
+  /** Everything gone for good (the feature unloads). */
+  dispose(): void {
+    this.close();
+    this.direct?.dispose();
+    this.direct = null;
+    this.pipR?.dispose();
+    this.pipR = null;
   }
 
   // ── playing ──
+  private applyRec(rec: TapeRecord): void {
+    const j = rec.json as TickJson;
+    this.apply(j, rec.bin);
+    if (j.e === 1) this.tick = j.i;
+  }
+
+  private finish(): void {
+    this.ended = true;
+    if (this.head && !this.head.ticks) this.head.ticks = this.tick + 1;
+  }
+
   /** Apply the tape up to `tick` (forward only). */
   async seek(tick: number): Promise<void> {
     const r = this.reader;
     if (!r) return;
     while (this.tick < tick && !this.ended) {
+      this.unblend();
+      const a = this.ahead;
+      if (a) {
+        // the tick that was read ahead for the in-between pictures
+        this.ahead = null;
+        for (const rec of a.recs) this.applyRec(rec);
+        continue;
+      }
+      if (this.sawEnd) {
+        this.finish();
+        break;
+      }
       const rec = await r.next();
       if (!rec || rec.kind === KIND_END) {
-        this.ended = true;
-        if (this.head && !this.head.ticks) this.head.ticks = this.tick + 1;
+        this.sawEnd = true;
+        this.finish();
         break;
       }
       if (rec.kind !== KIND_TICK) continue;
-      const j = rec.json as TickJson;
-      this.apply(j, rec.bin);
-      if (j.e === 1) this.tick = j.i;
+      this.applyRec(rec);
     }
+  }
+
+  /** Read the next tick without applying it (null = the tape ends here). */
+  private async peek(): Promise<Ahead | null> {
+    if (this.ahead) return this.ahead;
+    const r = this.reader;
+    if (!r || this.ended || this.sawEnd) return null;
+    const recs: TapeRecord[] = [];
+    for (;;) {
+      const rec = await r.next();
+      if (!rec || rec.kind === KIND_END) {
+        this.sawEnd = true;
+        break;
+      }
+      if (rec.kind !== KIND_TICK) continue;
+      recs.push(rec);
+      if ((rec.json as TickJson).e === 1) break;
+    }
+    if (this.reader !== r) return null; // closed while it was read
+    if (!recs.length) {
+      this.finish();
+      return null;
+    }
+    this.ahead = { recs, ready: false, same: true, mx: [], bufs: [], cells: [], lights: [], cam: null, cams: null, sub: null, sf: null };
+    return this.ahead;
+  }
+
+  /** What of the next tick can be blended with the current one (made once per tick, against the unblended state). */
+  private prepare(a: Ahead): void {
+    a.ready = true;
+    const T = this.tick;
+    for (const rec of a.recs) {
+      const j = rec.json as TickJson;
+      if (j.org && (j.org[0] !== this.org[0] || j.org[1] !== this.org[1])) a.same = false;
+      if (j.cam) a.cam = j.cam;
+      if (j.cams) a.cams = j.cams;
+      if (j.sub) a.sub = j.sub;
+      if (j.sf) a.sf = j.sf;
+    }
+    if (!a.same) return;
+    const mot = this.mot;
+    for (const rec of a.recs) {
+      const j = rec.json as TickJson;
+      const bin = rec.bin;
+      if (j.mx && j.mx.n > 0) {
+        const n = j.mx.n;
+        const ids = new Uint32Array(bin.buffer, bin.byteOffset + j.mx.off, n);
+        const next = new Float32Array(bin.buffer, bin.byteOffset + j.mx.off2, n * 16);
+        const base = new Float32Array(n * 16);
+        const how = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          const id = ids[i];
+          const o = this.objs.get(id);
+          if (!o || o.visible !== true || this.riders.has(id)) continue;
+          const e = o.matrixWorld.elements as number[];
+          const b = i * 16;
+          base.set(e, b);
+          const m = id * 4;
+          const had = m + 3 < mot.length && mot[m + 3] === T;
+          if (!continuous(had ? mot[m] : e[12], had ? mot[m + 1] : e[13], had ? mot[m + 2] : e[14], e[12], e[13], e[14], next[b + 12], next[b + 13], next[b + 14])) continue;
+          if (degenerate(e, 0) || degenerate(next, b)) continue;
+          how[i] = 1;
+        }
+        a.mx.push({ ids, next, base, how });
+      }
+      if (j.buf) for (const d of j.buf) {
+        if (d.a !== undefined || d.c <= 0) continue;
+        const p = this.bufs.get(d.id);
+        if (!p || !(p.inst || p.skin) || p.def.a !== 'Float32Array') continue;
+        const arr = p.arr as unknown as Float32Array;
+        const src = new Float32Array(bin.buffer, bin.byteOffset + d.off, d.c);
+        // whole matrices around the changed range
+        const i0 = Math.floor(d.s / 16);
+        const i1 = Math.min(Math.ceil((d.s + d.c) / 16), Math.floor(arr.length / 16));
+        const n = i1 - i0;
+        if (n <= 0 || n > 65536 || d.s + d.c > i1 * 16) continue;
+        const at = i0 * 16;
+        const base = arr.slice(at, i1 * 16);
+        const next = base.slice();
+        next.set(src, d.s - at);
+        if (p.skin) {
+          // bones: element by element; a body that was handed to someone else far away is not blended
+          let far = false;
+          for (let k = 0; k < n && !far; k++) {
+            const o = k * 16;
+            const dx = next[o + 12] - base[o + 12], dy = next[o + 13] - base[o + 13], dz = next[o + 14] - base[o + 14];
+            if (dx * dx + dy * dy + dz * dz > 9) far = true;
+          }
+          if (!far) a.bufs.push({ p, at, base, next, how: null });
+          continue;
+        }
+        const how = new Uint8Array(n);
+        const prev = p.prev !== null && p.pt === T && p.prev.length === arr.length ? p.prev : null;
+        let any = false;
+        for (let k = 0; k < n; k++) {
+          const o = k * 16;
+          let diff = false;
+          for (let e = 0; e < 16; e++) if (base[o + e] !== next[o + e]) {
+            diff = true;
+            break;
+          }
+          if (!diff) continue;
+          const q = at + o;
+          if (!continuous(prev ? prev[q + 12] : base[o + 12], prev ? prev[q + 13] : base[o + 13], prev ? prev[q + 14] : base[o + 14], base[o + 12], base[o + 13], base[o + 14], next[o + 12], next[o + 13], next[o + 14])) continue;
+          if (degenerate(base, o) || degenerate(next, o)) continue;
+          how[k] = 1;
+          any = true;
+        }
+        if (any) a.bufs.push({ p, at, base, next, how });
+      }
+      if (j.cell) for (const d of j.cell) {
+        if (typeof d.v !== 'number' || !this.clocks.has(d.id)) continue;
+        const c = this.cells.get(d.id);
+        const cur = c?.value;
+        // (a clock that ran on: not one that wrapped or was set)
+        if (c && typeof cur === 'number' && d.v > cur && d.v - cur < 0.25) a.cells.push({ c, a: cur, b: d.v });
+      }
+      if (j.li) for (const d of j.li) {
+        const l = this.lights.get(d.id);
+        const cur = this.lightS.get(d.id);
+        if (!l || !cur || cur[0] !== 1 || d.s[0] !== 1) continue;
+        const u = l.userData;
+        const had = u.tapeT === T;
+        if (!continuous(had ? u.tapeX : cur[5], had ? u.tapeY : cur[6], had ? u.tapeZ : cur[7], cur[5], cur[6], cur[7], d.s[5], d.s[6], d.s[7])) continue;
+        a.lights.push({ l, a: cur, b: d.s });
+      }
+    }
+  }
+
+  /** Draw what moves k (0..1) of the way to the next tick. unblend() puts the tick back. */
+  private applyBlend(a: Ahead, k: number): void {
+    this.blended = true;
+    for (const part of a.mx) {
+      const { ids, next, base, how } = part;
+      for (let i = 0; i < how.length; i++) {
+        if (how[i] !== 1) continue;
+        const o = this.objs.get(ids[i]);
+        if (o) blendMat(base, i * 16, next, i * 16, k, o.matrixWorld.elements as number[], 0);
+      }
+    }
+    for (const b of a.bufs) {
+      const arr = b.p.arr as unknown as Float32Array;
+      if (b.at + b.base.length > arr.length) continue;
+      if (b.how === null) for (let e = 0; e < b.base.length; e++) arr[b.at + e] = b.base[e] + (b.next[e] - b.base[e]) * k;
+      else for (let i = 0; i < b.how.length; i++) if (b.how[i] === 1) blendMat(b.base, i * 16, b.next, i * 16, k, arr, b.at + i * 16);
+      if (b.p.attr) b.p.attr.needsUpdate = true;
+      for (const h of b.p.hooks) h();
+    }
+    for (const c of a.cells) c.c.value = c.a + (c.b - c.a) * k;
+    for (const li of a.lights) this.lightAt(li.l, li.a, li.b, k);
+  }
+
+  /** The current tick again, exactly as recorded. */
+  private unblend(): void {
+    if (!this.blended) return;
+    this.blended = false;
+    const a = this.ahead;
+    if (!a) return;
+    for (const part of a.mx) {
+      const { ids, base, how } = part;
+      for (let i = 0; i < how.length; i++) {
+        if (how[i] !== 1) continue;
+        const o = this.objs.get(ids[i]);
+        if (o) (o.matrixWorld as THREE.Matrix4).fromArray(base, i * 16);
+      }
+    }
+    for (const b of a.bufs) {
+      const arr = b.p.arr as unknown as Float32Array;
+      if (b.at + b.base.length > arr.length) continue;
+      arr.set(b.base, b.at);
+      if (b.p.attr) b.p.attr.needsUpdate = true;
+      for (const h of b.p.hooks) h();
+    }
+    for (const c of a.cells) c.c.value = c.a;
+    for (const li of a.lights) this.lightAt(li.l, li.a, li.a, 0);
+  }
+
+  private lightAt(l: Any, a: number[], b: number[], k: number): void {
+    const x = a[5] + (b[5] - a[5]) * k, y = a[6] + (b[6] - a[6]) * k, z = a[7] + (b[7] - a[7]) * k;
+    l.position.set(x, y, z);
+    l.matrixWorld.makeTranslation(x, y, z);
+    if (l.target) {
+      const tx = a[8] + (b[8] - a[8]) * k, ty = a[9] + (b[9] - a[9]) * k, tz = a[10] + (b[10] - a[10]) * k;
+      l.target.position.set(tx, ty, tz);
+      l.target.matrixWorld.makeTranslation(tx, ty, tz);
+    }
+  }
+
+  /** What the cameras solve from: the tick as recorded (k = 0), or k of the way to the next one. */
+  private view(a: Ahead | null, k: number): void {
+    if (!a || !(k > 0) || !a.same) {
+      this.vCam = this.recCam;
+      this.vCams = this.recCams;
+      this.vSub = this.sub;
+      this.vSf = this.sf;
+      return;
+    }
+    this.vCam = a.cam ? mixPose(this.prevCam, this.recCam, a.cam, k, this.tmpCam) : this.recCam;
+    if (a.cams) {
+      const out = this.tmpCams;
+      for (const name in out) if (!(name in this.recCams)) delete out[name];
+      for (const name in this.recCams) {
+        const cur = this.recCams[name];
+        const next = a.cams[name];
+        out[name] = next ? mixPose(this.prevCams[name] ?? null, cur, next, k, (out[name] !== cur && out[name]) || []) : cur;
+      }
+      this.vCams = out;
+    } else this.vCams = this.recCams;
+    this.vSub = a.sub ? mixSub(this.prevSub, this.sub, a.sub, k, this.tmpSub) : this.sub;
+    this.vSf = this.sf && a.sf ? mixPose(this.prevSf, this.sf, a.sf, k, this.tmpSf) : this.sf;
+  }
+
+  /** The body of what the player controlled right now: px py pz qx qy qz qw (a tape without it: its place and heading). */
+  frameNow(): number[] {
+    if (this.vSf) return this.vSf;
+    const s = this.vSub;
+    const f = this.tmpFrame;
+    f[0] = s[0];
+    f[1] = s[1];
+    f[2] = s[2];
+    f[3] = 0;
+    f[4] = Math.sin((s[6] || 0) / 2);
+    f[5] = 0;
+    f[6] = Math.cos((s[6] || 0) / 2);
+    return f;
+  }
+
+  aspect(): number {
+    return this.ctx.engine.camera.aspect || 1;
+  }
+
+  /**
+   * The tape at second t: every tick up to it applied. With `blend`, a moment between two ticks is drawn between them:
+   * world matrices, instances, bones, lamps, shader clocks, the recorded cameras and the subject (60 fps from a
+   * 30-ticks-per-second tape, slow motion). Particles, vertex animation and textures step with the ticks.
+   */
+  async at(t: number, blend: boolean): Promise<number> {
+    const h = this.head;
+    if (!h || !this.reader) throw new Error(this.error ?? 'no replay file is open');
+    const x = Math.max(0, t / h.tickS);
+    let tick = Math.floor(x + 1e-4);
+    let k = x - tick;
+    if (k < 1e-3) k = 0;
+    if (h.ticks > 0 && tick >= h.ticks - 1) {
+      tick = h.ticks - 1;
+      k = 0;
+    }
+    await this.seek(tick);
+    if (!this.reader) return this.tick;
+    this.unblend();
+    let a: Ahead | null = null;
+    if (blend && this.smooth && k > 0 && this.tick === tick && !this.ended) {
+      a = await this.peek();
+      if (!this.reader) return this.tick;
+      if (a) {
+        if (!a.ready) this.prepare(a);
+        if (a.same) this.applyBlend(a, k);
+      }
+    }
+    this.fracS = a && a.same ? k * h.tickS : 0;
+    this.view(a, k);
+    return this.tick;
   }
 
   /**
@@ -543,13 +996,9 @@ export class TapePlayer {
    * (it differs from i when the render starts later in the tape).
    */
   async frame(i: number, fps: number, shot: ((name: string) => void) | null, out = i): Promise<number> {
-    const h = this.head;
-    if (!h || !this.reader) throw new Error(this.error ?? 'no replay file is open');
     const t = i / fps;
-    let tick = Math.round(t / h.tickS);
-    if (h.ticks > 0) tick = Math.min(h.ticks - 1, tick);
-    await this.seek(Math.max(0, tick));
-    if (!shot) return this.tick;
+    await this.at(t, shot !== null);
+    if (!shot || !this.reader) return this.tick;
     const e = this.ctx.engine;
     const cam = e.camera;
     const r = e.renderer;
@@ -559,11 +1008,12 @@ export class TapePlayer {
     let first = true;
     // Nothing of the frozen live game may reach the picture: its blast haze swaps in a post processor of its own
     // (fx/blast/HeatHaze), its picture-in-picture replaces engine.render (camera/pip). A replay is drawn by the
-    // engine's own render, through the bloom chain when this quality has one, else straight to the screen.
+    // engine's own render, through the bloom chain when this quality has one, else straight to the screen (through
+    // a heat pass of the tape's own while the tape has hot air: the same scene render, then the shimmer).
     const post = e.post;
     const chain = !!post && 'composer' in (post as object) && 'bloom' in (post as object);
     try {
-      if (!chain) e.post = null;
+      if (!chain) e.post = this.heat ? this.heatPass() : null;
       for (const c of this.cams) {
         if (!c.solve(this, t, dt)) continue;
         cam.position.copy(c.pos);
@@ -579,11 +1029,15 @@ export class TapePlayer {
         r.shadowMap.autoUpdate = first ? auto : false;
         if (first) r.shadowMap.needsUpdate = true;
         first = false;
+        this.drawing = c;
         Engine.prototype.render.call(e, 0);
+        // the take's picture-in-picture inset: over its own camera's picture (or where a camera asks: "… pip")
+        if (c.pip ?? c.kind === 'main') this.drawPip();
         this.drawn++;
         shot(c.name);
       }
     } finally {
+      this.drawing = null;
       e.post = post;
       r.shadowMap.autoUpdate = auto;
     }
@@ -597,14 +1051,124 @@ export class TapePlayer {
     const dt = Math.max(0, t - this.lastT);
     this.lastT = t;
     if (!c.solve(this, t, dt)) return false;
-    const cam = this.ctx.engine.camera;
+    const e = this.ctx.engine;
+    const cam = e.camera;
+    this.aimed.pos.copy(c.pos);
+    this.aimed.quat.copy(c.quat);
+    this.aimed.fov = c.fov;
     cam.position.copy(c.pos);
     cam.quaternion.copy(c.quat);
     cam.fov = c.fov;
+    cam.near = c.near;
     cam.updateProjectionMatrix();
     cam.updateMatrixWorld(true);
     this.ride(cam);
+    this.drawing = c;
+    // no bloom chain on this quality: the tape's hot air needs a pass of its own (env leaves a foreign pass alone)
+    if (this.heat && e.post === null) e.post = this.heatPass();
     return true;
+  }
+
+  // ── on top of the scene: the recorded heat shimmer and picture-in-picture ──
+  private heatPass(): HeatDirect | null {
+    if (this.direct) return this.direct;
+    try {
+      const e = this.ctx.engine;
+      this.direct = new HeatDirect(e.renderer, e.scene, e.camera);
+    } catch {
+      this.direct = null;
+    }
+    return this.direct;
+  }
+
+  /** Right before the main camera's scene render: this tick's hot air where THIS camera sees it → whoever carries the heat pass. */
+  private heatFor(cam: THREE.PerspectiveCamera): void {
+    const sink = this.ctx.engine.post as HeatSink | null;
+    if (!sink || typeof sink.setHeat !== 'function') return;
+    const h = this.heat;
+    const c = this.drawing;
+    let n = 0, chroma = 0, time = 0;
+    if (h && (!c || c.haze)) {
+      n = projectHeat(h, cam, this.heatUni);
+      time = h[1] + this.fracS;
+      // the lens split is the blast wave reaching the TAKE's camera: only its own picture has it
+      if (!c || c.kind === 'main') chroma = h[0];
+    }
+    try {
+      sink.setHeat(this.heatUni, n, chroma, time, cam.aspect || 1);
+    } catch {
+      /* a pass that is gone */
+    }
+  }
+
+  /** What the live game added to the scene after the replay took it over stays out of the picture. */
+  private sweep(): void {
+    const e = this.ctx.engine;
+    const ch = e.scene.children;
+    if (ch.length <= 2) return;
+    for (let i = 0; i < ch.length; i++) {
+      const c = ch[i];
+      if (c === this.root || c === e.camera || !c.visible) continue;
+      c.visible = false;
+      this.strangers.push(c);
+    }
+  }
+
+  /** The take's picture-in-picture views over the frame that was just drawn, re-rendered from their recorded cameras. */
+  private drawPip(): void {
+    const defs = this.pipDefs;
+    if (!defs.length) return;
+    let pr = this.pipR;
+    if (!pr) {
+      try {
+        pr = this.pipR = new PipRenderer(this.ctx);
+      } catch {
+        this.pipDefs = [];
+        return;
+      }
+    }
+    this.ctx.engine.renderer.getSize(_size);
+    const sw = _size.x, sh = _size.y;
+    let n = 0;
+    for (const d of defs) {
+      if (d.s > 3 || d.c.length < 8 || d.r.length < 4 || d.v.length < 8) continue;
+      let v = this.pipViews[n];
+      if (!v) {
+        v = this.pipViews[n] = {
+          slot: 0, cam: new THREE.PerspectiveCamera(40, 16 / 9, 0.3, 4000), rect: { x: 0, y: 0, w: 1, h: 1 }, refresh: true, weak: 0, alpha: 1, look: 1,
+          radius: 0, border: 0, color: new THREE.Color(1, 1, 1), flash: 0, far: 4000, scale: 1, ready: false,
+        };
+      }
+      v.slot = d.s < 0 ? 'main' : d.s;
+      v.cam.position.set(d.c[0], d.c[1], d.c[2]);
+      v.cam.quaternion.set(d.c[3], d.c[4], d.c[5], d.c[6]);
+      v.cam.fov = d.c[7];
+      v.rect.x = d.r[0] * sw;
+      v.rect.y = d.r[1] * sh;
+      v.rect.w = d.r[2] * sw;
+      v.rect.h = d.r[3] * sh;
+      v.weak = d.v[0];
+      v.alpha = d.v[1];
+      v.look = d.v[2];
+      v.radius = d.v[3] * sh;
+      v.border = d.v[4] * sh;
+      v.flash = d.v[5];
+      v.far = d.v[6] || 4000;
+      v.scale = d.v[7] || 1;
+      v.color.setRGB(d.k[0] ?? 1, d.k[1] ?? 1, d.k[2] ?? 1);
+      if (d.s >= 0) {
+        // its picture is renewed when the take renewed it (the feed's own cadence), once per tick
+        v.refresh = !this.pipReady[d.s] || (d.f === 1 && this.pipSeen[d.s] !== this.tick);
+        if (v.refresh) {
+          this.pipSeen[d.s] = this.tick;
+          this.pipReady[d.s] = true;
+        }
+        v.ready = true;
+      } else v.refresh = false;
+      pr.views[n++] = v;
+    }
+    pr.count = n;
+    if (n > 0 && !pr.drawOver(this.place, Math.max(0, this.tick) * (this.head?.tickS ?? 1 / 30) + this.fracS)) this.pipDefs = [];
   }
 
   /** Before a render: what rides on the camera goes to THIS camera; hooked materials get this tick's uniform values. */
@@ -645,6 +1209,7 @@ export class TapePlayer {
 
   // ── applying a record ──
   private apply(j: TickJson, bin: Uint8Array<ArrayBuffer>): void {
+    this.applying = j.i;
     if (j.str) for (const [id, s] of j.str) this.strs.set(id, s);
     if (j.tex) for (const d of j.tex) this.tex(d, bin);
     if (j.buf) for (const d of j.buf) this.buf(d, bin);
@@ -653,10 +1218,26 @@ export class TapePlayer {
     if (j.mat) for (const d of j.mat) this.mat(d, bin);
     if (j.obj) for (const d of j.obj) this.obj(d);
     if (j.ou) for (const d of j.ou) this.objUpdate(d);
-    if (j.cam) this.recCam = j.cam;
-    if (j.cams) this.recCams = j.cams;
-    else if (j.e === 1 && j.cam) this.recCams = {};
-    if (j.sub) this.sub = j.sub;
+    // (the poses of the tick before stay: a blend toward the next tick needs to know a move from a cut)
+    if (j.cam) {
+      this.prevCam = this.tick >= 0 ? this.recCam : null;
+      this.recCam = j.cam;
+    }
+    if (j.cams) {
+      this.prevCams = this.recCams;
+      this.recCams = j.cams;
+    } else if (j.e === 1 && j.cam) this.recCams = this.prevCams = {};
+    if (j.sub) {
+      this.prevSub = this.tick >= 0 ? this.sub : null;
+      this.sub = j.sub;
+    }
+    if (j.sf && j.sf.length >= 7) {
+      this.prevSf = this.sf;
+      this.sf = j.sf;
+    } else if (j.e === 1 && j.sub && !j.sf) this.sf = this.prevSf = null;
+    if (j.mt && j.mt.length >= 11) this.mounts = j.mt;
+    if (j.heat) this.heat = j.heat.length > 2 || j.heat[0] > 0.002 ? j.heat : null;
+    if (j.pip) this.pipDefs = j.pip;
     if (j.org) this.org = j.org;
     if (j.ride) for (const [id, mode] of j.ride) {
       const o = this.objs.get(id);
@@ -665,9 +1246,22 @@ export class TapePlayer {
     if (j.mx) {
       const ids = new Uint32Array(bin.buffer, bin.byteOffset + j.mx.off, j.mx.n);
       const f = new Float32Array(bin.buffer, bin.byteOffset + j.mx.off2, j.mx.n * 16);
+      let mot = this.mot;
       for (let i = 0; i < ids.length; i++) {
         const o = this.objs.get(ids[i]);
         if (!o) continue;
+        // where it was a tick ago, for the in-between pictures (is its next move its own motion, or a jump?)
+        const m = ids[i] * 4;
+        if (m + 3 >= mot.length) {
+          const grown = new Float32Array(Math.max(mot.length * 2, m + 4096));
+          grown.set(mot);
+          mot = this.mot = grown;
+        }
+        const was = o.matrixWorld.elements as number[];
+        mot[m] = was[12];
+        mot[m + 1] = was[13];
+        mot[m + 2] = was[14];
+        mot[m + 3] = j.i;
         (o.matrixWorld as THREE.Matrix4).fromArray(f, i * 16);
         const rd = this.riders.get(ids[i]);
         if (rd) {
@@ -841,21 +1435,34 @@ export class TapePlayer {
           if (d.gt !== undefined) attr.gpuType = d.gt;
         }
       }
+      const inst = !d.raw && !d.il && d.sz === 16 && d.a === 'Float32Array';
       if (p) {
         // the same buffer with a new array: everything that uses it is bound again
         p.def = d;
         p.arr = arr;
         p.attr = attr;
+        p.inst = inst;
+        p.prev = null;
+        p.pc = 0;
         for (const g of p.geos) {
           const gd = this.geoDefs.get(g);
           if (gd) this.geoAttrs(gd);
         }
         for (const o of p.objs) this.instAttrs(o);
         for (const h of p.hooks) h();
-      } else this.bufs.set(d.id, (p = { def: d, arr, attr, geos: new Set(), objs: new Set(), hooks: [] }));
+      } else this.bufs.set(d.id, (p = { def: d, arr, attr, geos: new Set(), objs: new Set(), hooks: [], inst, skin: false, prev: null, ps: 0, pc: 0, pt: -1 }));
       return;
     }
     if (!p) return;
+    if (p.inst && p.objs.size > 0) {
+      // instance matrices: keep what they were a tick ago (only the ranges that change are copied)
+      const arr = p.arr as unknown as Float32Array;
+      if (!p.prev || p.prev.length !== arr.length) p.prev = new Float32Array(arr);
+      else if (p.pc > 0) p.prev.set(arr.subarray(p.ps, p.ps + p.pc), p.ps);
+      p.ps = d.s;
+      p.pc = Math.max(0, Math.min(d.c, arr.length - d.s));
+      p.pt = this.applying;
+    }
     p.arr.set(arrOf(p.def.a!, bin, d.off, d.c, false), d.s);
     if (p.attr) p.attr.needsUpdate = true;
     for (const h of p.hooks) h();
@@ -924,6 +1531,7 @@ export class TapePlayer {
         const ck = this.strs.get(d.sh.ck) ?? '';
         const h: HookP = { priv: {}, feed: {} };
         for (const name in d.sh.x) {
+          if (CLOCK.test(name)) this.clocks.add(d.sh.x[name]);
           h.priv[name] = { value: null };
           h.feed[name] = this.cell(d.sh.x[name]);
           h.priv[name].value = h.feed[name].value;
@@ -944,6 +1552,7 @@ export class TapePlayer {
     if (d.u) {
       const h = this.hooks.get(d.id);
       for (const name in d.u) {
+        if (CLOCK.test(name)) this.clocks.add(d.u[name]);
         const c = this.cell(d.u[name]);
         if (m.isShaderMaterial) m.uniforms[name] = c;
         else if (h) {
@@ -1057,6 +1666,7 @@ export class TapePlayer {
     o.bind(sk, new THREE.Matrix4().fromArray(d.sk.bm));
     o.bindMatrixInverse.fromArray(d.sk.bi);
     o.bindMode = d.sk.mode;
+    p.skin = true;
     p.hooks.push(() => {
       // (three pads the bone array when it makes the bone texture: copy, never swap)
       const dst = sk.boneMatrices as Float32Array;
@@ -1143,6 +1753,15 @@ export class TapePlayer {
     }
     const s = d.s;
     const a = l as Any;
+    const old = this.lightS.get(d.id);
+    if (old) {
+      // where it was a tick ago (pooled lamps jump from post to post: that is not blended)
+      a.userData.tapeX = old[5];
+      a.userData.tapeY = old[6];
+      a.userData.tapeZ = old[7];
+      a.userData.tapeT = this.applying;
+    }
+    this.lightS.set(d.id, s);
     a.visible = s[0] === 1;
     a.color.setRGB(s[1], s[2], s[3]);
     a.intensity = s[4];

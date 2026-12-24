@@ -159,6 +159,36 @@ export interface TickJson {
   /** What the player controlled: x y z vx vy vz yaw (local), and the floating origin's offset x, z. */
   sub?: number[];
   org?: [number, number];
+  /** FR-0031-b · the frame of what the player controlled (its body, not its heading): px py pz qx qy qz qw (local). */
+  sf?: number[];
+  /**
+   * FR-0031-b · camera mounts in that frame, written when they change: cockpit eye x y z · wing camera x y z · the point
+   * the wing camera looks at x y z · cockpit lens · wing lens (degrees, designed for 16:9).
+   */
+  mt?: number[];
+  /**
+   * FR-0031-b · hot air over blasts, before any camera: chroma (the lens split of a blast wave), the fx clock, then per
+   * source x y z (local) · radius (m) · weight (< 0 = a shock ring of that strength). [0, t] = it ended.
+   */
+  heat?: number[];
+  /** FR-0031-b · the picture-in-picture views the take's frame showed ([] = they ended). */
+  pip?: PipDef[];
+}
+
+/** One picture-in-picture view of a tick (the live feeds' inset, the multicam wall's quadrants). */
+export interface PipDef {
+  /** Render slot 0..3, -1 = a copy of the main frame. */
+  s: number;
+  /** Its camera: px py pz qx qy qz qw fov (local). */
+  c: number[];
+  /** Rectangle as fractions of the take's frame: x y w h (origin top-left). */
+  r: number[];
+  /** weak · alpha · look · radius · border (fractions of the frame height) · flash · far (m) · render scale. */
+  v: number[];
+  /** Border colour (linear). */
+  k: number[];
+  /** The take refreshed this view's picture on this tick (0 = it held the last one). */
+  f: 0 | 1;
 }
 
 export interface TapeHead {
