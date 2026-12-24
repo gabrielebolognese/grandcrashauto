@@ -12,6 +12,10 @@ export interface IFireSpread {
   extinguish(pos: THREE.Vector3, radius: number): void;
   /** Fire intensity 0..1 at a LOCAL point (0 = not burning). */
   at(x: number, z: number): number;
+  /** FR-0021: the 16 m cell at an ABSOLUTE point lies under lava: its burn scar goes, and none is drawn there later. */
+  bury?(ax: number, az: number): void;
+  /** Forget every buried cell (the lava is gone). */
+  unbury?(): void;
   readonly stats: { burning: number; burnt: number; clusters: number; whirls: number };
 }
 

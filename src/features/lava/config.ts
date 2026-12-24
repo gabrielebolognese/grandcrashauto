@@ -16,6 +16,10 @@ export const LAVA = defineFeatureConfig('lava', {
   rowSpacing: 7,
   /** Fresh lava thickness at the centre line (m; edges thinner). */
   thick: 1.1,
+  /** FR-0021: a bump between two vertices (a road embankment) lifts the ribbon over it by at most this (m)… */
+  drapeMax: 2.5,
+  /** …for fronts within this many m of the camera. */
+  drapeNear: 3000,
   /** Simulation tick (s, game time). */
   tick: 0.1,
   maxSources: 4,

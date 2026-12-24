@@ -13,11 +13,12 @@ import type { GameContext } from '../../game/contracts';
  * the shared row so no seam opens). At most `maxChunks` chunks: the oldest goes first.
  */
 
-const ACROSS = 5;
+/** Vertices across the flow (LavaMesh uses the same rows). FR-0021: 5 left up to 36 m between two of them. */
+export const ACROSS = 9;
 const QUADS = ACROSS - 1;
 const IPR = QUADS * 6;
-/** 8192 rows × 5 vertices = 40 960 < 65 536: Uint16 indices. */
-const MAX_ROWS = 8192;
+/** 7200 rows × 9 vertices = 64 800 < 65 536: Uint16 indices. */
+const MAX_ROWS = 7200;
 const COLD_BIRTH = -1e6;
 
 export class LavaChunk {

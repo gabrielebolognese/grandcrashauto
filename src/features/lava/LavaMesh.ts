@@ -3,12 +3,12 @@ import { addUpdateRange } from '../../core/nogc';
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
 import { warmMaterials } from '../../core/warm';
 import type { GameContext } from '../../game/contracts';
-import { LavaChunks } from './LavaChunks';
+import { ACROSS, LavaChunks } from './LavaChunks';
 import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terrain/horizon';
 
 /**
- * E07 · the lava ribbons: ONE preallocated dynamic mesh for every lobe of every source. A ring of rows (5 vertices
- * across the flow each); a row links to the row behind it (same lobe), its 4 quads are written with the row. When the
+ * E07 · the lava ribbons: ONE preallocated dynamic mesh for every lobe of every source. A ring of rows (ACROSS vertices
+ * across the flow each); a row links to the row behind it (same lobe), its quads are written with the row. When the
  * ring wraps, the oldest row is recycled and the row that hung on it is cut loose (its quads go degenerate).
  * Per-vertex `aLava` = (side −1..1, birth time on the lava clock, tag = generation·4 + source slot): the shader ages
  * every row on its own (fresh = bright orange-yellow, crust plates with glowing cracks after ~8 s, black basalt after
@@ -21,7 +21,7 @@ import { FAR_SQUASH_PARS, HAZE_AMOUNT_PARS, HORIZON_UNIFORMS } from '../../terra
  * recycles the slot. The merge pass also rebuilds the hot rows' bounding box (cheap early-out for `hotAt`).
  */
 
-export const ACROSS = 5;
+export { ACROSS };
 const QUADS = ACROSS - 1;
 const IPR = QUADS * 6; // indices per row
 /** Per-row CPU record: ax, az, dx, dz, hw, birth, tag, y. */
@@ -289,6 +289,14 @@ export class LavaMesh {
     }
     addUpdateRange(this.idx, o, IPR);
     this.idx.needsUpdate = true;
+  }
+
+  /** Vertex j of row r (LOCAL). */
+  vertex(r: number, j: number, out: THREE.Vector3): THREE.Vector3 {
+    const P = this.pos.array as Float32Array;
+    const o = (r * ACROSS + j) * 3;
+    const mp = this.mesh.position;
+    return out.set(P[o] + mp.x, P[o + 1] + mp.y, P[o + 2] + mp.z);
   }
 
   /**

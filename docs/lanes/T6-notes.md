@@ -1768,3 +1768,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - `Log.ts`: bomb events (`Pending.bomb`) never merge with other blasts; `blast` (source `weapons.filming.bomb`) makes the event, `bombLanded`
   fills it; `targets[]`, `count` and `counts` are computed from the final events in `end()`. A spawned batch keys its subject by batch, not first thing.
 - `film.mjs` recorder v7 writes `targets` + a "bombs:" line. Checked by replaying the round-3 pattern through Log + Bombs in Node (stub ctx), not in the game.
+
+## IN-my1cm2s234 / FR-0021 (stuck fireball, shards in the lava, 2026-12-24)
+- "Fireball" = E05 landslide dust (a `bridge unzip` pier blast at the island cliff released a slide 2.4 s before frame 0). `AshPuffs`
+  (shared by eruption + slides) premultiplied BEFORE `<tonemapping_fragment>` / `<colorspace_fragment>`: encode(col·a)/a > 1, so stacked
+  puffs saturate wherever there is no bloom target (low / medium). Rule: tone map + encode first, `rgb *= a` LAST (as FireballMesh).
+- `slide auto off` (`SlidesSystem.auto`, session only): onHit / quake release nothing.
+- "Shards" = the E07 lava ribbon poking out of the road embankment and of D05 scar quads. `ACROSS` 5 → 9 (lives in LavaChunks.ts, MAX_ROWS 7200
+  for Uint16), `writeHead` lifts vertices over bumps between them / between rows (`drapeMax`, `drapeNear`), `ctx.fire.bury(ax, az)` (ABSOLUTE)
+  drops the scar of a cell under lava and keeps later ones away; `unbury()` on `lava clear` / restore.
+- Not seen on screen (build rule): diagnosis from the channel's takes at full resolution, code reading, a Node check of both formulas.

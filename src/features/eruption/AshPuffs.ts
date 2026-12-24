@@ -124,9 +124,12 @@ void main() {
   // volcanic lightning inside the cloud
   col += uFlashCol * vFlash * (0.55 + 0.45 * n);
   col = mix(col, uFogColor * uWHaze.z, hz * (1.0 - 0.5 * min(1.0, vHeat + vFlash)));
-  gl_FragColor = vec4(col * a, a);
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  // T6 hook (FR-0021): premultiply LAST. Encoding col * a brightens thin layers, and without bloom (low / medium draw
+  // straight to the screen) stacked landslide dust saturated into a glowing "fireball".
+  gl_FragColor.rgb *= a;
 }`;
 
 const _sun = new THREE.Vector3();

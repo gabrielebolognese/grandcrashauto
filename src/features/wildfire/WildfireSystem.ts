@@ -5,7 +5,7 @@ import type { GameContext } from '../../game/contracts';
 import type { FeatureSystem } from '../../game/features';
 import type { DamageInput, DestructibleHandle, DestructibleKind } from '../damage/types';
 import { WILDFIRE } from './config';
-import { CELL, F_DOUSED, FireGrid, HALF, S_BURNING, S_BURNT, S_FREE, S_FRESH, type StepEnv } from './FireGrid';
+import { CELL, F_DOUSED, FireGrid, HALF, keyOf, S_BURNING, S_BURNT, S_FREE, S_FRESH, type StepEnv } from './FireGrid';
 import { FireWhirl, type WhirlHost } from './FireWhirl';
 import { FlameMesh } from './FlameMesh';
 import { K_BUILDING, K_FOREST } from './fuel';
@@ -102,7 +102,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     const scars = this.scars;
     this.grid.onBurnt = (i) => {
       const k = this.grid.kind[i];
-      if (k !== K_BUILDING) scars.add(i);
+      if (k !== K_BUILDING && !this.buried.has(keyOf(this.grid.ix[i], this.grid.iz[i]))) scars.add(i);
       // now and then a charred tree comes down in the burnt stand
       if (k === K_FOREST && Math.random() < 0.15 && this.fellN < this.fellQ.length) this.fellQ[this.fellN++] = i;
     };
@@ -168,6 +168,23 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
     const o = this.ctx.origin.offset;
     const i = this.grid.find(Math.floor((x + o.x) / CELL), Math.floor((z + o.z) / CELL));
     return i >= 0 && this.grid.state[i] === S_BURNING ? this.grid.inten[i] : 0;
+  }
+
+  /** FR-0021: cells under lava (grid keys). A scar quad spans 20 m between its corners: it hung over the lava in every dip. */
+  private readonly buried = new Set<number>();
+
+  bury(ax: number, az: number): void {
+    const ix = Math.floor(ax / CELL), iz = Math.floor(az / CELL);
+    const key = keyOf(ix, iz);
+    if (this.buried.has(key)) return;
+    if (this.buried.size >= 40000) this.buried.clear();
+    this.buried.add(key);
+    const i = this.grid.find(ix, iz);
+    if (i >= 0) this.scars?.remove(i);
+  }
+
+  unbury(): void {
+    this.buried.clear();
   }
 
   // ─────────────────────────────── ignition / extinguish ───────────────────────────────
@@ -759,6 +776,7 @@ export class WildfireSystem implements FeatureSystem, IFireSpread, WhirlHost {
   // ─────────────────────────────── restore ───────────────────────────────
 
   clearAll(): void {
+    this.buried.clear();
     this.scars?.clear();
     this.grid.clear();
     this.flames?.clear();

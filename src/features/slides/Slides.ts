@@ -301,8 +301,11 @@ export class SlidesSystem implements FeatureSystem, SlidesApi {
 
   // ─────────────────────────────── triggers ───────────────────────────────
 
+  /** FR-0021 `slide auto off`: blasts, crashes and quakes release nothing (commands still do). Session only. */
+  auto = true;
+
   private onHit(i: Readonly<DamageInput>, surface: 'ground' | 'water' | 'air'): void {
-    if (surface !== 'ground') return;
+    if (!this.auto || surface !== 'ground') return;
     const src = i.source ?? '';
     if (src.startsWith('slides')) return;
     const r = i.radius;
@@ -360,7 +363,7 @@ export class SlidesSystem implements FeatureSystem, SlidesApi {
 
   /** Quakes / volcanic unrest: a 15 % roll per steep slope within reach (≤ 2 slides, one roll per 4 s). */
   private quake(posLocal: THREE.Vector3, reach: number): void {
-    if (this.time - this.lastQuake < 4) return;
+    if (!this.auto || this.time - this.lastQuake < 4) return;
     this.lastQuake = this.time;
     const off = this.ctx.origin.offset;
     const cx = posLocal.x + off.x, cz = posLocal.z + off.z;

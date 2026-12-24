@@ -13,7 +13,7 @@ export const SLIDE_DOC =
   '80 m/s; rock: boulders the size of vans bounce down (real ones near you) under brown dust. The front crushes trees, chalets, ' +
   'people and carries cars; it stops in a 2–8 m deposit that buries the road (and your car: hold throttle to dig out, R frees you). ' +
   '"face" = the whole face: 3–5 slides chaining along the ridge. X Z are ABSOLUTE. · slide try (a car below a snow face, face release in 6 s) · ' +
-  'slide status ({active:[{kind, speed, distM, width}], deposits}) · slide off (end every slide; deposits stay until God → World → Restore)';
+  'slide auto on|off (off: blasts, crashes and quakes release none, for a clean film) · slide status ({active:[{kind, speed, distM, width}], deposits}) · slide off (end every slide; deposits stay until God → World → Restore)';
 
 const num = (s: string | undefined): number => (s === undefined ? NaN : parseFloat(s));
 const _d = new THREE.Vector3();
@@ -87,6 +87,11 @@ export function slideCommand(sys: SlidesSystem | null, w: string[], raw: string,
   if (a0 === 'off' || a0 === 'stop' || a0 === 'clear' || a0 === 'end') {
     const n = sys.stopAll();
     return n ? `${n} slide${n > 1 ? 's' : ''} ended (deposits stay until God → World → Restore)` : 'no slide running';
+  }
+  if (a0 === 'auto') {
+    if (w[1] === 'on' || w[1] === 'off') sys.auto = w[1] === 'on';
+    else if (w[1]) return 'error: slide auto on | off';
+    return sys.auto ? 'slide auto on: blasts, crashes and quakes on steep slopes release slides' : 'slide auto off: only your own slide commands release slides';
   }
   const first = raw.trim().toLowerCase().split(/\s+/)[0] ?? '';
   let kind: SlideKind | null = w.includes('snow') || w.includes('avalanche') ? 'snow' : w.includes('rock') || w.includes('landslide') ? 'rock' : null;

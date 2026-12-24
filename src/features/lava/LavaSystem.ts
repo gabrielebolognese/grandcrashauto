@@ -114,6 +114,10 @@ const _lv = new THREE.Vector3();
 const _bv = { x: 0, y: 0, z: 0 };
 const _wi: WaterInfo = { level: NaN, depth: 0, kind: 'none', flowX: 0, flowZ: 0, bodyId: '', ground: 0 };
 const _ys = new Float64Array(ACROSS);
+/** writeHead: ground under each vertex, and the lift a bump next to it asks for. */
+const _gs = new Float64Array(ACROSS);
+const _up = new Float64Array(ACROSS);
+const _w = new THREE.Vector3();
 const rr = (a: number, b: number): number => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 
@@ -318,6 +322,7 @@ export class LavaSystem implements FeatureSystem {
     for (const e of this.entries) e.on = false;
     for (let i = 0; i < 4; i++) this.mesh?.fed[i].set(0, -1);
     this.mesh?.clear();
+    this.ctx.fire?.unbury?.();
     this.shimmer?.clear();
     this.drops.clear();
     this.nNear = 0;
@@ -422,6 +427,7 @@ export class LavaSystem implements FeatureSystem {
     if (!L.on) return;
     L.state = 2;
     L.on = false;
+    this.bury(L);
     if (L.entry) L.entry.idle = Math.max(L.entry.idle, 0.01);
     _p.set(L.ax - this.ctx.origin.offset.x, L.y, L.az - this.ctx.origin.offset.z);
     this.ctx.events.emit('lavaFront', { position: _p, state: 'stopped' });
@@ -538,12 +544,37 @@ export class LavaSystem implements FeatureSystem {
     const px = -L.dz, pz = L.dx;
     const thick = LAVA.thick;
     const e = L.entry;
+    const floor = e ? e.level + 0.25 : -Infinity;
+    const off = this.ctx.origin.offset;
+    const cam = this.ctx.engine.camera.position;
+    const cx = L.ax - off.x - cam.x, cz = L.az - off.z - cam.z;
+    const fine = cx * cx + cz * cz < LAVA.drapeNear * LAVA.drapeNear;
     for (let j = 0; j < ACROSS; j++) {
       const s = (j / (ACROSS - 1)) * 2 - 1;
-      const x = L.ax + px * s * hw, z = L.az + pz * s * hw;
-      let g = this.ground(x, z);
-      if (e && g < e.level + 0.25) g = e.level + 0.25;
-      _ys[j] = g + thick * (1 - s * s * 0.7) + 0.15;
+      _gs[j] = Math.max(floor, this.ground(L.ax + px * s * hw, L.az + pz * s * hw));
+      _up[j] = 0;
+    }
+    // FR-0021: ground that bulges between two vertices (a road embankment) hid the lava but for a few sharp slivers
+    if (fine) {
+      for (let j = 0; j < ACROSS - 1; j++) {
+        const s = ((j + 0.5) / (ACROSS - 1)) * 2 - 1;
+        const sag = this.ground(L.ax + px * s * hw, L.az + pz * s * hw) - (_gs[j] + _gs[j + 1]) * 0.5;
+        if (sag > _up[j]) _up[j] = sag;
+        if (sag > _up[j + 1]) _up[j + 1] = sag;
+      }
+    }
+    // …and between this row and the one behind it
+    const back = fine && L.prevRow >= 0 && M.owner[L.prevRow] === L.uid ? L.prevRow : -1;
+    for (let j = 0; j < ACROSS; j++) {
+      const s = (j / (ACROSS - 1)) * 2 - 1;
+      let y = _gs[j] + thick * (1 - s * s * 0.7) + 0.15 + Math.min(LAVA.drapeMax, _up[j]);
+      if (back >= 0) {
+        M.vertex(back, j, _w);
+        const g = this.ground((L.ax + px * s * hw + _w.x + off.x) * 0.5, (L.az + pz * s * hw + _w.z + off.z) * 0.5);
+        const need = 2 * (g + 0.25) - _w.y - y;
+        if (need > 0) y += Math.min(LAVA.drapeMax, need);
+      }
+      _ys[j] = y;
     }
     const s = L.src;
     M.write(L.headRow, L.ax, L.az, L.dx, L.dz, hw, _ys, M.uLavaT.value, s.gen * 4 + s.slot);
@@ -561,12 +592,25 @@ export class LavaSystem implements FeatureSystem {
     this.writeHead(L);
     const dx = L.ax - L.rowAx, dz = L.az - L.rowAz;
     if (dx * dx + dz * dz >= LAVA.rowSpacing * LAVA.rowSpacing) {
+      this.bury(L);
       L.prevRow = L.headRow;
       L.rowAx = L.ax;
       L.rowAz = L.az;
       L.headRow = M.alloc(L.uid);
       M.link(L.headRow, L.prevRow);
       this.writeHead(L);
+    }
+  }
+
+  /** FR-0021: the burnt ground under the head row is under lava now: D05 draws no scar there (it covered the lava). */
+  private bury(L: Lobe): void {
+    const F = this.ctx.fire;
+    if (!F?.bury) return;
+    const hw = L.w * 0.5 * 0.85;
+    const n = Math.max(1, Math.ceil(hw / 4));
+    for (let i = -n; i <= n; i++) {
+      const s = (i / n) * hw;
+      F.bury(L.ax - L.dz * s, L.az + L.dx * s);
     }
   }
 

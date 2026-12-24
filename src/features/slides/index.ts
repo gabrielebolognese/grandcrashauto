@@ -100,6 +100,14 @@ god('landslide', 'Landslide at the crosshair', '🪨', 'slide crosshair rock', '
 god('face', 'FACE RELEASE (the whole mountainside)', '⛰️', 'slide crosshair face');
 god('try', 'Try it: outrun an avalanche', '🚗', 'slide try snow');
 god('off', 'End slides', '🏳️', 'slide off');
+registerGodItem({
+  id: 'slides.auto', tab: 'chaos', section: 'Avalanches & landslides', label: 'Blasts & quakes release slides', icon: '💥', feature: 'slides', kind: 'toggle',
+  get: () => sys?.auto ?? true,
+  set: (v) => {
+    if (sys) sys.auto = !!v;
+  },
+  command: 'slide auto off',
+});
 
 // ── F06 chaos catalogue (Wild+): a slope near you lets go ──
 const _sl: SlopeOut = { gx: 0, gz: 0, deg: 0, h: 0 };
@@ -187,7 +195,7 @@ registerChaosEvent({
 registerAgentCommand('slide', (w, raw, ctx) => slideCommand(sys, w, raw, ctx), SLIDE_DOC, { feature: 'slides', aliases: ['slides', 'avalanche', 'landslide'] });
 registerAgentState('slides', () => {
   const s = sys?.status();
-  return s ? { active: s.active, deposits: s.deposits, bodies: s.bodies, buried: s.buried } : null;
+  return s ? { active: s.active, deposits: s.deposits, bodies: s.bodies, buried: s.buried, auto: sys?.auto ?? true } : null;
 });
 
 registerCodex({

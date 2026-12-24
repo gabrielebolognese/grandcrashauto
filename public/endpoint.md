@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1248 · 2026-12-24
+Endpoint version: 1249 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3871,10 +3871,12 @@ Commands:
   below it facing the slope and releases the whole face 6 s later. Turn around and floor it.
 - `slide status` → `{active:[{id, kind, phase, speed, distM, width, x, z}], deposits, bodies, blocks, puffs, buried, pending}`.
 - `slide off` — ends every slide (deposits stay).
+- `slide auto off` · `slide auto on` — off: blasts, crashes, quakes and falling bridges release no slide by themselves (your own
+  `slide …` commands still do), so no dust cloud stands on a cliff behind your shot. Until you reload; on by default.
 - Aliases: `slides`, `avalanche` (= snow), `landslide` (= rock). Spawnables `slides.avalanche`, `slides.landslide`
   (`spawn slides.avalanche`), chaos event `chaos event avalanche [snow|rock|face]` (Wild+).
 
-State: `gca.json().features.slides = { active, deposits, bodies, buried }`. Event `slide { phase: crack | release |
+State: `gca.json().features.slides = { active, deposits, bodies, buried, auto }`. Event `slide { phase: crack | release |
 stop, kind: snow | rock, position, width }`.
 
 Filmable scene: `slide try snow; wait 8; cam director; wait 25` — the face lets go above your car; or from the air:
@@ -3937,6 +3939,8 @@ water it explodes into steam and builds new land.
 - **Look**: fresh lava is a bright churning orange-yellow skin (blooms on High), after ~8 s black crust plates with
   glowing cracks form, after ~90 s it is cold blue-black basalt. Lobed, toed edges. A cliff makes a glowing
   **lavafall** with spray. **Heat shimmer** wobbles up off the fresh lava (warm wavy haze, stronger at night).
+- **Over roads and dips**: the flow lies on top of road embankments and bumps, and the black burn scars of its own fires are not
+  drawn where lava lies (FR-0021).
 - **Basalt stays**: cooled lava (~2 min) merges into static basalt fields, one per source, that stay for the whole
   session (only God → World → Restore or `lava clear` removes them), so long flows never fade at their far end.
 - **Burns**: along the front D01 'lava' every 0.5 s (parked / traffic cars burn and burst, buildings catch fire from
@@ -5648,6 +5652,35 @@ After that a block breaks and the burst goes on as before (`dam break`).
 Filmable scene, `--local --strict --vertical --fast-preroll --preroll 7 --seconds 25` (1, then 10, then 50):
 ```
 director off; autoslowmo off; day; weather clear; wait 2; dam go; wait loaded 2000; brake 2; dam view; wait 3; dam hit 1; wait 4; dam expect standing; dam hit 10; wait 6; dam expect stage 2; dam view wide; dam hit 50 over 6; wait 10
+```
+
+### FR-0021 · No stuck fireball, no shards in the lava
+
+**Two picture faults fixed. Both fixes are always on; your scenes stay as they are.**
+
+| What you saw | What it was | Now |
+|---|---|---|
+| a glowing fireball standing at the edge of the frame for the whole shot (a causeway collapsing against an island cliff) | the dust of a landslide: the falling bridge blew up the cliff foot and the rock face came down. On low / medium quality the overlapping dust clouds were drawn far too bright | brown dust that drifts off and fades in 10–25 s, the same on every quality. Ash columns, pyroclastic flows and steam use the same clouds: a little darker and softer on low / medium |
+| pale jagged shards standing in the road where lava crosses it | the lava itself: it sank into the road embankment and under the black burn marks of its own fires, only sharp corners stuck out | the lava lies over the road as one closed, crusted flow |
+
+New command, for a clean cliff behind a blast or a collapse:
+
+| Command | Effect |
+|---|---|
+| `slide auto off` | blasts, crashes, quakes and falling bridges release no landslide or avalanche: no dust at all. Your own `slide …` commands still work |
+| `slide auto on` | back to normal (the default, also after a reload) |
+
+God menu: Chaos → Avalanches & landslides → Blasts & quakes release slides. In a script: `gca.json().features.slides.auto`.
+
+Filmable scenes, `--local --strict --vertical --fast-preroll`:
+
+The bridge falls and nothing burns on the island (`--preroll 25 --seconds 13`):
+```
+cleanup; director off; autoslowmo off; slide auto off; traffic density off; cars off; day; weather clear; drive road causeway speed 26; wait 4; gas 1.5; wait 4; gas 1.5; wait 4; brake 3; wait 3; freecam at 15977 78 10794 look 15940 4 10580 fov 60 snap; photo time 1; wait 1; bridge unzip; wait 9; freecam move back 60 up 30 over 24; wait 14
+```
+Lava cuts the road (`--preroll 25 --seconds 9`):
+```
+cleanup; director off; autoslowmo off; traffic density off; cars off; time 18:00; weather clear; teleport at 2600 -2600; wait 4; drive road country north speed 16; wait 9; brake 3; wait 4; freecam at ahead 15 up 22 look ahead 68 up 0 fov 60 snap; lava 2465 -2739 3 120; lava 2479 -2746 3 120; lava 2495 -2754 3 120; wait 4; lava stop now; wait 14
 ```
 
 ### G01 · God menu
@@ -16527,6 +16560,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1249 · 2026-12-24:** Landslide dust no longer glows like a stuck fireball on low / medium quality, and lava crossing a road is one closed flow instead of pale jagged shards. New: `slide auto off` (Chaos → Avalanches & landslides) keeps blasts and falling bridges from releasing landslides; try `lava crosshair 2 90` on a road.
 
 - **v1248 · 2026-12-24:** FR-0020: a dam now shows soot, cracks, falling chunks and water leaks before it breaks. Try: dam go; wait 6; dam view; dam hit 1; wait 3; dam hit 10 (or Tab > World > Dams > Ten shells into the dam). dam stage 0..4 sets a look, dam strength 4 makes it hold longer, dam expect checks a take.
 
