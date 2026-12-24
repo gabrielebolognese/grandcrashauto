@@ -45,6 +45,13 @@ export interface SceneTapeApi {
   camNames(): string[];
   /** Replay: film frame i at `fps`, drawn once per camera; shot(name) while its picture is on the canvas. */
   frame(i: number, fps: number, shot: ((name: string) => void) | null, out?: number): Promise<number>;
+  /**
+   * FR-0031-c · Replay: a render with its own timing (film.mjs --slow): film frame n shows tape second list[n]
+   * (rising; slow motion = small steps, drawn between the ticks). The cameras keep the film's clock. null = off.
+   */
+  warp(list: number[] | null): number;
+  /** FR-0031-c · Replay: what is drawn between two ticks: on (everything that moves) · rigid (bodies, crowds, lamps, cameras: no particle places) · off. */
+  smooth(mode: string): string;
   /** Replay: points of the take's event log ({ f: film frame, x, y, z ABSOLUTE }) to find in every camera's frame · where they were. */
   marks(list: { f: number; x: number; y: number; z: number }[]): number;
   marked(): { f: number; at: Record<string, [number, number] | null> }[];
@@ -187,6 +194,17 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
 
   frame(i: number, fps: number, shot: ((name: string) => void) | null, out = i): Promise<number> {
     return this.player.frame(i, fps, shot, out);
+  }
+
+  warp(list: number[] | null): number {
+    return this.player.setWarp(list);
+  }
+
+  smooth(mode: string): string {
+    const m = mode.toLowerCase();
+    this.player.smooth = m !== 'off' && m !== '0';
+    this.player.places = m !== 'rigid' && m !== 'bodies';
+    return `tape: pictures between two ticks are ${!this.player.smooth ? 'the earlier tick, exactly as recorded' : `drawn between them (what moves: bodies, crowds, lamps, the cameras${this.player.places ? ', particles and trails a system moves itself' : '; particles step with the ticks'})`}`;
   }
 
   marks(list: { f: number; x: number; y: number; z: number }[]): number {
@@ -376,17 +394,14 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
       this.speed = Number.isFinite(v) && v > 0 ? Math.min(4, Math.max(0.02, v)) : w === 'speed' ? 1 : 0.2;
       return `tape: plays at ${this.speed} × (drawn between its ticks: slow motion stays smooth)`;
     }
-    if (w === 'smooth' || w === 'blend') {
-      this.player.smooth = a[1] !== 'off' && a[1] !== '0';
-      return `tape: pictures between two ticks are ${this.player.smooth ? 'drawn between them (what moves: bodies, crowds, lamps, the cameras)' : 'the earlier tick, exactly as recorded'}`;
-    }
+    if (w === 'smooth' || w === 'blend') return this.smooth(a[1] ?? 'on');
     if (w === 'save' || w === 'download') return this.save();
     if (w === 'arm') return this.arm(a[1] !== 'off');
     if (w === 'status' || w === 'list') {
       const j = this.json();
       return `tape: ${j.recording ? `recording (tick ${j.ticks}, ${j.mb} MB)` : j.replaying ? `playing (tick ${j.tick})` : j.live ? `a ${j.live} s tape is ready (tape play · tape save)` : 'idle'} · tape rec 10 · tape play [camera] · tape cam <camera> · tape speed 0.2 · tape stop · tape save`;
     }
-    return `error: unknown "tape ${w}" (tape rec 10 · tape play [camera] · tape cam <camera> · tape speed X · tape smooth on|off · tape stop · tape save · tape status)`;
+    return `error: unknown "tape ${w}" (tape rec 10 · tape play [camera] · tape cam <camera> · tape speed X · tape smooth on|rigid|off · tape stop · tape save · tape status)`;
   }
 
   json(): Record<string, unknown> {
@@ -405,7 +420,8 @@ class SceneTape implements FeatureSystem, SceneTapeApi {
       playing: this.playing,
       at: Math.round(this.playT * 100) / 100,
       speed: this.speed,
-      smooth: this.player.smooth,
+      smooth: !this.player.smooth ? 'off' : this.player.places ? 'on' : 'rigid',
+      mixed: this.player.mixed,
       live: this.liveChunks.length ? Math.round(this.liveS * 10) / 10 : 0,
       last: last ? { ticks: last.ticks, mb: Math.round(last.bytes / 1e5) / 10, objects: last.objects, materials: last.materials, textures: last.textures, firstMs: Math.round(last.firstMs), ms: Math.round(last.ms), error: last.error, notes: last.notes } : null,
       error: this.player.error ?? r.error,
@@ -451,7 +467,7 @@ const DOC =
   'tape rec [seconds] · tape play [camera] · tape cam <camera> · tape speed X · tape stop · tape save · tape status — record the world once, watch it again from any camera. ' +
   'rec keeps the next seconds (10, up to 60) in memory: everything that is drawn, per 1/30 s. play freezes the game and shows the tape from <camera>: ' +
   'main (as it was filmed, with its picture-in-picture inset) · orbit dist 14 up 4 spin 10 · track side|behind|front|left dist 8 up 2 · cockpit · wing (mounted on what you controlled: they roll with it) · ' +
-  'at X Z up H look me | look X Z [to X Z up H over S] · fov F · pip / nopip (the inset) · nohaze. speed 0.2 = slow motion (0.02–4; pictures are drawn between the ticks), smooth off = exact ticks. ' +
+  'at X Z up H look me | look X Z [to X Z up H over S] · fov F · pip / nopip (the inset) · nohaze. … only <name> / without <name> (a layer: things whose material or owner is named like it). speed 0.2 = slow motion (0.02–4; pictures are drawn between the ticks), smooth rigid = no particle places, smooth off = exact ticks. ' +
   'save downloads the .replay file for "film.mjs --replay". Filming: film.mjs --tape writes <name>.replay next to the take, film.mjs --replay <file> renders it again without simulating';
 
 registerAgentCommand('tape', (a) => sys?.command(a) ?? 'error: the tape is not running', DOC, { feature: NAME, aliases: [NAME] });

@@ -2102,3 +2102,54 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - **Follow-ups**: film `--replay --fps 60` on a GPU and compare with a 60 fps take · a missile take with the feed inset, replay
   `main` vs the take's sheet · blend particle buffers (same vertex count, small moves) · `--slow X` for film replays (events and
   sound would need remapping) · measure what a plane tape costs per tick on a GPU.
+
+## FR-0031-c · replay tape on a GPU: verified, a live particle bug found, places blended, `--slow`, layers · 2026-12-25
+- **How it was checked** (own dev server on 6002, `film.mjs --url http://localhost:6002/ --keep`, GPU d3d11, medium, 540x960, files
+  in `film/c/`, git-ignored). Scene: `teleport parking-vertigo-street … feeds rec on; feeds on; feeds show vertigo for 30; gas 10;
+  bombs 6 ahead 55 r 9 over 3; strike cruise nearest building count 2` with `--preroll 3` (what a scene does in its first `--preroll`
+  seconds is NOT in the shot: put the action after it). Numbers: `ffmpeg -i take.mp4 -i replay.mp4 -lavfi psnr` (40 dB mean, 29–30
+  worst, the worst frame looks the same) and the cadence of a 60 fps video = mean |frame n − frame n−1| on even against odd frames
+  (`tblend=all_mode=difference,signalstats`; tblend drops the first frame: line 1 = frame 1 − frame 0).
+- **The big finding: a take showed a smoke cloud its replay did not have, and the tape was right.** `fx/ParticlePool` reset its
+  dirty ranges in `onUpload`, so every particle emitted AFTER `Fx.update()` in a frame that also uploaded (features in the `fx`
+  slot run after core fx; late event handlers) never reached the GPU: the slot kept drawing the OLD particle while the CPU array
+  (what the tape records) had the new one. During blasts the main pool (4400 at medium) takes 130–700 emits per tick and wraps in
+  under half a second, so "old smoke" survived on screen only because its slots were overwritten by dropped emits. Something 8 km
+  away (x ≈ 2100, z ≈ 8500 absolute, moving 120 m/s) emits into the main pool all the time: not looked for. Fix = a marked T2 hook
+  in `ParticlePool` (`upHead`: slots `[upHead, head)` stay dirty for the next frame). After it a take and its replay match tile for
+  tile, and the live picture can show less lingering smoke in heavy scenes (it is what the ring buffer really holds). **If T8
+  wants the old look back: raise `caps.main` or find the far emitter, do not undo the upload fix** (a dry rehearsal, a 30 fps take
+  and a 60 fps take each dropped different particles).
+  - How it was found: the layer cameras below. Dead ends on the way, all ruled out by tape dumps (`film/c/probe*.mjs`, gone with
+    the folder: 30 lines of node over the record stream each): group render order, the fireball shells, the dust wall, far
+    plumes, wildfire columns, instance counts, uniforms. Lesson: when a replay lacks something, dump the tape first; if the tape
+    has no such thing, the live GPU state is the suspect.
+- **Layer cameras** (`Cam.only` / `Cam.without`, `TapePlayer.matte` / `unmatte`): `… only <name>` / `… without <name>` hide the
+  objects whose material name or owner does not match, for that camera's render (film: around `Engine.prototype.render`; live:
+  scene `onBeforeRender` / `onAfterRender`). Shadows are drawn with the first camera: layer cameras go after the full one.
+- **Places between ticks** (`BufP.pos`, `posOf`, `Ahead.pts`, `PLACE`): a Float32 buffer that is the non-instanced `position` of a
+  geometry, or an instanced / interleaved attribute named like a place (`/pos|offset|origin|cent(er|re)|translat|^[ai]?p$/`), is
+  blended per item (first three numbers) when `continuous(prev, cur, next)`; `prev` is kept as for instance matrices (and a second
+  range on the same tick now widens the kept range instead of losing the first: that was wrong for instance buffers too).
+  GPU-simulated pools (ParticlePool `a0…a5`, GpuDebris `dbA…`, FireballMesh spawn records) are not places: their clock is blended.
+  `PLACE_MAX` 400 000 elements. `player.mixed` counts bodies / instances / bones / places (film log + `replay.mixed`).
+  Measured: tick→between against between→tick change, blast seconds: 1.3–1.7 with places, 1.4–2.0 `--smooth rigid`, 0.82–1.04 a
+  real 60 fps take. In a still scene the ratio is huge on tiny numbers (x264 copies the between frame): compare only seconds with motion.
+- **`--slow`** (recorder v14): film.mjs `slowOf` / `slowAt` / `slowTimes` (midpoint steps) / `slowOut` (tape second → film second)
+  / `slowSound` (ffmpeg: one `atrim` + `asetrate` piece per stretch of equal speed, `concat`, padded and cut to the video's
+  length; also used for `--start` without `--slow`, which used to copy nothing). Page: `gca.film.tape.warp(times)` →
+  `TapePlayer.setWarp`; `frame()` takes the tape second from it and gives the cameras the film clock (`ct`). The recorder now
+  always calls `gca.film.tape.smooth(...)`: a kept page remembered `--smooth rigid` from the run before.
+- **A kept page does not pick up source edits** (vite's reload does not reach it, or film.mjs does not notice): after changing game
+  code run `--keep-stop`, the next run loads the page again (~110 s here). Cost me two wrong conclusions.
+- **Seen**: replay main = take (inset, heat shimmer, lens split, fireballs, thrown cars) · `cockpit` / `wing` on a car · `orbit … pip`
+  · `--fps 60` · `--slow 0.2 --slow-from 2.6 --slow-to 3.4` (events: `tapeT` 3.0 → `t` 5.0; orbit circles through it) ·
+  `--slow` sound: 13.633 s wav for a 13.633 s video · a gunzipped tape (= what `tape save` writes) through `--replay` · car → foot
+  → dreadnought in one tape with `cockpit` / `orbit` following · a downtown rehearsal at 10 fps against its 60 fps replay.
+- **NOT seen**: the live `tape speed / cam / save` commands on a GPU (only the film path was run), a live layer camera
+  (`tape cam main only …`), people with bones in a tape (`mixed.bones` was 0 in every scene: crowds here are instanced), `--slow`
+  below 0.2, `--slow` with `--start`, High quality. The `harbour` scene put the car in the sea (after a 30 s `wait loaded`): its
+  quay crowd was never in frame.
+- **Left**: the inset's picture still steps with the ticks (in slow motion it updates 30 × speed times a second) · sizes / colours
+  / alpha of CPU particles step · one debris chunk near the camera was in a take frame and not in the replay (not chased) · cockpit
+  on a car shows a lot of hood (eye 0, 1.05, 1.0).

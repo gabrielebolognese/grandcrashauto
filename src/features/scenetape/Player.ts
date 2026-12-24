@@ -45,6 +45,13 @@ interface BufP {
   ps: number;
   pc: number;
   pt: number;
+  /**
+   * FR-0031-c · where places (x y z) sit in this buffer when it holds them: a `position` attribute a system rewrites
+   * every tick (CPU particles, trails, ropes, cloth) or a per-instance place. null = it holds none; `pn` = how many
+   * geometries used the buffer when that was worked out (-1 = not yet).
+   */
+  pos: { st: number; of: number[] } | null;
+  pn: number;
 }
 /** The next tick, read ahead and not applied yet: what moves is drawn between the current tick and this one. */
 interface Ahead {
@@ -57,6 +64,8 @@ interface Ahead {
   mx: { ids: Uint32Array; next: Float32Array; base: Float32Array; how: Uint8Array }[];
   /** Instance / bone buffers: elements [at, at + base.length) of p.arr now and on the next tick. */
   bufs: { p: BufP; at: number; base: Float32Array; next: Float32Array; how: Uint8Array | null }[];
+  /** FR-0031-c · place buffers (particles, trails): items of `st` elements from `at`; how = one bit per place in the item that is blended. */
+  pts: { p: BufP; at: number; base: Float32Array; next: Float32Array; st: number; of: number[]; how: Uint8Array }[];
   /** Shader clocks. */
   cells: { c: Cell; a: number; b: number }[];
   lights: { l: Any; a: number[]; b: number[] }[];
@@ -110,6 +119,10 @@ const _fw = new THREE.Vector3();
 const _size = new THREE.Vector2();
 /** Uniform names that are a clock (blended between ticks when they simply ran on). */
 const CLOCK = /time|clock|^u?now$/i;
+/** FR-0031-c · attribute names that hold a place per instance (the plain `position` attribute is handled by name). */
+const PLACE = /pos|offset|origin|cent(er|re)|translat|^[ai]?p$/i;
+/** Place buffers bigger than this are not blended (a whole terrain being rewritten is not a particle system). */
+const PLACE_MAX = 400000;
 /** Mounts of a tape that has none (recorded before FR-0031-b): a car's hood eye and rear fender. */
 const MOUNTS = [0, 1.05, 1.0, 1.25, 0.6, -1.5, 0.55, 0.7, 20, 70, 55];
 
@@ -126,6 +139,9 @@ class Cam {
   readonly quat = new THREE.Quaternion();
   fov = 50;
   near = 0.3;
+  /** FR-0031-c · draw only / all but the things whose material name or owner contains this ('' = everything). */
+  only = '';
+  without = '';
   private fovSet = NaN;
   private roll = 0;
   private rec = '';
@@ -206,6 +222,12 @@ class Cam {
       else if (k === 'pip' || k === 'inset' || k === 'nopip' || k === 'clean') {
         this.pip = k === 'pip' || k === 'inset';
         i++;
+      } else if (k === 'only' || k === 'without') {
+        // FR-0031-c · a layer of the picture: only / without the things whose material or owner is named like this
+        if (!w[i + 1]) return `"${k}" needs a name: ${k} fx (materials and owners named like it; tape-info --mat lists them)`;
+        if (k === 'only') this.only = w[i + 1];
+        else this.without = w[i + 1];
+        i += 2;
       } else if (k === 'nohaze' || k === 'noheat' || k === 'haze' || k === 'heat') {
         this.haze = k === 'haze' || k === 'heat';
         i++;
@@ -367,6 +389,12 @@ export class TapePlayer {
   // ── FR-0031-b: between ticks ──
   /** Draw what moves between the current tick and the next one (frames that fall between two ticks). */
   smooth = true;
+  /** FR-0031-c · also draw rewritten places (CPU particles, trails, ropes) between the ticks. */
+  places = true;
+  /** FR-0031-c · what the pictures between ticks moved so far: bodies · instances · bones · places (counted once per tick). */
+  readonly mixed = { bodies: 0, instances: 0, bones: 0, places: 0 };
+  /** FR-0031-c · the tape second of every film frame of a render with its own timing (slow motion, a time ramp); null = frame / fps. */
+  private warp: Float64Array | null = null;
   private ahead: Ahead | null = null;
   private sawEnd = false;
   private blended = false;
@@ -408,6 +436,7 @@ export class TapePlayer {
   private readonly pipSeen = [-2, -2, -2, -2];
   private readonly pipReady = [false, false, false, false];
   private strangers: THREE.Object3D[] = [];
+  private readonly matted: Any[] = [];
   /** What the picture-in-picture passes need: the things that ride on the camera, at THEIR camera, then back. */
   private readonly place = (cam: THREE.PerspectiveCamera | null): void => this.ride(cam ?? this.ctx.engine.camera);
   /** Live playback: the game's own render drew the frame: the recorded inset goes over it. */
@@ -483,6 +512,22 @@ export class TapePlayer {
     return out;
   }
 
+  /** FR-0031-c · film frame n of this render shows tape second list[n] (never backwards: the tape is read forward only). null = off. */
+  setWarp(list: number[] | null): number {
+    if (!list || !list.length) {
+      this.warp = null;
+      return 0;
+    }
+    const w = new Float64Array(list.length);
+    let last = 0;
+    for (let i = 0; i < w.length; i++) {
+      const v = Number(list[i]);
+      last = w[i] = Number.isFinite(v) && v > last ? v : last;
+    }
+    this.warp = w;
+    return w.length;
+  }
+
   camNames(): string[] {
     return this.cams.map((c) => c.name);
   }
@@ -554,16 +599,26 @@ export class TapePlayer {
     if (!this.hooked) {
       this.hooked = true;
       type Hook = (...a: unknown[]) => void;
-      const s = sc as unknown as { onBeforeRender: Hook };
+      const s = sc as unknown as { onBeforeRender: Hook; onAfterRender: Hook };
       const before = s.onBeforeRender;
+      const after = s.onAfterRender;
       const self = this;
       s.onBeforeRender = function (this: unknown, ...a: unknown[]) {
         if (self.attached) {
           if (self.live && self.lastSc) self.sceneState(self.lastSc, EMPTY);
           self.sweep();
-          if (a[2] === self.ctx.engine.camera) self.heatFor(a[2] as THREE.PerspectiveCamera);
+          if (a[2] === self.ctx.engine.camera) {
+            self.heatFor(a[2] as THREE.PerspectiveCamera);
+            // live playback of a layer camera (`tape cam main only fx-fireball`): hidden for this render only
+            const c = self.drawing;
+            if (self.live && c && (c.only || c.without) && !self.matted.length) self.matte(c);
+          }
         }
         before.apply(this, a);
+      };
+      s.onAfterRender = function (this: unknown, ...a: unknown[]) {
+        if (self.live && self.matted.length) self.unmatte();
+        after.apply(this, a);
       };
     }
     // the live game's own haze and picture-in-picture stay out: the tape brings the ones it recorded
@@ -672,6 +727,8 @@ export class TapePlayer {
     this.vSub = this.sub;
     this.mounts = MOUNTS;
     this.fracS = 0;
+    this.warp = null;
+    this.mixed.bodies = this.mixed.instances = this.mixed.bones = this.mixed.places = 0;
     this.heat = null;
     this.drawing = null;
     this.pipDefs = [];
@@ -749,7 +806,7 @@ export class TapePlayer {
       this.finish();
       return null;
     }
-    this.ahead = { recs, ready: false, same: true, mx: [], bufs: [], cells: [], lights: [], cam: null, cams: null, sub: null, sf: null };
+    this.ahead = { recs, ready: false, same: true, mx: [], bufs: [], pts: [], cells: [], lights: [], cam: null, cams: null, sub: null, sf: null };
     return this.ahead;
   }
 
@@ -788,15 +845,48 @@ export class TapePlayer {
           if (!continuous(had ? mot[m] : e[12], had ? mot[m + 1] : e[13], had ? mot[m + 2] : e[14], e[12], e[13], e[14], next[b + 12], next[b + 13], next[b + 14])) continue;
           if (degenerate(e, 0) || degenerate(next, b)) continue;
           how[i] = 1;
+          this.mixed.bodies++;
         }
         a.mx.push({ ids, next, base, how });
       }
       if (j.buf) for (const d of j.buf) {
         if (d.a !== undefined || d.c <= 0) continue;
         const p = this.bufs.get(d.id);
-        if (!p || !(p.inst || p.skin) || p.def.a !== 'Float32Array') continue;
+        if (!p || p.def.a !== 'Float32Array') continue;
         const arr = p.arr as unknown as Float32Array;
         const src = new Float32Array(bin.buffer, bin.byteOffset + d.off, d.c);
+        if (!(p.inst || p.skin)) {
+          // FR-0031-c · places a system rewrites every tick (CPU particles, trails): the ones that only moved on
+          const lay = this.places && arr.length <= PLACE_MAX ? this.posOf(p) : null;
+          if (!lay) continue;
+          const st = lay.st;
+          const i0 = Math.floor(d.s / st);
+          const i1 = Math.min(Math.ceil((d.s + d.c) / st), Math.floor(arr.length / st));
+          const n = i1 - i0;
+          if (n <= 0 || d.s + d.c > i1 * st) continue;
+          const at = i0 * st;
+          const base = arr.slice(at, i1 * st);
+          const next = base.slice();
+          next.set(src, d.s - at);
+          const how = new Uint8Array(n);
+          const prev = p.prev !== null && p.pt === T && p.prev.length === arr.length ? p.prev : null;
+          let any = false;
+          for (let k = 0; k < n; k++) for (let f = 0; f < lay.of.length; f++) {
+            const o = k * st + lay.of[f];
+            const cx = base[o], cy = base[o + 1], cz = base[o + 2];
+            const nx = next[o], ny = next[o + 1], nz = next[o + 2];
+            if (cx === nx && cy === ny && cz === nz) continue;
+            if (!Number.isFinite(cx + cy + cz + nx + ny + nz)) continue;
+            const q = at + o;
+            // (a slot handed to another particle, a wrap around the camera, a respawn: a jump, drawn as recorded)
+            if (!continuous(prev ? prev[q] : cx, prev ? prev[q + 1] : cy, prev ? prev[q + 2] : cz, cx, cy, cz, nx, ny, nz)) continue;
+            how[k] |= 1 << f;
+            any = true;
+            this.mixed.places++;
+          }
+          if (any) a.pts.push({ p, at, base, next, st, of: lay.of, how });
+          continue;
+        }
         // whole matrices around the changed range
         const i0 = Math.floor(d.s / 16);
         const i1 = Math.min(Math.ceil((d.s + d.c) / 16), Math.floor(arr.length / 16));
@@ -814,7 +904,10 @@ export class TapePlayer {
             const dx = next[o + 12] - base[o + 12], dy = next[o + 13] - base[o + 13], dz = next[o + 14] - base[o + 14];
             if (dx * dx + dy * dy + dz * dz > 9) far = true;
           }
-          if (!far) a.bufs.push({ p, at, base, next, how: null });
+          if (!far) {
+            a.bufs.push({ p, at, base, next, how: null });
+            this.mixed.bones += n;
+          }
           continue;
         }
         const how = new Uint8Array(n);
@@ -833,6 +926,7 @@ export class TapePlayer {
           if (degenerate(base, o) || degenerate(next, o)) continue;
           how[k] = 1;
           any = true;
+          this.mixed.instances++;
         }
         if (any) a.bufs.push({ p, at, base, next, how });
       }
@@ -874,8 +968,59 @@ export class TapePlayer {
       if (b.p.attr) b.p.attr.needsUpdate = true;
       for (const h of b.p.hooks) h();
     }
+    for (const b of a.pts) {
+      const arr = b.p.arr as unknown as Float32Array;
+      if (b.at + b.base.length > arr.length) continue;
+      const { base, next, st, of, how, at } = b;
+      for (let i = 0; i < how.length; i++) {
+        const h = how[i];
+        if (h === 0) continue;
+        for (let f = 0; f < of.length; f++) {
+          if ((h & (1 << f)) === 0) continue;
+          const o = i * st + of[f];
+          arr[at + o] = base[o] + (next[o] - base[o]) * k;
+          arr[at + o + 1] = base[o + 1] + (next[o + 1] - base[o + 1]) * k;
+          arr[at + o + 2] = base[o + 2] + (next[o + 2] - base[o + 2]) * k;
+        }
+      }
+      if (b.p.attr) b.p.attr.needsUpdate = true;
+      for (const h of b.p.hooks) h();
+    }
     for (const c of a.cells) c.c.value = c.a + (c.b - c.a) * k;
     for (const li of a.lights) this.lightAt(li.l, li.a, li.b, k);
+  }
+
+  /**
+   * FR-0031-c · where this buffer holds places: the `position` attribute of a geometry whose vertices a system moves
+   * (not instanced: every vertex is a place), or a per-instance / interleaved attribute named like one (aPos,
+   * iOffset, centre …; the first three numbers of each item). Spawn records of GPU-simulated particles are not named
+   * like that (ParticlePool a0…a5, GpuDebris dbA…): their motion is the shader clock, blended as a clock.
+   */
+  private posOf(p: BufP): { st: number; of: number[] } | null {
+    if (p.pn === p.geos.size) return p.pos;
+    p.pn = p.geos.size;
+    p.pos = null;
+    const d = p.def;
+    if (d.a !== 'Float32Array' || d.raw || d.nm === true) return null;
+    const st = d.il && d.il > 0 ? d.il : d.sz ?? 0;
+    if (st < 3) return null;
+    const of: number[] = [];
+    for (const g of p.geos) {
+      const gd = this.geoDefs.get(g);
+      if (!gd?.at) continue;
+      for (const name in gd.at) {
+        const ref = gd.at[name];
+        if (ref.b !== d.id) continue;
+        const size = ref.il ? ref.il[0] : d.sz ?? 0;
+        const off = ref.il ? ref.il[1] : 0;
+        if (size < 3 || off + 3 > st || (ref.il && ref.il[2] === 1)) continue;
+        const plain = name === 'position' && !d.ins;
+        if (!plain && !(PLACE.test(name) && (d.ins || ref.il))) continue;
+        if (!of.includes(off) && of.length < 8) of.push(off);
+      }
+    }
+    if (of.length) p.pos = { st, of };
+    return p.pos;
   }
 
   /** The current tick again, exactly as recorded. */
@@ -893,6 +1038,13 @@ export class TapePlayer {
       }
     }
     for (const b of a.bufs) {
+      const arr = b.p.arr as unknown as Float32Array;
+      if (b.at + b.base.length > arr.length) continue;
+      arr.set(b.base, b.at);
+      if (b.p.attr) b.p.attr.needsUpdate = true;
+      for (const h of b.p.hooks) h();
+    }
+    for (const b of a.pts) {
       const arr = b.p.arr as unknown as Float32Array;
       if (b.at + b.base.length > arr.length) continue;
       arr.set(b.base, b.at);
@@ -996,15 +1148,19 @@ export class TapePlayer {
    * (it differs from i when the render starts later in the tape).
    */
   async frame(i: number, fps: number, shot: ((name: string) => void) | null, out = i): Promise<number> {
-    const t = i / fps;
+    // FR-0031-c · a render in slow motion / with a time ramp: the tape second of each film frame comes from the
+    // recorder (`warp`); the cameras keep the film's own clock (an orbit circles on through the slow motion)
+    const w = this.warp;
+    const ct = i / fps;
+    const t = w && out >= 0 && out < w.length ? w[out] : w && w.length ? w[w.length - 1] : ct;
     await this.at(t, shot !== null);
     if (!shot || !this.reader) return this.tick;
     const e = this.ctx.engine;
     const cam = e.camera;
     const r = e.renderer;
     const auto = r.shadowMap.autoUpdate;
-    const dt = Math.max(0, t - this.lastT);
-    this.lastT = t;
+    const dt = Math.max(0, ct - this.lastT);
+    this.lastT = ct;
     let first = true;
     // Nothing of the frozen live game may reach the picture: its blast haze swaps in a post processor of its own
     // (fx/blast/HeatHaze), its picture-in-picture replaces engine.render (camera/pip). A replay is drawn by the
@@ -1015,7 +1171,7 @@ export class TapePlayer {
     try {
       if (!chain) e.post = this.heat ? this.heatPass() : null;
       for (const c of this.cams) {
-        if (!c.solve(this, t, dt)) continue;
+        if (!c.solve(this, ct, dt)) continue;
         cam.position.copy(c.pos);
         cam.quaternion.copy(c.quat);
         cam.fov = c.fov;
@@ -1030,7 +1186,12 @@ export class TapePlayer {
         if (first) r.shadowMap.needsUpdate = true;
         first = false;
         this.drawing = c;
-        Engine.prototype.render.call(e, 0);
+        if (c.only || c.without) this.matte(c);
+        try {
+          Engine.prototype.render.call(e, 0);
+        } finally {
+          if (this.matted.length) this.unmatte();
+        }
         // the take's picture-in-picture inset: over its own camera's picture (or where a camera asks: "… pip")
         if (c.pip ?? c.kind === 'main') this.drawPip();
         this.drawn++;
@@ -1042,6 +1203,23 @@ export class TapePlayer {
       r.shadowMap.autoUpdate = auto;
     }
     return this.tick;
+  }
+
+  /** FR-0031-c · `… only <name>` / `… without <name>`: hide what this camera does not draw (put back right after its render). */
+  private matte(c: Cam): void {
+    for (const [id, o] of this.objs) {
+      if (o.visible !== true) continue;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      const name = `${m?.name ?? ''} ${this.objDefs.get(id)?.ow ?? ''}`.toLowerCase();
+      if (c.only ? name.includes(c.only) && !(c.without && name.includes(c.without)) : !name.includes(c.without)) continue;
+      o.visible = false;
+      this.matted.push(o);
+    }
+  }
+
+  private unmatte(): void {
+    for (const o of this.matted) o.visible = true;
+    this.matted.length = 0;
   }
 
   /** Live playback: place the game camera for film second t (the first camera) and move what rides on it. The game's own loop draws the frame. */
@@ -1444,23 +1622,35 @@ export class TapePlayer {
         p.inst = inst;
         p.prev = null;
         p.pc = 0;
+        p.pn = -1;
         for (const g of p.geos) {
           const gd = this.geoDefs.get(g);
           if (gd) this.geoAttrs(gd);
         }
         for (const o of p.objs) this.instAttrs(o);
         for (const h of p.hooks) h();
-      } else this.bufs.set(d.id, (p = { def: d, arr, attr, geos: new Set(), objs: new Set(), hooks: [], inst, skin: false, prev: null, ps: 0, pc: 0, pt: -1 }));
+      } else this.bufs.set(d.id, (p = { def: d, arr, attr, geos: new Set(), objs: new Set(), hooks: [], inst, skin: false, prev: null, ps: 0, pc: 0, pt: -1, pos: null, pn: -1 }));
       return;
     }
     if (!p) return;
-    if (p.inst && p.objs.size > 0) {
-      // instance matrices: keep what they were a tick ago (only the ranges that change are copied)
+    if ((p.inst && p.objs.size > 0) || (!p.inst && !p.skin && p.def.a === 'Float32Array' && p.arr.length <= PLACE_MAX && this.posOf(p) !== null)) {
+      // instance matrices / places: keep what they were a tick ago (only the ranges that change are copied)
       const arr = p.arr as unknown as Float32Array;
-      if (!p.prev || p.prev.length !== arr.length) p.prev = new Float32Array(arr);
-      else if (p.pc > 0) p.prev.set(arr.subarray(p.ps, p.ps + p.pc), p.ps);
-      p.ps = d.s;
-      p.pc = Math.max(0, Math.min(d.c, arr.length - d.s));
+      const c = Math.max(0, Math.min(d.c, arr.length - d.s));
+      if (!p.prev || p.prev.length !== arr.length) {
+        p.prev = new Float32Array(arr);
+        p.ps = d.s;
+        p.pc = c;
+      } else if (p.pt === this.applying) {
+        // a second range on the same tick (a ring buffer's two halves): one range around both, nothing synced yet
+        const lo = Math.min(p.ps, d.s);
+        p.pc = Math.max(p.ps + p.pc, d.s + c) - lo;
+        p.ps = lo;
+      } else {
+        if (p.pc > 0) p.prev.set(arr.subarray(p.ps, p.ps + p.pc), p.ps);
+        p.ps = d.s;
+        p.pc = c;
+      }
       p.pt = this.applying;
     }
     p.arr.set(arrOf(p.def.a!, bin, d.off, d.c, false), d.s);

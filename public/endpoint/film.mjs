@@ -105,6 +105,16 @@
  *                           dist D up H · orbit dist D up H spin S · chase · hood, each with fov F / roll D.
  *                           A --scene with "cams add <name> <camera>" lines names the same cameras ("freecam …" = main)
  *     --start S             begin S seconds into the tape · --seconds N (default: to its end)
+ *     --slow [X]            (v14) SLOW MOTION: the tape plays at X × (0.02–4; default 0.2 = five times slower, drawn between its
+ *                           ticks, so it stays smooth at any --fps). The whole render, or only a part of the tape:
+ *                           --slow-from S --slow-to S (tape seconds; the speed eases in and out over --slow-ease 0.25 s):
+ *                           full speed up to the blast, slow through it, full speed again. --seconds = the video's
+ *                           length (default: to the end of the tape). The cameras keep the film's clock (an orbit
+ *                           circles on through the slow motion). Events land on their new frames (each keeps `tapeT`),
+ *                           the take's sound is slowed with the picture (deeper, like film slow motion)
+ *     --smooth rigid|off    (v14) what is drawn between two ticks: default everything that moves (bodies, crowds, lamps,
+ *                           cameras, shader clocks, particles and trails) · rigid = no particle places · off = each
+ *                           tick exactly as recorded
  *                         Outputs like a take: MP4 + contact sheet per camera, .txt, .events.json (the take's events on
  *                         the new frames, their place in every new camera), the take's .wav / .sfx.wav copied.
  * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "tape", "missing", "error", "took"}.
@@ -124,7 +134,7 @@ import { createGunzip, createGzip, inflateRawSync } from 'node:zlib';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 13;
+const RECORDER_VERSION = 14;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -247,8 +257,122 @@ function makeTake(text, own, defName) {
     // v13: --tape writes <name>.replay · --replay <file> renders one (cameras: --cam, --cams, the scene's "cams add" lines)
     tape: (f('tape') || f('record')) && !replay, tapeFile: stem + '.replay', tapeOut: null,
     replay, start: Math.max(0, Number(o('start', 0)) || 0), camArg: o('cam', ''), camsArg: o('cams', ''),
+    // v14: --slow X [--slow-from S --slow-to S --slow-ease E] = a replay in slow motion / with a time ramp · --smooth rigid|off
+    slow: replay ? slowOf(o, f) : null, smooth: replay ? String(o('smooth', '')).toLowerCase() : '',
     log: [], missing: {}, framesDir: null, retakes: 0, result: null, code: 0,
   };
+}
+
+/** v14: --slow X [--slow-from S] [--slow-to S] [--slow-ease E] → { x, from, to, ease } (tape seconds), null = full speed. */
+function slowOf(o, f) {
+  if (!f('slow')) return null;
+  // (--slow alone = 0.2 ×)
+  const raw = o('slow', '0.2');
+  let x = Number(raw);
+  if (!(x > 0)) fail(`bad --slow "${raw}" (a speed: 0.2 = five times slower, 0.02–4)`);
+  x = Math.min(4, Math.max(0.02, x));
+  const from = o('slow-from') !== undefined ? Math.max(0, Number(o('slow-from')) || 0) : null;
+  const to = o('slow-to') !== undefined ? Number(o('slow-to')) : null;
+  if (to !== null && !(to > (from ?? 0))) fail('bad --slow-to (a tape second after --slow-from)');
+  const ease = from === null && to === null ? 0 : Math.max(0, Number(o('slow-ease', 0.25)) || 0);
+  return Math.abs(x - 1) < 1e-6 ? null : { x, from, to, ease };
+}
+
+/** v14: the tape's speed at tape second tt under a --slow (1 outside its part, eased at both ends). */
+function slowAt(sl, tt) {
+  if (!sl) return 1;
+  const step = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
+  let w = 1;
+  if (sl.from !== null) w *= sl.ease > 0 ? step((tt - (sl.from - sl.ease)) / sl.ease) : tt >= sl.from ? 1 : 0;
+  if (sl.to !== null) w *= sl.ease > 0 ? 1 - step((tt - sl.to) / sl.ease) : tt < sl.to ? 1 : 0;
+  return Math.exp(Math.log(sl.x) * w);
+}
+
+/** v14: the tape second of every film frame of a slowed render: `n` frames, or (n = 0) up to the end of the tape. */
+function slowTimes(sl, start, fps, n, end) {
+  const times = [];
+  let tt = start;
+  const cap = n > 0 ? n : 60 * 60 * fps;
+  while (times.length < cap) {
+    if (n <= 0 && tt >= end - 1e-6 && times.length) break;
+    times.push(Math.round(tt * 1e6) / 1e6);
+    const s1 = slowAt(sl, tt);
+    tt += slowAt(sl, tt + s1 / (2 * fps)) / fps;
+  }
+  return times;
+}
+
+/** v14: tape second x → the film second that shows it (times = slowTimes). */
+function slowOut(times, fps, x) {
+  const n = times.length;
+  if (n < 2) return 0;
+  if (x <= times[0]) return 0;
+  if (x >= times[n - 1]) return (n - 1 + (x - times[n - 1]) / Math.max(1e-6, times[n - 1] - times[n - 2])) / fps;
+  let lo = 0, hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= x) lo = mid;
+    else hi = mid;
+  }
+  return (lo + (x - times[lo]) / Math.max(1e-9, times[hi] - times[lo])) / fps;
+}
+
+/**
+ * v14: the take's sound for a render with its own timing: `from` cut and slowed like the picture into `to` (ffmpeg:
+ * one piece per stretch of equal speed, played at that rate, so slow motion sounds deeper). → null or why it failed.
+ */
+function slowSound(from, to, times, fps, seconds) {
+  let sr = 48000, codec = 'pcm_s16le';
+  try {
+    const h = Buffer.alloc(44);
+    const fd = openSync(from, 'r');
+    readSync(fd, h, 0, 44, 0);
+    closeSync(fd);
+    if (h.toString('latin1', 0, 4) === 'RIFF' && h.toString('latin1', 12, 16) === 'fmt ') {
+      sr = h.readUInt32LE(24) || sr;
+      const fmt = h.readUInt16LE(20), bits = h.readUInt16LE(34);
+      codec = fmt === 3 ? (bits === 64 ? 'pcm_f64le' : 'pcm_f32le') : bits === 24 ? 'pcm_s24le' : bits === 32 ? 'pcm_s32le' : 'pcm_s16le';
+    }
+  } catch {
+    /* an unusual header: ffmpeg's defaults */
+  }
+  // stretches of (nearly) one speed: 4 % steps are not heard as steps
+  const segs = [];
+  for (let i = 0; i < times.length; i++) {
+    const b = i + 1 < times.length ? times[i + 1] : times[i] + (i > 0 ? times[i] - times[i - 1] : 1 / fps);
+    const sp = Math.max(0.01, (b - times[i]) * fps);
+    const q = Math.round(Math.log(sp) / 0.04);
+    const last = segs[segs.length - 1];
+    if (last && last.q === q) last.b = b;
+    else segs.push({ a: times[i], b, q });
+  }
+  if (segs.length > 400) return 'too many speed changes for the sound';
+  let i0 = 0;
+  const chain = [];
+  segs.forEach((g, k) => {
+    // the piece's true speed: its tape seconds over the film seconds it fills
+    let i1 = i0;
+    while (i1 < times.length && times[i1] < g.b - 1e-9) i1++;
+    const filmS = Math.max(1, i1 - i0) / fps;
+    i0 = i1;
+    const sp = (g.b - g.a) / filmS;
+    const rate = Math.max(1000, Math.round(sr * sp));
+    chain.push(`[0:a]atrim=start=${g.a.toFixed(6)}:end=${g.b.toFixed(6)},asetpts=PTS-STARTPTS${Math.abs(sp - 1) > 0.002 ? `,asetrate=${rate},aresample=${sr}` : ''}[s${k}]`);
+  });
+  const tail = `apad=whole_dur=${seconds.toFixed(6)},atrim=end=${seconds.toFixed(6)}[out]`;
+  const graph = segs.length === 1 ? chain[0].replace(/\[s0\]$/, ',' + tail) : `${chain.join(';')};${segs.map((_, k) => `[s${k}]`).join('')}concat=n=${segs.length}:v=0:a=1,${tail}`;
+  const tmp = to + '.part.wav';
+  const r = spawnSync(FFMPEG, ['-y', '-loglevel', 'error', '-i', from, '-filter_complex', graph, '-map', '[out]', '-c:a', codec, '-ar', String(sr), tmp], { encoding: 'utf8' });
+  if (r.status !== 0 || !existsSync(tmp)) {
+    try {
+      unlinkSync(tmp);
+    } catch {
+      /* nothing was written */
+    }
+    return (r.stderr || '').trim().split('\n')[0] || 'ffmpeg failed';
+  }
+  renameSync(tmp, to);
+  return null;
 }
 
 /** A .json shot list: { scene | sceneFile, name, seconds, preroll, … } = the long options, camelCase or dashed. */
@@ -2042,10 +2166,24 @@ async function replayTake(t) {
   for (const b of bad) missing['video-' + b.name] = b.reply;
   const cams = replies.filter((r) => r.ok && r.name !== 'main').map((r) => ({ name: r.name, spec: r.spec, kind: 'replay' }));
   const start = Math.min(t.start, Math.max(0, info.seconds - 1 / fps));
-  const seconds = t.seconds > 0 ? t.seconds : Math.max(1 / fps, info.seconds - start);
-  const total = Math.max(1, Math.round(seconds * fps));
+  // v14: --slow: the tape second of every film frame (null = frame / fps from --start)
+  const sl = t.slow;
+  if (sl && !(await js(`typeof gca.film.tape.warp === 'function'`).catch(() => false))) throw new Error('this game build cannot slow a replay (older than the recorder: wait for the new deploy or use --local)');
+  const times = sl ? slowTimes(sl, start, fps, t.seconds > 0 ? Math.max(1, Math.round(t.seconds * fps)) : 0, info.seconds) : null;
+  const seconds = times ? times.length / fps : t.seconds > 0 ? t.seconds : Math.max(1 / fps, info.seconds - start);
+  const total = times ? times.length : Math.max(1, Math.round(seconds * fps));
   const dt = 1 / fps;
-  if (start + seconds > info.seconds + 1e-6) note(`        the tape ends at ${info.seconds.toFixed(2)} s: frames after it hold its last tick`);
+  /** The tape second after the last film frame, and the film second of a tape second. */
+  const tapeEnd = times ? times[total - 1] + slowAt(sl, times[total - 1]) / fps : start + seconds;
+  const outT = (x) => (times ? slowOut(times, fps, x) : x - start);
+  if (times) {
+    await js(`gca.film.tape.warp(${JSON.stringify(times)})`);
+    note(`slow    ${sl.x} × ${sl.from === null && sl.to === null ? 'for the whole render' : `from tape second ${sl.from ?? 0} to ${sl.to ?? 'the end'} (eased over ${sl.ease} s)`}: tape ${start.toFixed(2)}–${tapeEnd.toFixed(2)} s in ${seconds.toFixed(2)} s of film · drawn between the ticks · the cameras keep the film's clock`);
+  }
+  // (always said: a kept page remembers the last render's choice)
+  const sm = await js(`gca.film.tape.smooth ? gca.film.tape.smooth(${JSON.stringify(t.smooth || 'on')}) : 'this game build has no --smooth'`).catch((e) => String(e));
+  if (t.smooth) note(`smooth  ${String(sm).replace(/^tape: /, '')}`);
+  if (tapeEnd > info.seconds + 1e-6) note(`        the tape ends at ${info.seconds.toFixed(2)} s: frames after it hold its last tick`);
   // the take's own event log and sound, when they lie next to the tape
   const stem0 = t.replay.replace(/\.replay$/i, '');
   let src = null;
@@ -2054,7 +2192,7 @@ async function replayTake(t) {
   } catch {
     src = null;
   }
-  const evs = src ? (src.events || []).filter((e) => e.t >= start - 1e-6 && e.t < start + seconds).map((e) => ({ e, f: Math.min(total - 1, Math.max(0, Math.round((e.t - start) * fps))) })) : [];
+  const evs = src ? (src.events || []).filter((e) => e.t >= start - 1e-6 && e.t < tapeEnd).map((e) => ({ e, f: Math.min(total - 1, Math.max(0, Math.round(outT(e.t) * fps))) })) : [];
   if (evs.length) await js(`gca.film.tape.marks(${JSON.stringify(evs.map((x) => ({ f: x.f, x: x.e.where?.x ?? 0, y: x.e.where?.y ?? 0, z: x.e.where?.z ?? 0 })))})`);
   const sheetList = [...new Set(Array.from({ length: 16 }, (_, k) => Math.min(total - 1, Math.round((k * (total - 1)) / 15))))].sort((a, b) => a - b);
   const pipe = (t.pipe = openPipes(t, cams, sheetList, total));
@@ -2112,18 +2250,20 @@ async function replayTake(t) {
       const camsAt = {};
       for (const k of cams) camsAt[k.name] = at[k.name] ?? null;
       const tt = round3(f / fps);
-      return { ...e, frame: f, t: tt, soundT: tt, boomT: round3(tt + ((e.boomT ?? e.t) - (e.soundT ?? e.t))), where: { x: e.where?.x, y: e.where?.y, z: e.where?.z, screen: at.main ?? null, cams: cams.length ? camsAt : undefined } };
+      // (a slowed render: the bang travels through the slow motion too)
+      const boom = times ? round3(Math.max(tt, outT(e.t + ((e.boomT ?? e.t) - (e.soundT ?? e.t))))) : round3(tt + ((e.boomT ?? e.t) - (e.soundT ?? e.t)));
+      return { ...e, frame: f, t: tt, tapeT: e.t, soundT: tt, boomT: boom, where: { x: e.where?.x, y: e.where?.y, z: e.where?.z, screen: at.main ?? null, cams: cams.length ? camsAt : undefined } };
     });
     for (const c of camList) c.eventsInFrame = events.filter((e) => (c.name === 'main' ? e.where.screen : e.where.cams?.[c.name])).length;
     const doc = {
-      ...src, recorder: RECORDER_VERSION, replay: { file: basename(t.replay), of: basename(stem0), start, recordedFps: src.fps, recordedSize: src.size, tape: info }, endpointVersion: page.version, url: page.url, quality, gpu, fps, size: `${t.W}x${t.H}`, width: t.W, height: t.H,
+      ...src, recorder: RECORDER_VERSION, replay: { file: basename(t.replay), of: basename(stem0), start, end: round3(tapeEnd), slow: sl ?? undefined, smooth: t.smooth || undefined, mixed: state?.mixed, recordedFps: src.fps, recordedSize: src.size, tape: info }, endpointVersion: page.version, url: page.url, quality, gpu, fps, size: `${t.W}x${t.H}`, width: t.W, height: t.H,
       seconds, frames: total, dry, events, cameras: camList, timing: { loop: 'replay', totalS: round3(took()), openS: round3(openS), shotS: round3(shotS), shot: d.timing }, pageErrors: pageErrors.slice(),
     };
     writeFileSync(t.eventsFile, JSON.stringify(doc, null, 1) + '\n');
     written.events = t.eventsFile;
     note(`\nevents  ${t.eventsFile}\n        ${events.length} events of the take on the new frames · in frame: ${camList.map((c) => `${c.name} ${c.eventsInFrame}`).join(' · ')}`);
     // the take's sound fits every render of its tape that starts at 0 (same run, same times)
-    if (t.wantAudio && start === 0) {
+    if (t.wantAudio && start === 0 && !times) {
       for (const [ext, key] of [['.wav', 'audio'], ['.sfx.wav', 'sfx']]) {
         const from = stem0 + ext;
         if (!existsSync(from)) continue;
@@ -2132,11 +2272,25 @@ async function replayTake(t) {
         written[key] = to;
       }
       if (written.audio) note(`sound   ${written.audio} (the take's own, copied: it is the same run${Math.abs((src.seconds ?? seconds) - seconds) > 0.05 ? `; it is ${src.seconds} s long, this render ${seconds} s` : ''})`);
-    } else if (t.wantAudio) note('sound   not copied: this render starts later in the take (--start): cut the take\'s .wav at that second');
+    } else if (t.wantAudio) {
+      // v14: a render that starts later (--start) or runs at its own speed (--slow): the take's sound cut and slowed like the picture
+      const tl = times ?? Array.from({ length: total }, (_, k) => start + k / fps);
+      for (const [ext, key] of [['.wav', 'audio'], ['.sfx.wav', 'sfx']]) {
+        const from = stem0 + ext;
+        if (!existsSync(from)) continue;
+        const to = key === 'audio' ? t.wavFile : t.sfxFile;
+        if (resolve(from) === resolve(to)) continue;
+        const err = slowSound(from, to, tl, fps, seconds);
+        if (err) missing[key] = "the take's sound could not be fitted: " + err;
+        else written[key] = to;
+      }
+      if (written.audio) note(`sound   ${written.audio} (the take's own, ${times ? 'slowed with the picture: slow motion sounds deeper' : `cut from second ${start}`})`);
+    }
   } else note(`\nevents  none: ${basename(stem0)}.events.json is not next to the replay file (keep the take's files together to get its events and sound)`);
   const pe = pageErrors.filter((e) => !/worker stopped answering/.test(e));
   note(`\nerrors  ${pe.length ? '\n' + pe.join('\n') : 'none'}`);
   if (state?.error) note(`        tape: ${state.error}`);
+  if (state?.mixed) note(`        drawn between ticks: ${state.mixed.bodies} body moves · ${state.mixed.instances} instance moves · ${state.mixed.bones} bones · ${state.mixed.places} particle / trail places`);
   if (!dry) note(`\nvideo   ${t.out} (${(statSync(t.out).size / 1e6).toFixed(1)} MB, ${seconds.toFixed(2)} s @ ${fps} fps, ${t.W}x${t.H}, rendered in ${shotS.toFixed(0)} s)`);
   for (const k of cams) if (cameras[k.name].video) note(`video   ${k.out} (${(statSync(k.out).size / 1e6).toFixed(1)} MB, camera ${k.name}: ${k.spec})`);
   if (main?.sheet?.ok) note(`sheet   ${t.sheetFile}`);

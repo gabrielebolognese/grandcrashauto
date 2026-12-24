@@ -305,7 +305,7 @@ conversion and x264 are CPU work (§8), and a Colab T4 session typically has 2 v
 a single cloud take may be no faster than the laptop's. The gain is several machines filming at once. Read the `time` line
 of the first cloud take before planning around it. One recorder per machine (the lock of §2).
 
-## 2m. Record once, render any camera later: `--tape`, `--replay` (recorder v13)
+## 2m. Record once, render any camera later: `--tape`, `--replay` (recorder v13, slow motion and layers v14)
 
 A take can leave a **replay file** behind: `<name>.replay`, the world as it was drawn on every simulation tick. The recorder renders
 such a file again without simulating anything, so the picture is that run to the last shard, from any cameras, at any frame rate and
@@ -326,8 +326,15 @@ node film.mjs --local --vertical --fps 30 --keep --replay takes/crash.replay --o
   pitch with it; no need to have had such a camera in the take) · plus `fov F`, `roll D`, `pip` / `nopip` (the take's
   picture-in-picture inset over this camera: default only over `main`), `nohaze`. `--start S` / `--seconds N` = a part of the tape.
 - **`--fps 60` from a normal tape is a real 60**: a picture between two ticks is drawn between them (bodies, wheels, debris,
-  instanced crowds and traffic, bones, lamps, shader clocks, the take's cameras, the subject). Particles, crumpling metal and
-  textures still step 30 times a second. Jumps (pooled slots, teleports, camera cuts) are never blended. 30 fps = the ticks, unchanged.
+  instanced crowds and traffic, bones, lamps, shader clocks, the take's cameras, the subject). Since v14 also the
+  places a system rewrites every tick (CPU particles, trails, crumpling metal); GPU particles move by their blended clock. Textures,
+  colours and sizes still step 30 times a second. Jumps (pooled slots, teleports, camera cuts) are never blended. 30 fps = the ticks,
+  unchanged. `--smooth rigid` = without the particle places, `--smooth off` = the ticks exactly.
+- **`--slow [X]`** (v14) = slow motion, X × speed (default 0.2), for the whole render or `--slow-from S --slow-to S` (tape seconds, eased
+  over `--slow-ease 0.25`). Drawn between the ticks; `--seconds` = the video's length; the cameras keep the film's clock (an orbit
+  circles on); events get their new `t` / `frame` and keep `tapeT`; the take's `.wav` is slowed with the picture (deeper).
+- **Layers** (v14): `… only <name>` / `… without <name>` on any camera draws only (or all but) the things whose material or owner is
+  named like that: `--cams "fire: main only fx-fireball; clean: main without fx-"`. Names: `node scripts/tape-info.mjs <file> --mat`.
 - Outputs as for a take. `<out>.events.json` = the take's events on the new frame numbers with their place in each new camera's
   frame (the take's `events.json` must lie next to the tape); the take's `.wav` / `.sfx.wav` are copied.
 - **Keep the take's files together** (`.replay`, `.events.json`, `.wav`) and **record with the `--quality` of the final**: the tape
@@ -338,7 +345,7 @@ node film.mjs --local --vertical --fps 30 --keep --replay takes/crash.replay --o
 beyond what the take's camera and player had loaded, pictures inside the picture more often than twice a second. The take's `.txt`
 lists what its tape could not hold (`tape … not in the tape`). **Redone since FR-0031-b** (tapes recorded from then on): the heat
 shimmer over blasts, for every replay camera, and the picture-in-picture inset (missile / bomb / falling-plane feed, the multicam
-wall), re-rendered from its recorded camera. Neither has been looked at in a browser yet: compare the first such replay with its take.
+wall), re-rendered from its recorded camera. Both were compared with their take on a GPU (FR-0031-c): 40 dB on average, the same picture to the eye.
 
 **Measured** (the builder's laptop, GPU, quality medium, vertical; the game's own dev server): 
 
@@ -362,7 +369,7 @@ What was compared by eye: the replay's main camera against the take's own contac
 columns, fires, debris, traffic, the director's cut to the missile camera); the take's extra camera (`low`) against its replay; new
 orbit / ride cameras show the same blasts from the other side. Found and fixed on the way: metal went black without the environment
 map; a second tape in one page was incomplete; a replay inherited the heat shimmer and a picture-in-picture left over by the live
-game; the sky was missing on ticks the rehearsal had not drawn. Still different in the last comparison: the take shows the missile
+game; the sky was missing on ticks the rehearsal had not drawn. Different in that comparison (the inset is in replays since FR-0031-b): the take shows the missile
 camera's picture-in-picture inset, the replay does not.
 
 ## 3. `<name>.events.json`

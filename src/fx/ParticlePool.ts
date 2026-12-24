@@ -363,6 +363,12 @@ export class ParticlePool {
   private dHi = 0;
   private eLo = 1;
   private eHi = 0;
+  /** T2 hook (FR-0031-c): the dirty ranges update() handed to the upload (to tell later emits from uploaded ones). */
+  private upHead = -1;
+  private uLo = -1;
+  private uHi = 0;
+  private vLo = 1;
+  private vHi = 0;
   private readonly r0 = { start: 0, count: 0 };
   private readonly r1 = { start: 0, count: 0 };
   private warm = 0;
@@ -391,6 +397,19 @@ export class ParticlePool {
     this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1);
     this.buf.setUsage(THREE.DynamicDrawUsage);
     this.buf.onUpload(() => {
+      // T2 hook (FR-0031-c): particles emitted AFTER update() this frame (features in the fx slot, late event handlers)
+      // are not in the ranges that were just uploaded. They used to be dropped for good (the slot kept showing the old
+      // particle, so the picture depended on which frames were drawn): slots [upHead, head) stay dirty for the next frame.
+      const h = this.head, u = this.upHead;
+      if (u >= 0 && h !== u) {
+        this.dLo = u;
+        this.dHi = h > u ? h - 1 : this.capacity - 1;
+        this.eLo = h > u || h === 0 ? 1 : 0;
+        this.eHi = h > u || h === 0 ? 0 : h - 1;
+        return;
+      }
+      // (a late dropWhere: its slots stay dirty together with what was just uploaded)
+      if (this.dLo !== this.uLo || this.dHi !== this.uHi || this.eLo !== this.vLo || this.eHi !== this.vHi) return;
       this.dLo = this.eLo = 1;
       this.dHi = this.eHi = 0;
     });
@@ -541,7 +560,12 @@ export class ParticlePool {
         ranges.push(this.r1);
       }
       this.buf.needsUpdate = true;
+      this.uLo = this.dLo;
+      this.uHi = this.dHi;
+      this.vLo = this.eLo;
+      this.vHi = this.eHi;
     }
+    this.upHead = this.head;
   }
 
   /** T6 hook (FR-0012): end the live particles `gone` picks (LOCAL scene position, start size), e.g. scorch on a fallen deck. */
