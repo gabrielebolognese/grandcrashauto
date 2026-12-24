@@ -1844,3 +1844,15 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Not switched: `src/features/weapons/Trails.ts` (X01 rockets) is already one pooled draw call; meteors' Trail.ts is
   F04's. Edge: fx.clearAll / quality resize frees ribbon ids while a missile flies → its pushes may land on another
   owner's new trail until the missile ends (Ribbons has no generation counter; harmless visually).
+
+## IN-my19c4vy26 / FR-0013 (weapon blasts in water started a tsunami, 2026-12-24)
+- Cause: E04 listened to `damage.hit` on water with radius ≥ 30 m; bunker busters (32 / 45), the sky lance (60), a ship's
+  magazine (110) pass that. `TC.minBlastR` is 250 now = nukes only (Sunbreaker 280, full 700). `tsunami auto on|off` = `TC.sources`.
+  A plane crash ≥ 5 GJ at sea still starts one (E04 spec): `tsunami auto off` for such a scene.
+- Pale sheets, read from the code: the tsunami ring passing under a low camera; F02's band over water (foam colour, full alpha)
+  and its steep quads between a bridge deck (`groundHeightAt` answers the deck) and the sea. Now `SHOCK.water` (alpha 0.35, fade
+  25 → 115 m from the camera) and no band where the height jumps next to water (`writeRing`); no wet puffs within 60 m of the
+  camera, no lens dust over water.
+- T8's fx, small hooks: `WaterRings` fades 3 → 24 m, `ParticlePool` WATER / MIST sprites > 4 m fade by their size, F01 'small' blasts
+  now splash (class 'splash', one ring; not when crowded).
+- The scene in FR-0013.md was not filmed (build rule).

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { RAMP_ROWS } from './textures';
+import { RAMP, RAMP_ROWS } from './textures';
 import { CONFIG } from '../config';
 
 /**
@@ -99,6 +99,8 @@ export class Spawn {
 
 const VERT = /* glsl */ `
 #define RAMP_ROWS ${RAMP_ROWS.toFixed(1)}
+#define WATER_RAMP ${RAMP.WATER.toFixed(1)}
+#define MIST_RAMP ${RAMP.MIST.toFixed(1)}
 uniform float uFxTime;
 uniform float uClear;
 uniform vec2 uCut;
@@ -222,6 +224,8 @@ void main() {
     // only sprites right in front of the lens fade (fill-rate); big fireball puffs near the camera stay visible
     float depth = centerDepth - min(size * 0.25, 1.2);
     nearA = clamp((depth - uNearFade.x) / (uNearFade.y - uNearFade.x), 0.0, 1.0);
+    // T7 hook (FR-0013): big water sheets and mist (> 4 m) thin out before they can cover the lens
+    if (size > 4.0 && (abs(ramp - WATER_RAMP) < 0.5 || abs(ramp - MIST_RAMP) < 0.5)) nearA *= smoothstep(size * 0.5, size * 1.6, centerDepth);
     vFloor = (wp.y - a5.y) / max(size * 0.28, 0.04);
   }
   // data lives in the fx root's space (core shifts the root on floating-origin moves; it only translates)

@@ -43,9 +43,13 @@ export const TC = defineFeatureConfig('tsunami', {
   life: 420,
   maxWaves: 2,
   megaA0: 150,
-  /** Event sources: D01 water hits with radius ≥ minBlastR; plane impacts on water ≥ minPlaneJ; meteors giant+. */
+  /**
+   * Event sources (`tsunami auto on|off`): D01 water hits with radius ≥ minBlastR; plane impacts on water ≥ minPlaneJ;
+   * meteors giant+. FR-0013: minBlastR sits above every conventional warhead (missiles, bombs, the 60 m sky lance, a
+   * 110 m ship magazine): those make F09's splash + ring waves only. Nukes (Sunbreaker 280 m, full 700 m) still count.
+   */
   sources: true,
-  minBlastR: 30,
+  minBlastR: 250,
   minPlaneJ: 5e9,
   /** Named sizes for commands / menu (A0 m). */
   sizes: { small: 15, big: 45, mega: 160 } as Record<string, number>,

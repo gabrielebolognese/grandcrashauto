@@ -13,7 +13,8 @@ import { makeWaveMaterial } from './WaveMesh';
 
 /**
  * E04 · Tsunami system (ctx.features.tsunami). ≤ 2 waves at once (mega waves A0 ≥ 150: one), each = 2 draw calls
- * (ring + surge strips). Sources: D01 water hits (radius ≥ 30 m), plane impacts on water ≥ 5 GJ, giant+ meteors on
+ * (ring + surge strips). Sources: D01 water hits (radius ≥ 250 m: nukes, never
+ * missiles or bombs), plane impacts on water ≥ 5 GJ, giant+ meteors on
  * water, and the API `spawn({ x, z, A0 })` (LOCAL x / z, like the rest of the runtime API; `abs: true` = ABSOLUTE)
  * used by E01 (flank slides), E08 (apocalypse), commands, god menu, chaos and the Spawn menu.
  * Riders: every 0.1 s up to 40 dynamic bodies near the camera inside a wave (on the face, or in the surge on land) are
@@ -103,7 +104,7 @@ const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? 
 
 /** A0 (m) from an energy in MJ (spec: clamp(0.9·E^¼, 3, 450)). */
 export const a0FromMJ = (mj: number): number => clamp(0.9 * Math.pow(Math.max(0, mj), 0.25), 3, 450);
-/** A0 (m) from a D01 blast radius on water (bunker buster 30 m ≈ 6, nuke 280 m ≈ 36). */
+/** A0 (m) from a D01 blast radius on water (Sunbreaker 280 m ≈ 36, full nuke 700 m ≈ 74). */
 export const a0FromBlast = (r: number): number => clamp(6 * Math.pow(Math.max(1, r) / 30, 0.8), 3, 450);
 
 export class TsunamiSystem implements FeatureSystem, WaveHost, TsunamiApi {

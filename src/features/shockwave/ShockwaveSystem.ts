@@ -1169,9 +1169,10 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
       const d2 = ex * ex + ez * ez;
       if (d2 > far * far) continue;
       if (_fwd.x * ex + _fwd.z * ez < 0 && d2 > 4 * H * H + 400 && Math.random() < 0.8) continue; // behind the camera
+      const wet = w.water[k] === 1;
+      if (wet && d2 < 3600 + 4 * H * H) continue; // FR-0013: no spray sheets in front of the lens
       n--;
       const y = w.hOut[k];
-      const wet = w.water[k] === 1;
       s.reset();
       s.x = x;
       s.y = y + rnd(0.05, 0.3) * H;
@@ -1307,6 +1308,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     const sp = 16 + 42 * st;
     let k = Math.floor(((Math.atan2(uz, ux) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI * 2) * SEG);
     if (k >= SEG || k < 0) k = 0;
+    if (w.water[k] === 1) return; // FR-0013: over water the gust carries no dust (the shake and the lens split stay)
     const cr = w.col[k * 3], cg = w.col[k * 3 + 1], cb = w.col[k * 3 + 2];
     const s = kit.s;
     for (let i = 0; i < n; i++) {
@@ -1372,6 +1374,13 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     const hot = w.hot * Math.max(0, 1 - (0.8 * w.r) / w.reach);
     const circ = (Math.PI * 2 * g) / 8;
     const lin = 0.15 + 0.01 * wd, lout = 0.3 + 0.004 * wd;
+    // FR-0013: over water no pale sheet may cross the frame: a faint band, faded out around the camera, and no band
+    // where it would hang like a wall between a bridge deck / quay and the sea
+    const W = SHOCK.water;
+    const cp = this.ctx.engine.camera.position;
+    const chord = (Math.PI * 2 * g) / SEG;
+    const near = Math.max(W.near, 0.6 * chord);
+    const maxStep = Math.max(4, 0.6 * chord), maxTilt = Math.max(4, 0.8 * wd);
     for (let k = 0; k <= SEG; k++) {
       const kk = k === SEG ? 0 : k;
       const c = COS[k], s = SIN[k];
@@ -1381,6 +1390,15 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
         a *= dot > 0.15 ? Math.min(1, (dot - 0.15) / 0.5) : 0;
       }
       const wet = w.water[kk] === 1;
+      const kn = kk + 1 >= SEG ? 0 : kk + 1, kp = kk === 0 ? SEG - 1 : kk - 1;
+      if (wet || w.water[kn] === 1 || w.water[kp] === 1) {
+        const h = w.hOut[kk];
+        if (Math.abs(h - w.hOut[kn]) > maxStep || Math.abs(h - w.hOut[kp]) > maxStep || Math.abs(h - w.hIn[kk]) > maxTilt) a = 0;
+        else if (wet) {
+          const f = Math.min(1, Math.max(0, (len3(w.x + c * ro - cp.x, h - cp.y, w.z + s * ro - cp.z) - near) / Math.max(1, W.nearFade)));
+          a *= W.alpha * f * f * (3 - 2 * f);
+        }
+      }
       const vi = base + 2 * k, vo = vi + 1;
       P[vi * 3] = w.x + c * ri;
       P[vi * 3 + 1] = w.hIn[kk] + lin;

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1239 · 2026-12-24
+Endpoint version: 1240 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -3799,11 +3799,11 @@ lightning strike plane engine2 nowarn; wait 2; lightning strike plane engine2 no
 
 ### E04 · Tsunami
 
-**Big blasts or meteors in deep water raise a ring wave; at the shore the sea recedes, then a wall of water runs
+**Nukes and giant meteors in deep water raise a ring wave; at the shore the sea recedes, then a wall of water runs
 inland carrying cars, people and ships, then drains back.** `tsunami nearest-sea big`.
 
 - **Source**: a dome of water heaves over the impact and collapses into a ring (spray column, spray sheets). Sources:
-  any D01 blast ≥ 30 m radius on water (bunker buster ≈ A0 6 m, nuke ≈ 36 m), a giant / extinction meteor on water
+  a nuke on water (a blast of ≥ 250 m radius: Sunbreaker ≈ A0 36 m, the full nuke ≈ 74 m), a giant / extinction meteor on water
   (A0 = 0.9·E_MJ^¼ ≈ 80 m / 230 m), a plane hitting water with ≥ 5 GJ, E01 flank slides, E08 apocalypse, chaos
   (Mayhem+), the menus and the command. Shallower than 15 m at the source: smaller.
 - **Open sea**: a long low swell with a foam line runs out at √(g·depth) (sped up for the screen): fast over deep
@@ -3827,6 +3827,9 @@ Commands:
   `tsunami crosshair mega`, `tsunami 4000 9000 80`.
 - `tsunami status` → `{active, phase (start|drawdown|landfall|backwash|end|none), maxAmplitude, openAmplitude, frontKm,
   landfallInS, waves[], pushed, riders}` (also `gca.json().features.tsunami`). `tsunami stop` = calm the sea.
+- **Missiles, bombs, shells and torpedoes never start one** (FR-0013): they splash and send out ring waves.
+  `tsunami auto off` = nukes, giant meteors and heavy plane crashes at sea don't either (until `tsunami auto on` or a
+  reload); the command, the menus and scripted disasters still do.
 - Event: `tsunami {phase, position, amplitude}`.
 - Menus: Tab → Chaos → Tsunami; Spawn → Disasters → Tsunami (crosshair / map point, U repeats).
 
@@ -4121,7 +4124,7 @@ the world goes **muffled for a beat**. A huge front that hits a cliff or a tall 
 | `shockwave huge ahead 400 air 150` | centre 150 m above the ground: the ring appears where the shell meets the ground and races out (air bursts up to ¼ of the reach still flatten trees) |
 | `shockwave huge ahead 300 x 2` | `x S` = strength multiplier (push, bend, damage, camera; 0–4) |
 | `shockwave ring 800 speed 150 ahead 500` | a custom ring: reach 800 m at 150 m/s (`dv N` = push Δv at 10 % reach) |
-| `shockwave clear` | every wave ends now (also on reset) |
+| `shockwave clear` | every wave ends now (also on reset). Not needed over water: there the ring is only a faint ruffle that fades out near the camera (FR-0013) |
 | `shockwave stats` | `waves [{r, reach, tier, age, pops, trees, targets}], echoes, total, pops, treesFelled, alarms, camHits, echoesTotal, sinceFront, grass, drawn`; the same object is `gca.json().features.shockwave` |
 | `spawn shockwave.huge` | Spawn → Explosions → "Shockwave only" (also `shockwave.medium`, `shockwave.nuke`); U repeats it at the crosshair |
 
@@ -5412,6 +5415,28 @@ A script can say "open water" when the bridge crosses the sea: `damage bridge ex
 Filmable scene, `--local --strict --vertical --fast-preroll --preroll 14 --seconds 14` (ten bombs, then the gap with the sea in it):
 ```
 film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6165 95 292 look 6050 12 328 fov 60; wait 1; bombs 10 at 6075 320 r 30 over 3; wait 10; damage bridge expect broken
+```
+
+### FR-0013 · Weapon blasts in water only splash
+
+**A missile, bomb, shell or torpedo that lands in the sea, a lake or a river throws up a splash and a ring of waves. It never
+starts a tsunami.** No command and no switch: it is always so. Scenes no longer need `tsunami stop` or `shockwave clear` after a
+hit in the water.
+
+- **What you see:** a column of spray, 1 to 3 rings rolling outwards and steam from the hot ones. Small rockets make a small
+  splash and one ring.
+- **No water sheets over the frame.** The shock ring is only a faint ruffle on water and fades out around the camera. It no longer
+  hangs like a pale wall between a bridge deck and the sea. Ring waves, big spray and mist thin out before they reach the lens.
+- **Still a tsunami:** a nuke, a giant meteor, a heavy plane crash at sea (≥ 5 GJ, a big airliner at high speed), and `tsunami …`.
+- `tsunami auto off` stops those impacts from starting one too (a story about an airliner falling into the sea); `tsunami auto on`
+  or a reload brings them back. `tsunami` itself always works.
+
+Check in a script: `tsunami status` answers `"active":0` after the salvo.
+
+Filmable scene, `--local --strict --vertical --fast-preroll --preroll 14 --seconds 12` (five bombs into the sea beside the bridge; the
+framing is the one of FR-0012):
+```
+film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6165 95 292 look 6050 12 328 fov 60; wait 1; bombs 5 at 6060 390 r 30 over 3; wait 9; tsunami status
 ```
 
 ### G01 · God menu
@@ -16286,6 +16311,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1240 · 2026-12-24:** Missiles, bombs and shells that hit the sea or a lake make a splash and a ring of waves, never a tsunami, and no pale water sheets cross the frame (try `bombs 5 at <x> <z>` on the sea). Nukes and giant meteors still start a tsunami; `tsunami auto off` stops that too.
 
 - **v1239 · 2026-12-24:** Destroy a bridge over the sea and the gap now shows the water: no pale sand strip in the shape of the deck and no black walls hanging from the bomb marks. Try: bridge go; bridge break ahead
 

@@ -115,6 +115,8 @@ void main() {
     col = mix(col, vec3(0.95, 0.97, 1.0) * (0.5 + 0.5 * diff * uSunColor) * day, foam);
     a = clamp(h / max(0.05, 0.32 * amp), 0.0, 1.0);
     a = max(a * 0.92, foam);
+    // T7 hook (FR-0013): a crest rolling under a low camera must not cover the frame
+    a *= smoothstep(3.0, 24.0, distance(cameraPosition, vW));
   }
   #ifdef USE_FOG
     #ifdef FOG_EXP2

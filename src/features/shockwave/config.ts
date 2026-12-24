@@ -66,6 +66,8 @@ export const SHOCK = defineFeatureConfig('shockwave', {
   widthK: 0.12,
   widthMax: 0.06,
   lead: 0.6,
+  /** FR-0013: over water the band is only a faint ruffle (× alpha), gone near the camera (fades in over nearFade m past near m). */
+  water: { alpha: 0.35, near: 25, nearFade: 90 },
   /** Air shell: start alpha (fades to 0 over the tier's shell s); lens = how hard its edge bends the view (heat pass, 0 = off). */
   shellAlpha: 0.25,
   lens: 1,

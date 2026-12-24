@@ -471,6 +471,11 @@ export class BlastKit {
       // F09: a classified impact (a nuke = cataclysm: column, dome, rings; the fireball boils the water: steam)
       if (this.ctx.fx.waterImpact) this.ctx.fx.waterImpact({ position: _w, velocity: _wv, size: Math.min(60, R * 0.7), cls: tier === 'nuke' ? 'cataclysm' : undefined, hot: true, waterY: surf.y, source: `blast ${tier}` });
       else this.ctx.fx.splash?.({ position: _w, velocity: _wv, size: Math.min(60, R * 0.7) });
+    } else if (surf.surface === 'water' && !crowded) {
+      // T7 hook (FR-0013): a small warhead in the water splashes and sends out a ring too
+      _w.set(p.x, surf.y, p.z);
+      _wv.set(vx * 0.2, -Math.sqrt(70 * Math.max(4, R * 2)), vz * 0.2);
+      this.ctx.fx.waterImpact?.({ position: _w, velocity: _wv, size: Math.max(1, R * 0.7), cls: 'splash', waterY: surf.y, source: `blast ${tier}` });
     }
 
     // ground bounce glow: an additive quad on the ground lights it without a real light

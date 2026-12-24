@@ -112,7 +112,8 @@ const DOC =
   'tsunami <here|crosshair|ahead|nearest-sea|<x> <z>> [small|big|mega|<A0 m>] · start a tsunami at a point on the sea / a lake ' +
   '(x z ABSOLUTE; nearest-sea = the deepest water ~6 km away (3–15 km); here = under the camera; crosshair = where you look at the water). ' +
   'Sizes: small A0 15 m, big 45, mega 160 (one mega at a time, 2 waves at most). tsunami status → {active, phase, maxAmplitude, ' +
-  'openAmplitude, frontKm, landfallInS}. tsunami stop = calm the sea.';
+  'openAmplitude, frontKm, landfallInS}. tsunami stop = calm the sea. tsunami auto off|on = impacts (nukes, giant meteors, ' +
+  'heavy plane crashes) may not / may start one by themselves (missiles and bombs never do).';
 
 function tsunamiCommand(words: string[], ctx: GameContext): string {
   const S = sys;
@@ -121,6 +122,11 @@ function tsunamiCommand(words: string[], ctx: GameContext): string {
   if (w0 === 'status' || w0 === 'state') return JSON.stringify(S.status());
   if (w0 === 'stop' || w0 === 'clear' || w0 === 'calm') return `ok: ${S.stopAll()} tsunami(s) stopped`;
   if (w0 === 'help') return DOC;
+  if (w0 === 'auto') {
+    if (words[1] === 'off' || words[1] === 'on') TC.sources = words[1] === 'on';
+    else if (words[1] !== undefined) return 'error: tsunami auto on|off';
+    return `ok: tsunami auto ${TC.sources ? 'on (nukes, giant meteors and heavy plane crashes at sea start one)' : 'off (only the command, the menus and scripted disasters start one)'}`;
+  }
   const nums = words.filter((w) => /^-?\d+(\.\d+)?$/.test(w)).map(parseFloat);
   const named = sizeOf(words);
   let A0 = named ?? TC.sizes.big;
@@ -268,7 +274,7 @@ registerCodex({
   category: 'Disasters',
   feature: 'tsunami',
   controls: {
-    pc: 'Any big blast in deep water starts one (giant meteor, nuke, bunker buster, a heavy plane crash at sea). Tab → Chaos → Tsunami: where you look at the sea, from the nearest sea, MEGA, small, "Watch it from the beach". Tab → Spawn → Disasters → Tsunami at the crosshair (or a map point), U repeats. Stand on the beach: the sea pulls back, then the wall comes. Drive onto the face and it throws you inland; a boat on it surfs.',
+    pc: 'A nuke, a giant meteor or a heavy plane crash in deep water starts one (missiles and bombs only splash and send out rings). Tab → Chaos → Tsunami: where you look at the sea, from the nearest sea, MEGA, small, "Watch it from the beach". Tab → Spawn → Disasters → Tsunami at the crosshair (or a map point), U repeats. Stand on the beach: the sea pulls back, then the wall comes. Drive onto the face and it throws you inland; a boat on it surfs.',
     pad: 'GOD → Chaos → Tsunami; GOD → Spawn → Disasters → Tsunami, FIRE confirms the crosshair point.',
     phone: '☰ GOD → Chaos → Tsunami (no HUD button); ☰ → Spawn → Disasters → Tsunami, then tap the sea or a map point.',
   },
