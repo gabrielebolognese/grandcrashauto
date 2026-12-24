@@ -46,7 +46,7 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--batch f1 f2 …` | | several scene files, or a `.json` shot list, in one page load; the world is reset between them (§2b) |
 | `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot, same browser · folder for the outputs |
 | `--keep [min]` · `--keep-stop` | · | leave the loaded game open for the next run: it starts with a world reset, not a page load (§2k) · close it now |
-| `--classic` · `--preset p` | · `slow` | the old frame loop (also the automatic fallback, §2k) · x264 preset of the MP4 |
+| `--classic` · `--preset p` | · `veryfast` (classic: `slow`) | the old frame loop (also the automatic fallback, §2k) · x264 preset of the MP4 |
 | `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
 | `--strict` | | a scene command replying `error…` or a page error after the scene started stops the take: only the `.txt` (with the error), exit 2. The game's "worker stopped answering" notice (a busy machine) does not count |
 | `--seed N` | | seeded outcome: same paint, traffic and same things broken in the rehearsal and the take, at any `--fps` (§8) |
@@ -203,8 +203,9 @@ node public/endpoint/film.mjs --local --vertical --dry --fps 10 --no-audio --fas
 node public/endpoint/film.mjs --local --vertical --fps 30 --quality medium --fast-preroll --strict --seed 7 --sound-sync --keep --out-dir <dir> --batch s1.scene s2.scene …
 ```
 - **The fast loop** (always on): the frame loop runs in the page (`gca.film.run`), each frame is read back from the GPU while the
-  next one is simulated, raw frames are POSTed to a local port of the recorder and piped into ffmpeg while the shot runs. No JPEG
-  per frame, no image files, no encode afterwards. Same steps, same events, same sound as the classic loop.
+  next one is simulated, a worker turns it into YUV 4:2:0 and POSTs it to a local port of the recorder, which pipes it into ffmpeg
+  while the shot runs (x264 `veryfast`, CRF 17). No JPEG per frame, no image files, no encode afterwards. The sound of a step
+  renders while the step is drawn. Same steps, same events, same sound as the classic loop.
 - **`--dry` draws only the 16 pictures of its contact sheet** (and the frame before each, and one frame per game second).
 - **`--keep [minutes]`**: the browser with the loaded game stays open after the run (detached, idle: the game only moves when a
   recorder steps it). The next run with the same URL and `--quality`, from any project on this machine, takes it over: a world
@@ -407,6 +408,15 @@ camera cuts the wings of a close jet.
   What is left in a take: the sound render and the 8 MB per frame that cross from the page to ffmpeg while x264 uses the same
   cores. What is left in a rehearsal: the sound (`--no-audio` removes it: about 45 s less) and `wait loaded`.
   The numbers move with the machine's load: page loads of 131 s and 184 s were seen on the same day.
+
+  **"now" = endpoint v1260.** v1261 goes after what these tables left, and is NOT measured yet (run
+  `node scripts/perf/film-timing.mjs --url … --only B` and replace this paragraph): the step's sound starts when the step is
+  simulated (it overlaps drawing + readback: up to the 28 s of those two), frames cross as I420 from a worker (3.1 MB instead of
+  8.3 MB a frame, against the 27 s of waiting for the recorder), x264 `veryfast` (a third of `slow`'s CPU: 7 s against 22 s for
+  these 450 frames, + 5 % file size), `wait loaded` steps without the 130 ms real-time floor (the hold took the same 5–12 game
+  seconds whatever the pace), and a reset of 3.7 instead of 8.3 game seconds after a take without sound. Goals of the request:
+  rehearsal under 1 min, take under 2 min. Expected from the tables: a `--no-audio` rehearsal at about 45–55 s, a take at about
+  1 min 50 s to 2 min 20 s; with sound a rehearsal stays near 1 min 30 s (the sound is the wall).
 - **Several cameras (§2j), measured on this laptop** (2026-12-24, recorder v9, one `--batch` of the same 15 s shot: `--vertical`
   1080x1920, 30 fps = 450 ticks, medium quality, `--seed 7`, three tanks bombed twice, the dev server, other jobs running on the machine):
 

@@ -7,7 +7,7 @@
  *   run B            --keep --batch  the same two shots, fast loop, in the page run A left open        ← a kept page
  *   then   --keep-stop
  *
- *   node scripts/perf/film-timing.mjs --url http://localhost:600N/ [--out .smoke/film-timing] [--seconds 15] [--only A|B]
+ *   node scripts/perf/film-timing.mjs --url http://localhost:600N/ [--out .smoke/film-timing] [--seconds 15] [--only A|B] [--no-audio]
  *
  * It IS a browser run (two recorder runs, one page load, about 10–15 min on a busy machine): your ONE smoke run of the
  * task. Needs a dev server (or a static build) of the checkout you want to measure; never point it at port 5999 while
@@ -53,7 +53,7 @@ const shots = (tag) => {
 };
 
 const film = join(root, 'public', 'endpoint', 'film.mjs');
-const common = ['--url', url, '--vertical', '--quality', 'medium', '--seconds', seconds, '--preroll', '2', '--fast-preroll', '--strict', '--seed', '7', '--sound-sync', '--no-open', '--out-dir', out, '--keep', '10'];
+const common = [...(args.includes('--no-audio') ? ['--no-audio'] : []), '--url', url, '--vertical', '--quality', 'medium', '--seconds', seconds, '--preroll', '2', '--fast-preroll', '--strict', '--seed', '7', '--sound-sync', '--no-open', '--out-dir', out, '--keep', '10'];
 function run(tag, extra) {
   const t0 = Date.now();
   console.error(`\n[film-timing] run ${tag}: ${extra.join(' ') || '(fast loop)'}`);
@@ -98,13 +98,13 @@ for (const r of rows) {
   const t = r.timing;
   console.log(`| ${r.shot} (${r.size} @ ${r.fps}) | ${r.loop} | ${s1(t.browserS)} | ${t.page} ${s1(t.pageS)}${t.settleS ? ` + ${s1(t.settleS)}` : ''} | ${s1(t.bakesS)} | ${s1(t.prerollS)} | ${s1(t.shotS)} | ${s1(t.finishS + (t.filesS || 0))} | **${s1(t.totalS)}** |`);
 }
-console.log('\n| Shot | Steps (drawn / filmed) | Simulation | Drawing | Readback | JPEG in page | To recorder | Wait GPU | Sound | Text views | Recorder side |');
-console.log('|---|---|---|---|---|---|---|---|---|---|---|');
+console.log('\n| Shot | Steps (drawn / filmed) | Simulation | Drawing | Readback | JPEG in page | Wait GPU | Wait recorder | Sound | Recorder side |');
+console.log('|---|---|---|---|---|---|---|---|---|---|');
 for (const r of rows) {
   const x = r.timing?.shot;
   if (r.error || !x) continue;
   const rec = r.timing.recorder ? `frame calls ${ms(r.timing.recorder.evalMs)}, image files ${ms(r.timing.recorder.writeMs)}, sheets + encode ${s1(r.timing.encodeS)}` : r.timing.pipe ? `ffmpeg pipes ${ms(r.timing.pipe.ms)}, encoder tail ${s1(r.timing.pipe.tailS)}` : '';
-  console.log(`| ${r.shot} | ${x.steps} (${x.drawn} / ${x.grabbed}) | ${ms(x.simMs)} | ${ms(x.renderMs)} | ${ms(x.readMs)} | ${ms(x.encodeMs)} | ${ms(x.sendMs)} | ${ms(x.gpuWaitMs)} | ${ms(x.soundMs)} | ${ms(x.stateMs)} | ${rec} |`);
+  console.log(`| ${r.shot} | ${x.steps} (${x.drawn} / ${x.grabbed}) | ${ms(x.simMs)} | ${ms(x.renderMs)} | ${ms(x.readMs)} | ${ms(x.encodeMs)} | ${ms(x.gpuWaitMs)} | ${ms(x.sinkWaitMs)} | ${ms(x.soundMs)} | ${rec} |`);
 }
 console.log('\n(seconds; "Page" = the page load + settling, or the world reset of a batch / kept page)');
 for (const r of runs) console.log(`run ${r.tag}: exit ${r.code}, ${r.wallS.toFixed(0)} s wall`);

@@ -1905,3 +1905,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   one step ahead would need every `.value =` / `start()` in the audio code to read a logical clock (481 sites): not done. The MP4 of
   the classic loop is full-range (`yuvj420p`, from the JPEGs): the fast one asks for the same. `wait loaded` is tick-bound (same
   ~5–12 game s whatever the real time).
+- **Round 2 (landed after the measurement, NOT seen in a browser, not measured)**, each aimed at a number of that run:
+  `i420.ts` + a frame worker (blob URL, source = `toI420.toString()`; probe at first use, main thread converts when it does not
+  answer): frames cross as I420 top-down full range (`&fmt=i420`; the recorder picks ffmpeg's input per first frame, RGBA of v1260
+  still works) · `engine.onFilmSim` (hook after the update of a film step's last tick): the step's sound starts there and overlaps
+  its drawing + readback · `Skipper.holdOnly()`: steps held by `wait loaded` alone skip the real-time floor · `StageReset.run(used,
+  quiet)`: no 4.6 s of loop fade-out after a take that rendered no sound (`heard` flags on TakeRunner / Skipper) · x264 `veryfast`
+  in the fast loop. Checked without a browser: the conversion through ffmpeg (orientation, every corner of the colour cube; `+ 511`
+  keeps pure red / blue from wrapping), the worker source with stubs in Node, the ffmpeg command lines, presets on the filmed take.
+- **Follow-up FR-0029-b**: measure round 2 (`node scripts/perf/film-timing.mjs --url http://localhost:6002/ --only B`, then the same
+  with `--no-audio`) and replace the "v1261 … NOT measured yet" paragraph in docs/FILMING.md §8 and the "Since that measurement"
+  block in public/endpoint/features/FR-0029.md. If a fast take logs `loop    classic (the fast loop failed …)`, the reason is there.
+- Ideas left: the offline sound itself (a third of real time in a busy shot) is the wall now; a draft sound for rehearsals
+  (render a step's sound while the next step simulates, with a logical `currentTime`) would hide it behind the simulation.

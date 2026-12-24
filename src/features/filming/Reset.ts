@@ -137,8 +137,8 @@ export class StageReset {
     return line || 'director on; director freq normal';
   }
 
-  /** `used` = the commands of the take that just ended. */
-  async run(used: readonly string[]): Promise<FilmResetResult> {
+  /** `used` = the commands of the take that just ended; `quiet` = it rendered no sound. */
+  async run(used: readonly string[], quiet = false): Promise<FilmResetResult> {
     const t0 = performance.now();
     const base = this.base;
     if (!base) return { ok: false, ms: 0, dirty: ['no baseline: call gca.film.baseline() before the first scene'], restored: 0 };
@@ -208,7 +208,8 @@ export class StageReset {
       if (base.weather) ctx.env.settleWeather?.('filming', base.weather);
     });
     // the sound loops of the last take close after 4 s of quiet: they must not live on in the next take's mix
-    await this.play(4.6);
+    // (FR-0029: a take without sound, a `--no-audio` rehearsal, started none)
+    if (!quiet) await this.play(4.6);
     // a slow-motion dip that was still easing out
     for (let k = 0; k < 8 && Math.abs(ctx.engine.timeScale - 1) > 0.01; k++) await this.play(1);
     // last: a teleport's arrival keeps the car rolling for a second, so the exact start pose comes after it

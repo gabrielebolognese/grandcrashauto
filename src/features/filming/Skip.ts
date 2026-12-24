@@ -23,6 +23,8 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => window.setTimeou
 
 export class Skipper {
   private sinceDraw = 0;
+  /** FR-0029: a sound step was rendered since the last world reset. */
+  heard = false;
   private port: MessagePort | null = null;
   private waiters: (() => void)[] = [];
 
@@ -38,6 +40,18 @@ export class Skipper {
     const air = f.y - ctx.world.groundHeightAt(f.x, f.z) > AIR_M;
     const ready = ctx.terrain.arrivalReady ? ctx.terrain.arrivalReady(f.x, f.z, READY_R, air) : air || ctx.terrain.isReady(f.x, f.z, READY_R);
     return ready ? 0 : 1;
+  }
+
+  /**
+   * FR-0029: the only thing waited for is the scene's own `wait loaded` (no teleport on its way, no code loading). Its
+   * game time is free (the recorder does not count held steps) and the world streams in per tick, so the steps run on
+   * without the real-time floor: measured, a hold took the same 5–12 game seconds at 130 ms and at 200 ms per tick.
+   */
+  holdOnly(): boolean {
+    const { ctx } = this;
+    if (!ctx.features.loaded?.holding) return false;
+    const p = ctx.features.teleport?.phase;
+    return !(p === 'cover' || p === 'stream' || ctx.lazy?.busy || ctx.streaming?.busy);
   }
 
   /** Play up to n film steps of dt s; returns after about budgetMs of real time (call again for the rest). */
@@ -64,8 +78,9 @@ export class Skipper {
       // start a step early or late, nobody hears them. The drawn end of the preroll is sample-exact again.
       if (sound) await sound;
       sound = ctx.audio.filmAudioStep?.() ?? null;
+      if (sound) this.heard = true;
       done++;
-      const w = this.waiting();
+      const w = this.holdOnly() ? 0 : this.waiting();
       const left = (w === 2 ? LOAD_MS : w === 1 ? CATCHUP_MS : 0) * ticks - (performance.now() - t0);
       if (left > 1) {
         await sleep(left);

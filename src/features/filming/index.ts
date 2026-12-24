@@ -182,7 +182,10 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     this.tally.clear();
     this.arrivalS = 0;
     this.take.release();
-    return this.stage.run(this.cmds.map((c) => c.cmd));
+    // FR-0029: a take without sound left no sound loops behind: the reset does not have to play them out
+    const quiet = !this.take.heard && !this.skipper.heard;
+    this.take.heard = this.skipper.heard = false;
+    return this.stage.run(this.cmds.map((c) => c.cmd), quiet);
   }
 
   // ── FR-0029 ──

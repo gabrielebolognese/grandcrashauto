@@ -59,7 +59,7 @@
  * one .events.json ("cameras" + every event's place in each frame: where.cams), one .wav (heard from the scene's own camera).
  * Every tick is simulated once and drawn once per camera. Name the cameras before frame 0 (in the preroll). Works with
  * --dry and --batch (each shot names its own cameras). Up to 3 extra cameras.
- * FASTER TAKES (recorder v10, game endpoint v1260+; nothing to add to the command line): the frame loop runs in the page, a
+ * FASTER TAKES (recorder v10, game endpoint v1260+, all of it from v1261; nothing to add to the command line): the frame loop runs in the page, a
  * frame is read back from the GPU while the next one is simulated, raw frames go straight into ffmpeg while the shot still
  * runs (no image files, no encode afterwards), a --dry rehearsal draws only the 16 pictures of its contact sheet, and real
  * time is given to loading only while something loads. Same steps, same events, same sound as before.
@@ -68,7 +68,9 @@
  *                         after that many idle minutes (default 15) · --keep-stop closes it now
  *   --classic             the old frame loop (a JPEG per frame through DevTools, image files, encode at the end). The
  *                         recorder falls back to it by itself on an older game build or when the fast loop fails
- *   --preset slow         x264 preset of the MP4 (CRF 17 either way; "medium" / "fast" = less CPU, bigger file)
+ *   --preset veryfast     x264 preset of the MP4, CRF 17 either way (default: veryfast in the fast loop, where the encoder
+ *                         shares the machine with the game: a third of the CPU of "slow" for a 5 % bigger file; slow in
+ *                         the classic loop)
  * Every take's .txt ends with "time": where its real seconds went (events.json "timing").
  * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
@@ -197,7 +199,7 @@ function makeTake(text, own, defName) {
     like: o('like') ? resolve(o('like')) : null,
     wantAudio: !f('no-audio'),
     fastPreroll: f('fast-preroll'),
-    classic: f('classic'), preset: o('preset', 'slow'), fellBack: '',
+    classic: f('classic'), preset: o('preset', ''), fellBack: '',
     logEvery: Number(o('log-every', dry ? 0.5 : 1)),
     out: batch ? stem + '.mp4' : out,
     logFile: stem + '.txt', sheetFile: stem + '.sheet.jpg', eventsFile: stem + '.events.json', wavFile: stem + '.wav', sfxFile: stem + '.sfx.wav',
@@ -874,11 +876,16 @@ async function sinkReady() {
  */
 function openPipes(t, cams, sheetList, total) {
   const { W, H, fps, dry } = t;
-  const size = W * H * 4;
   const stem = t.out.replace(/\.mp4$/i, '');
   const noSheet = t.flag('no-sheet') || ff.status !== 0;
   const tw = Math.round(Math.min(W, 1920) / 4 / 2) * 2;
-  const rawIn = ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', 'rgb0', '-video_size', `${W}x${H}`];
+  // what the page sends: I420, upright, a JPEG's full-range colours (game v1261+) · RGBA, bottom row first (v1260)
+  const FMT = {
+    i420: { size: (W * H * 3) / 2, pix: 'yuvj420p', flip: '' },
+    rgba: { size: W * H * 4, pix: 'rgb0', flip: 'vflip' },
+  };
+  const rawIn = (f) => ['-y', '-loglevel', 'error', '-f', 'rawvideo', '-pixel_format', f.pix, '-video_size', `${W}x${H}`];
+  const preset = t.preset || 'veryfast';
   const sheetNo = new Map(sheetList.map((i, k) => [i, k]));
   const P = { error: null, pipeMs: 0, tailS: 0, frames: 0, outs: new Map(), take: null, finish: null, abort: null };
   const proc = (argv, file) => {
@@ -896,13 +903,14 @@ function openPipes(t, cams, sheetList, total) {
     });
     return o;
   };
-  const out = (name) => {
+  const out = (name, f) => {
     let o = P.outs.get(name);
     if (o) return o;
     const s = name === 'main' ? stem : `${stem}-${name}`;
-    o = { name, video: null, sheet: null, next: 0, tiles: 0, last: null, repeated: 0, frames: 0, stills: [], videoFile: s + '.mp4', sheetFile: s + '.sheet.jpg' };
-    if (!dry) o.video = proc([...rawIn, '-framerate', String(fps), '-i', 'pipe:0', '-vf', 'vflip', '-c:v', 'libx264', '-preset', t.preset, '-crf', '17', '-pix_fmt', 'yuvj420p', '-movflags', '+faststart'], o.videoFile); // full range, like the classic loop's JPEG frames
-    if (!noSheet) o.sheet = proc([...rawIn, '-framerate', '1', '-i', 'pipe:0', '-vf', `vflip,scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3'], o.sheetFile);
+    o = { name, fmt: f, video: null, sheet: null, next: 0, tiles: 0, last: null, repeated: 0, frames: 0, stills: [], videoFile: s + '.mp4', sheetFile: s + '.sheet.jpg' };
+    // (yuvj420p out = full range, like the classic loop's JPEG frames)
+    if (!dry) o.video = proc([...rawIn(f), '-framerate', String(fps), '-i', 'pipe:0', ...(f.flip ? ['-vf', f.flip] : []), '-c:v', 'libx264', '-preset', preset, '-crf', '17', '-pix_fmt', 'yuvj420p', '-movflags', '+faststart'], o.videoFile);
+    if (!noSheet) o.sheet = proc([...rawIn(f), '-framerate', '1', '-i', 'pipe:0', '-vf', `${f.flip ? f.flip + ',' : ''}scale=${tw}:-2,tile=4x4`, '-frames:v', '1', '-q:v', '3'], o.sheetFile);
     P.outs.set(name, o);
     return o;
   };
@@ -923,9 +931,12 @@ function openPipes(t, cams, sheetList, total) {
     const i = Number(q.get('i'));
     const t0 = Date.now();
     const buf = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks);
-    if (buf.length !== size || Number(q.get('w')) !== W || Number(q.get('h')) !== H) throw new Error(`frame ${i} of ${name} is ${q.get('w')}x${q.get('h')} (${buf.length} bytes), the take is ${W}x${H}`);
+    const f = FMT[q.get('fmt') || 'rgba'];
+    if (!f) throw new Error(`frame ${i} of ${name}: unknown frame format "${q.get('fmt')}" (a newer game than this recorder: fetch film.mjs again)`);
+    if (buf.length !== f.size || Number(q.get('w')) !== W || Number(q.get('h')) !== H) throw new Error(`frame ${i} of ${name} is ${q.get('w')}x${q.get('h')} (${buf.length} bytes), the take is ${W}x${H}`);
     if (name !== 'main' && !cams.some((c) => c.name === name)) throw new Error(`a frame of an unknown camera "${name}"`);
-    const o = out(name);
+    const o = out(name, f);
+    if (o.fmt !== f) throw new Error(`frame ${i} of ${name} changed its format`);
     if (!(i >= o.next && i < total)) throw new Error(`frame ${i} of ${name} came after frame ${o.next - 1}`);
     if (o.video) {
       // a camera the scene took away for a while holds its last picture, in step with the others
@@ -1324,7 +1335,7 @@ function finishTake(t, c) {
     if (r.status === 0) note(`\nsheet   ${file}${label ? ` (camera ${label})` : ''}\n        tiles left→right, top→bottom at t = ${list.map((s) => s.t.toFixed(1)).join(', ')} s`);
     else note(`\nsheet   ${label ? `camera ${label}: ` : ''}failed: ` + r.stderr);
   };
-  const encode = (dir, file) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
+  const encode = (dir, file) => spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(fps), '-i', join(dir, 'f%05d.jpg'), '-c:v', 'libx264', '-preset', t.preset || 'slow', '-crf', '17', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', file], { encoding: 'utf8' });
   const tEnc = Date.now();
   const why = (p) => (p ? p.err.trim().split('\n')[0] || 'no output' : 'no frames');
   if (pipe) {

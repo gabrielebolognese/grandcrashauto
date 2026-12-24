@@ -344,6 +344,8 @@ export class Engine {
     cancelAnimationFrame(this.rafId);
   }
 
+  /** T2 hook (FR-0029): after the update of a film step's last tick, before its picture (src/features/filming/Take.ts). */
+  onFilmSim: (() => void) | null = null;
   /** T6 hook (FR-0027): before every film tick (seeded takes: src/core/take.ts). */
   onFilmTick: (() => void) | null = null;
   /** T6 hook (FR-0027): a seeded take starts: no left-over step fraction, the game clock on a round 10 minutes. */
@@ -416,6 +418,8 @@ export class Engine {
     const t1 = timing ? performance.now() : 0;
 
     this.onUpdate(scaled, alpha, realDt);
+    // T2 hook (FR-0029): the film step is simulated, its picture comes next: its sound starts rendering meanwhile
+    if (this.onFilmSim !== null && this.filming && !this.filmPartial) this.onFilmSim();
     const t2 = timing ? performance.now() : 0;
     if (this.filmUndrawn) {
       // T2 hook (FR-0009): no picture, but the world matrices a render refreshes (muzzles, raycasts, event projection)
