@@ -163,8 +163,15 @@ export class Capture {
     const heatOn = post?.heat?.enabled, turboOn = post?.turbo?.enabled;
     const rays = post?.rays?.uniforms?.uStrength;
     const raysWas = rays?.value;
+    // photo mode's real depth of field (High) is focused for the game camera: the extra pictures get its tilt-shift look
+    const grade = (this.ctx.features.photomode as unknown as { grade?: { params?: { dof: boolean; tilt: boolean } } } | undefined)?.grade?.params;
+    const dofWas = grade?.dof === true, tiltWas = grade?.tilt === true;
     try {
       r.shadowMap.autoUpdate = false;
+      if (grade && dofWas) {
+        grade.dof = false;
+        grade.tilt = true;
+      }
       if (chain && post) {
         if (post.heat && heatOn !== undefined) post.heat.enabled = false;
         if (post.turbo && turboOn !== undefined) post.turbo.enabled = false;
@@ -193,6 +200,10 @@ export class Capture {
         if (rays) rays.value = raysWas;
       } else e.post = post as typeof e.post;
       r.shadowMap.autoUpdate = shadow;
+      if (grade && dofWas) {
+        grade.dof = true;
+        grade.tilt = tiltWas;
+      }
       cam.position.copy(this.keepPos);
       cam.quaternion.copy(this.keepQuat);
       cam.fov = fov;

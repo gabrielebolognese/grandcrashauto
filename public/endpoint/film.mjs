@@ -758,6 +758,8 @@ async function captureTake(t) {
   const shotRealS = Math.round((Date.now() - tStart) / 100) / 10;
   note(`\n===== end of the shot (shot ${seconds.toFixed(1)} s)\n` + (await js('gca.state()')));
   for (const c of cams) if (c.repeated) note(`camera  ${c.name}: ${c.repeated} frames repeat its last picture (the scene removed it during the shot)`);
+  // the moves the scene sent to the cameras during the shot (`cams low freecam move … over 4`)
+  if (cams.length) for (const e of await js('gca.film.cams()').catch(() => [])) Object.assign(cams.find((c) => c.name === e.name) ?? {}, { moves: e.moves });
   const gameSeconds = Math.round(((await js('gca.json().t')) - clock0) * 100) / 100;
   note(`\nclock   ${gameSeconds} s of game time in ${seconds} s of film (less = slow motion in the scene)`);
   const cmdsEnd = await sceneCommands();

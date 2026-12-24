@@ -351,8 +351,23 @@ camera cuts the wings of a close jet.
   load; a dry run ~1–3 min. The machine is shared with other projects' browsers: when another headless WebGL job
   runs, loads can stall for minutes (the recorder waits `--load-timeout` s, default 300, then exits 1: try again
   later).
-- **Disk:** frames are kept in the temp dir until the MP4 is assembled (~0.3 MB per vertical frame: 15 s ≈ 150 MB,
-  deleted afterwards). Outputs: MP4 ~10–25 MB per 15 s vertical, WAV 5.8 MB per 30 s, events.json < 200 kB.
+- **Several cameras (§2j), measured on this laptop** (2026-12-24, recorder v9, one `--batch` of the same 15 s shot: `--vertical`
+  1080x1920, 30 fps = 450 ticks, medium quality, `--seed 7`, three tanks bombed twice, the dev server, other jobs running on the machine):
+
+  | Cameras | Filming the 450 ticks | Sheets + MP4 encoding | Shot + encoding | Per tick |
+  |---|---|---|---|---|
+  | 1 (main) | 112 s | 28 s | **2 min 20 s** | 0.25 s |
+  | 2 (main + `low`) | 219 s | 66 s | **4 min 45 s** | 0.49 s |
+  | 4 (main + `low` + `top` + `hood`) | 495 s | 159 s | **10 min 54 s** | 1.10 s |
+
+  On top, once per take whatever the number of cameras: the page load (131 s; 11–12 s for the reset between shots of a batch) and the
+  preroll (62–84 s here, most of it `wait loaded` after the teleport). So this shot from 4 angles = one take of about 14 min with a
+  fresh page, instead of four takes of about 6 min each that end four different ways. An extra camera costs about what the main one
+  costs (draw, read back, JPEG, encode): the saving is the load, the preroll and the simulation, and above all that it is ONE run.
+  A `--dry` rehearsal draws only the 16 sheet moments per camera: 4 cameras cost almost nothing more than 1 there. MP4s are encoded
+  one after the other (about 35–40 s per camera).
+- **Disk:** frames are kept in the temp dir until the MP4 is assembled (~0.3 MB per vertical frame: 15 s ≈ 150 MB
+  per camera, deleted afterwards). Outputs: MP4 ~10–25 MB per 15 s vertical, WAV 5.8 MB per 30 s, events.json < 200 kB.
 - **Sync, measured** (`node scripts/film-check.mjs <take.mp4>`: first luma jump of the flash vs the logged frame,
   WAV onset vs `soundT`): flash on the logged frame (0 frames off), sound onset +14 ms (0.42 frame) after it.
 

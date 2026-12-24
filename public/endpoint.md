@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1258 · 2026-12-24
+Endpoint version: 1259 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5933,8 +5933,11 @@ node film.mjs --local --vertical --seconds 15 --preroll 4 --strict --seed 7 --no
 - **Picking the angle:** `cameras[].eventsInFrame` counts the events each camera has in its frame; `events[].where.cams.low` tells
   whether the hit you want is inside that picture and where.
 
-**What it costs:** each tick is simulated once and drawn once per camera, so a take with 4 cameras takes about as long as its drawing
-times 4, not 4 takes (no extra load, preroll or simulation). Measured times: `docs/FILMING.md` §8.
+**What it costs:** each tick is simulated once and drawn once per camera. Measured on the builder's laptop for the same 15 s vertical
+shot at 30 fps (filming + encoding, after the page load and the preroll, which are paid once): 1 camera 2 min 20 s · 2 cameras
+4 min 45 s · 4 cameras 10 min 54 s. An extra camera costs about what the main one costs to draw and encode; what you save is the
+load, the preroll and the simulation of every further take, and the angles show the same run. A `--dry` rehearsal with 4 cameras
+takes about as long as with 1. Details: `docs/FILMING.md` §8.
 
 **Limits**
 - Detail follows the player and the game camera, as always: ground, props, people and traffic exist around what you control. Keep the
@@ -16833,6 +16836,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1259 · 2026-12-24:** Multi-camera takes (cams add <name> <camera>, recorder v9) measured on the laptop for the same 15 s vertical shot: 1 camera 2 min 20 s, 2 cameras 4 min 45 s, 4 cameras 10 min 54 s (filming + encoding; load and preroll paid once). events.json 'cameras' now lists the moves sent to each camera during the shot; photo depth of field no longer blurs the extra pictures with the main camera's focus.
 
 - **v1258 · 2026-12-24:** Multi-camera takes: 'cams add low freecam at 7.4 -1868 up 9 look 5 -1790 fov 48; cams add hood cam hood' names extra film cameras and the recorder (v9) films ONE run from all of them: <name>-<cam>.mp4 + a contact sheet per camera, one events.json (each event's place in every frame), one WAV. Live: god menu World > Camera > Leave a film camera here / Look through an extra camera, or 'cams view low'.
 

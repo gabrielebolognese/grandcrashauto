@@ -1852,3 +1852,34 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   `Frame.pick` and never takes newcomers; `with` (us / with me) = `Frame.wing()`, seeded at your plane.
 - Plain `camera frame jets` while you fly a jet takes yours before ambient ones. After a crash it holds the wreck, then your next flight.
 - God item `skyframe.me`, json `mine`. Checked by typecheck and reading only, NOT seen in a browser.
+
+## IN-my1u9ei241 / FR-0028 · multi-camera takes (`cams add`) · 2026-12-24
+- `src/features/multicam/`: `Cam.ts` = one extra camera (pose + a solver of its own, never on the rig): `FreeRig` stands in for
+  `Photo` so photo mode's own `cmdFreecam` parses `freecam at | look | move | track` onto a private FreeCam; `ViewRig` = hood / chase
+  (own HoodCam / ChaseCam on a shared `SharedCar` CarFrame), cockpit / wing (PlaneCameraTarget eye / wingCam), a rigid chase and a
+  slow orbit for anything else; `frame` = a SkyFrame of its own (`skyframe.command(args, on)` now takes the camera to drive; `offRig()`
+  shadows `rig.setOverride` while it starts so it never lands on the game camera).
+- `Capture.ts`: `shots()` lends the ENGINE camera each pose in turn and calls `engine.render(0)` (same post chain / grade / pools),
+  reads the canvas back as JPEG, restores the camera, followers (`camera/pip/followers`), stats. Shadow map of the tick is reused
+  (`shadowMap.autoUpdate` off). Screen-space passes (heat, rays, turbo) are off for the extra renders; no bloom chain = `engine.post`
+  null for them.
+- **Union culling**: terrain tiles, props, NPCs, traffic, giants… cull by hand with `THREE.Frustum` against the game camera in update.
+  While extra cameras film (`engine.filming` + ≥ 1 camera) the three leaf tests of `THREE.Frustum.prototype` (intersectsSphere /
+  intersectsBox / containsPoint) answer "this frustum OR an extra camera's" outside renders; inside a main-scene render
+  (`scene.onBeforeRender / onAfterRender` chain, counter `wide.drawing`) they are exact. The patch is installed on first use and
+  stays (one flag test). `poolTick.everyRender` (hook in core/InstancedPool.ts) refills the LOD bands for every render's camera.
+- Hooks: `gca.film.cams()` / `shots()` (Agent.ts), `where.cams` per event (filming/Log.ts flushProjection), `poolTick` (InstancedPool).
+- Recorder v9 (`film.mjs`): the camera list is read once at frame 0 (`gca.film.cams()` = cameras with a picture); per grabbed frame ONE
+  evaluate = `frame()` then `shots()`; frames in `<tmp>/<cam>/`, `<stem>-<cam>.mp4` + `.sheet.jpg`, `cameras` in events.json and in
+  the result line, `missing["video-<cam>"]` → exit 3. `shotRealSeconds` / `encodeRealSeconds` in events.json (the timing table's source).
+- Known limits (in the endpoint page): detail (LODs, spawned people, streaming) still follows the player / main camera; shadows are
+  the main camera's; an extra camera's `zoom` SkyFrame starts from the game camera's position.
+- **Seen in a browser** (the task's one run: own dev server on 6002, `film.mjs --batch` of 3 shots, vertical 30 fps, medium): 1 / 2 / 4
+  cameras all OK, exit 0, no page errors; sheets of main / low / top / hood show the same blasts on the same tiles; `where.cams` filled;
+  hood camera = the car's hood, then a chase view of the wreck after the car blew up; `cams low freecam move back 10 up 4 over 3` sent
+  3.5 s into the shot pulled the low camera back in its video. Times: 450 ticks in 112 / 219 / 495 s, sheets +
+  encoding 28 / 66 / 159 s (docs/FILMING.md §8). Reset between shots clean (11–12 s).
+- NOT seen in a browser: `freecam track`, `cam cockpit / wing / orbit`, `camera frame …` as extra cameras, `cams view`, `--dry` with cameras, the recorder's re-read of `moves` at the end of the shot, and the DOF → tilt-shift swap for the
+  extra pictures on High (added after the run). Typecheck + reading only.
+- Follow-up idea: an extra camera costs as much as the main one (render + readPixels + JPEG + CDP transfer per picture, ~0.25 s at
+  1080x1920); encoding the MP4s in parallel and async JPEG encodes would cut the wall time.
