@@ -1796,3 +1796,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Generic modes: `brake` pushes moveY -1 only while `control.active.handoff()` says it rolls forward > 0.5 m/s. Lever vehicles (ships,
   locomotives) keep their lever position: not covered.
 - Not driven in the game (build rule): typecheck and code reading only.
+
+## IN-my1o3hw336 / FR-0023 (runaway truck through a queue, 2026-12-24)
+- Why `truck convoy` jams: the cruise AI pushes at most ~40 kN, and fleet cars over the active cap (16 on medium) are FROZEN = Fixed bodies, a wall.
+- `src/features/trucks/Runaway.ts`: `Runaway` drives an `AiRig` through the tractor's `driveHook` (throttle, lane, yaw and balance written as
+  velocities on tractor + trailer, line kept in ABSOLUTE), `shove()` = a box at the bumper (fleet thawed first, `traffic.wake`, `props.topple`, any
+  dynamic body < `runawayHeavy` 15 t), `sweepAhead()` 10 Hz (thaw ahead, people, D01 props). Ends in `hit()` (wall rays, sudden loss of half the
+  speed, standstill, `burst M`) → 0.14 s → `burst()`. `RunawayHorn` = one voice with Doppler. `spawnQueue` = the `queue N` rows.
+- `TrailerRig.armored`: hits neither shear the hitch nor buckle the trailer; the rig's D01 hp is held at ≥ `runawayHp` 600 each step until `hit()`.
+- `AiRig.runaway.live` skips the lane pursuit and the 450 m freeze; let go beyond `runawayFar` 900 m. AI rig cap unchanged (1 on low / medium).
+- Checked in plain Node (real FleetVehicle / TrailerRig / AiRig / Runaway on Rapier, flat ground, damage and fleet cap stubbed): the convoy jams
+  at 53 m, the runaway clears its lane in 10 rows at 13 / 18 / 30 m/s, stays within 0.7 m of its line, bursts at a wall. The harness idea:
+  bundle one .ts with `rolldown ./x.ts --platform node`, seconds per run. NOT seen on screen: the one smoke booted without errors but its
+  `?fleet=` command never ran (machine at 100 % CPU). Open: how the burst, horn and car blasts look / sound in a take, bumpy or curved roads.

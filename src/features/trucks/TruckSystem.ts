@@ -5,6 +5,7 @@ import type { FleetSystem } from '../fleet/FleetSystem';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import type { SpecialHook } from '../fleet/types';
 import { AiRig } from './AiRig';
+import { Runaway, RunawayHorn, spawnQueue } from './Runaway';
 import { leakWatch } from '../../core/leakWatch';
 import type { Cargo } from './cargo/Cargo';
 import { CarrierCargo } from './cargo/Carrier';
@@ -91,6 +92,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   /** AI rigs (convoys): ≤ 3 (phone 1) with physics; the oldest goes first. */
   readonly ai: AiRig[] = [];
   private focusV = new THREE.Vector3();
+  private readonly horn: RunawayHorn;
   /** Road train: the links after the lead trailer (dolly, flatbed, dolly, tanker). */
   readonly train: TrailerRig[] = [];
   /** The driven rigid truck's moving part (tipper bed / mixer drum), bound to its visual. */
@@ -104,7 +106,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   private prevSpeed = 0;
   private brakeT = 0;
   private sootT = 0;
-  readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0, buckles: 0 };
+  readonly stats = { trailers: 0, jackknifes: 0, unhitches: 0, tankers: 0, spills: 0, rivers: 0, buckles: 0, runaways: 0 };
   /** Next become snaps the rig onto the nearest road (the `truck <kind>` command). */
   snapToRoad = false;
   private readonly hitch = new THREE.Vector3(0, SEMI.hitch.y, SEMI.hitch.z);
@@ -123,6 +125,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
 
   constructor(readonly ctx: GameContext) {
     this.river = new FireRiver(ctx);
+    this.horn = new RunawayHorn(ctx);
     const v = ctx.vehicle;
     this.link = {
       body: () => (v.active && v.defId === SEMI_ID ? v.chassis : null),
@@ -465,6 +468,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     this.river.update(dt);
     if (this.frame % 20 === 0) this.setRigLength();
     if (this.ai.length) this.updateAi(dt);
+    this.horn.update(dt, this.runaway?.position ?? null);
     this.syncRigid();
     this.rigid?.update(dt, alpha);
     this.playerFx(dt);
@@ -605,11 +609,53 @@ export class TruckSystem implements FeatureSystem, ITrucks {
     return made;
   }
 
+  /** The newest runaway still rolling (null = none). */
+  get runaway(): Runaway | null {
+    for (let i = this.ai.length - 1; i >= 0; i--) if (this.ai[i].runaway?.live) return this.ai[i].runaway;
+    return null;
+  }
+
+  /** Road (or bridge deck) height at a LOCAL point, looked for from a little above `nearY`. */
+  private roadY(x: number, z: number, nearY: number): number {
+    let g = nearY;
+    try {
+      const w = this.ctx.world.groundHeightAt(x, z);
+      if (Number.isFinite(w)) g = w;
+    } catch {
+      /* not generated yet */
+    }
+    _p.set(x, Math.max(g, nearY) + 6, z);
+    const hit = this.ctx.physics.raycast(_p, _u.set(0, -1, 0), 200);
+    return hit ? _p.y - hit.toi : g;
+  }
+
+  /**
+   * FR-0023: an AI rig with its brakes gone and its throttle stuck: exactly at `at` (LOCAL x / z), it keeps `yaw` and
+   * `speed` (m/s) and ploughs through what is in its way (Runaway.ts). `rows` × `lanes` stopped cars from 35 m ahead.
+   */
+  startRunaway(kind: RigKind, at: THREE.Vector3, yaw: number, speed: number, o: { limit?: number; rows?: number; lanes?: number } = {}): { queued: number } | null {
+    const x = at.x, z = at.z, y0 = at.y;
+    const pos = new THREE.Vector3(x, this.roadY(x, z, y0), z);
+    const rig = this.spawnAi(kind, pos, yaw, speed, false);
+    if (!rig) return null;
+    rig.runaway = new Runaway(this.ctx, rig, kind, yaw, speed, o.limit ?? 0);
+    this.stats.runaways++;
+    const queued = o.rows ? spawnQueue(this.ctx, x + Math.sin(yaw) * 35, z + Math.cos(yaw) * 35, yaw, o.rows, o.lanes ?? 3, (qx, qz) => this.roadY(qx, qz, y0)) : 0;
+    return { queued };
+  }
+
+  /** Paused / garage: the stuck horn goes quiet (update() makes it again). */
+  uiUpdate(): void {
+    const st = this.ctx.game.state;
+    if (st === 'paused' || st === 'garage') this.horn.stop();
+  }
+
   /** Stop managing an AI rig: tractor + trailer become ordinary (unpinned) fleet vehicles. */
   private letGo(r: AiRig): void {
     const i = this.ai.indexOf(r);
     if (i >= 0) this.ai.splice(i, 1);
     leakWatch.released(r);
+    r.runaway?.release();
     r.trailer?.release();
     r.tractor.pinned = false;
     if (r.tractor.alive && !r.tractor.dead) r.tractor.setAi('parked');
@@ -678,6 +724,7 @@ export class TruckSystem implements FeatureSystem, ITrucks {
   }
 
   dispose(): void {
+    this.horn.stop();
     this.rigid?.dispose();
     this.rigid = null;
     for (const r of this.ai) leakWatch.released(r);

@@ -145,6 +145,10 @@ teleport leave the scene alone".
 **A braked car stays where it stopped:** `brake 3` (and the S key) brakes to 0 km/h and holds, `stop` does it without a time. Only `reverse 2` or
 `gas -2` backs up. Endpoint "FR-0022 · Brake means stop".
 
+**A truck that clears a traffic queue:** `truck runaway tanker at X Z heading H speed V burst M` (no brakes, throttle stuck) shoves the cars
+aside and blows up after M metres; `queue 8` brings its own queue. `truck convoy` drives normally and jams on a queue. Endpoint
+"FR-0023 · Runaway truck".
+
 ## 2i. A dam that shows every hit
 
 `dam hit 1`, `dam hit 10`, `dam hit 50` put real shells into the wall of the nearest dam: soot, then cracks, falling chunks, leaks, then it

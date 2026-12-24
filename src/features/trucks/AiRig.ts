@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import type { FleetVehicle } from '../fleet/FleetVehicle';
 import { SEMI } from './geo';
+import type { Runaway } from './Runaway';
 import type { TowLink, TrailerRig } from './TrailerRig';
 import { len2 } from '../../core/math';
 
@@ -25,6 +26,8 @@ export class AiRig {
   deadT = 0;
   /** T6-N05 ice road convoys: hold the spawn heading (no road under the ice to pursue). */
   holdHeading = false;
+  /** FR-0023: brakes gone, throttle stuck: it drives instead of the lane pursuit (null = an ordinary AI rig). */
+  runaway: Runaway | null = null;
 
   constructor(
     private ctx: GameContext,
@@ -50,10 +53,12 @@ export class AiRig {
   update(dt: number, focus: THREE.Vector3): void {
     const tr = this.tractor;
     if (!this.alive) return;
+    this.runaway?.update(dt, focus);
     if (tr.dead) {
       this.deadT += dt;
       return;
     }
+    if (this.runaway?.live) return;
     const d2 = tr.position.distanceToSquared(focus);
     if (d2 > 450 * 450) {
       if (!tr.frozen) tr.freeze();

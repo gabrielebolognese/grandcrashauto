@@ -54,4 +54,15 @@ export const TRUCKS = defineFeatureConfig('trucks', {
   buckleGrip: 6,
   buckleSlowMo: 0.35,
   buckleSlowTime: 0.9,
+  /**
+   * FR-0023 runaway truck: push of the stuck throttle (m/s²), share of shoved cars that go OVER instead of aside, bodies
+   * heavier than runawayHeavy kg stop it, s between the final hit and the burst, let go beyond runawayFar m.
+   */
+  runawayAccel: 9,
+  runawayOver: 0.55,
+  runawayHeavy: 15000,
+  /** Hit points tractor and trailer hold while it runs (topped up each step; one stronger blast still sets it off). */
+  runawayHp: 600,
+  runawayFuse: 0.14,
+  runawayFar: 900,
 });

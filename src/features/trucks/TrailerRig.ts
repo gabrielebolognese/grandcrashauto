@@ -85,6 +85,8 @@ export class TrailerRig {
   cargo: Cargo | null = null;
   /** V05-b: container / flatbed / log trailers buckle at the middle (two halves on a revolute joint that snaps), null = can't. */
   buckle: TrailerBuckle | null = null;
+  /** FR-0023: a runaway rig ploughs on: hits neither shear the hitch nor break the trailer's back. */
+  armored = false;
 
   constructor(
     readonly ctx: GameContext,
@@ -430,6 +432,7 @@ export class TrailerRig {
   }
 
   private onHit(hit: DamageHit): void {
+    if (this.armored) return;
     if (this.alive) this.buckle?.onHit(hit);
     if (!this.hitched || !this.alive) return;
     this.kingWorld(_p);

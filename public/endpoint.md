@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1251 · 2026-12-24
+Endpoint version: 1252 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5717,6 +5717,52 @@ director off; autoslowmo off; car; teleport at 0 -1742 heading 183 exact speed 0
 Stop, look, back away (`--preroll 3 --seconds 14`):
 ```
 director off; autoslowmo off; car; teleport at 0 -1742 heading 183 exact; wait 3; cam hood; gas 1.5; wait 2; stop; wait 5; reverse 2; wait 2; stop
+```
+
+### FR-0023 · Runaway truck
+
+**A 40 t truck with no brakes ploughs through a traffic queue and blows up at the end.** The throttle is stuck, the horn too, the tyres
+smoke. It keeps its heading and shoves every car aside or over (they dent, spin and roll), knocks lamps and signs down and bowls people
+over. `truck convoy` drives normally: it jams on a stopped queue. Use `truck runaway` for this shot.
+
+```
+truck runaway [tanker|carrier|logs|container|flatbed] [at X Z | ahead M | behind M] [heading H] [speed V [kmh]] [queue ROWS] [lanes N] [burst M]
+truck runaway burst
+```
+
+| Word | Meaning |
+|---|---|
+| `tanker` … `flatbed` | the load (default `tanker`). The tanker ends in a 45 m fireball and a river of burning fuel, the others spill their load |
+| `at X Z` + `heading H` | exactly there, exactly that way (absolute coordinates, 0 = north, 90 = east), at most 700 m from you |
+| `ahead M` · `behind M` | M metres ahead of / behind you, put on the road and along it (default `ahead 30`) |
+| `speed V` | 5–45 m/s, default 20 (72 km/h); `speed 65 kmh` works too |
+| `queue ROWS` `lanes N` | also puts a stopped queue 35 m in front of it: up to 12 rows (5 on low quality) of N cars (default 3) |
+| `burst M` | blows up after M metres at the latest. Give it for a film: the end comes at a known moment (M / V seconds) |
+| `truck runaway burst` | blows up now |
+
+- **What ends it:** a wall or a building, something as heavy as itself (over 15 t: another truck, a train, a tank), a standstill, `burst M`,
+  or one very strong blast. Cars exploding beside it do not stop it. A bus (11 t) is shoved aside like the cars.
+- It clears the lane it drives in. The cars in the lanes beside it stay unless a flying car hits them (about half of them do get hit), and
+  some cars catch fire or blow up on the way.
+- It drives straight. On a bend it leaves the road: pick a straight stretch or use `burst M`.
+- `target runaway`: rockets, bombs and planes go for the moving truck. `freecam at … look runaway` aims once at where it is now.
+- God menu: Chaos → Vehicles → Runaway tanker / Runaway log truck into a queue.
+- In a script: `gca.json().features.trucks.runaway` = `{ kind, phase, x, z, speedKmh, metres, shoved }` while it rolls, else null. Event
+  `trucks.runaway` with `phase` go, hit, burst.
+
+Filmable scenes, `--local --strict --vertical --fast-preroll`:
+
+The tanker clears ten rows and blows up, seen from the far end of the queue (`--preroll 7 --seconds 12`):
+```
+cleanup; director off; autoslowmo off; traffic density off; day; weather clear; car; teleport at 0 -1742 heading 3 exact; wait 5; freecam at 16 -1892 up 6 look 4 -1822 up 1 fov 60 snap; wait 1; truck runaway tanker at 1.6 -1772 heading 3 speed 18 queue 10 burst 150; wait 16
+```
+Your own queue: put the rows down first, leave out `queue`. The truck starts at least 25 m behind the last row and points at its middle:
+```
+fleet spawn sedan x3 at 3.7 -1802; fleet spawn sedan x3 at 4 -1809; fleet spawn sedan x3 at 4.4 -1816; truck runaway tanker at 1.6 -1772 heading 3 speed 13 burst 110
+```
+It comes at your own parked car, seen from in front of it (`--preroll 6 --seconds 8`):
+```
+director off; autoslowmo off; day; car; teleport at 3.7 -1802 heading 3 exact; wait 5; truck runaway logs at 1.6 -1762 heading 3 speed 20; freecam at 9 -1812 up 2.5 look 1.6 -1762 up 2 fov 55 snap; wait 12
 ```
 
 ### G01 · God menu
@@ -14136,7 +14182,7 @@ Commands:
   the nearest road, along it. `truck tipper` / `truck mixer` — become the dump truck / the cement mixer there.
 - `truck convoy [N] [tanker|carrier|logs|container|flatbed] [speed V [kmh]]` — N AI rigs (max 3, phone 1; default a mix at
   80 km/h) 70 m ahead on the road, 42 m apart, keeping their lane. They jackknife, spill and burn like yours; far
-  away (> 450 m) they freeze. Spawn menu: Spawn ▸ Trucks ▸ `trucks.ai.<kind>` (one AI rig on the nearest road).
+  away (> 450 m) they freeze. They jam on a stopped queue: `truck runaway` ploughs through it (FR-0023). Spawn menu: Spawn ▸ Trucks ▸ `trucks.ai.<kind>` (one AI rig on the nearest road).
 - `truck detach` — unhitch (slowly: legs down; at speed: it rolls on alone). `truck hitch` — couple the loose trailer.
 - `truck ignite` — blow the trailer now (tanker: rupture → fireball → fire river; the others spill as they burn).
 - `truck dump` — the function of what you drive: carrier ramps, log stakes, container doors, flatbed chains, the tipper's bed (also
@@ -16596,6 +16642,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1252 · 2026-12-24:** FR-0023: `truck runaway tanker ahead 30 speed 18 queue 8 burst 160` (or Tab ▸ Chaos ▸ Vehicles ▸ Runaway tanker into a queue): a truck with no brakes holds its line, shoves the cars aside or over and ends in a fireball. `truck convoy` still drives normally and jams.
 
 - **v1251 · 2026-12-24:** FR-0022: `brake 3` (and the S key with ?agent) stops the car and holds it at 0 km/h instead of rolling backwards. New: `stop` brakes to 0 and stays there; only `reverse 2` or `gas -2` backs up. Try `car; gas 2; wait 2; stop`.
 
