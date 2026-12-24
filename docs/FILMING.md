@@ -61,6 +61,17 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 **Exit codes:** 0 = every requested file written · 1 = setup / browser / game failure (no Chrome, ffmpeg, game did not
 load) · 2 = `--strict` stopped the take · 3 = the take ran but a requested file is missing (see `missing`).
 
+**A game version landing during a take** (recorder v3, always on, no flag): nothing to do and nothing to wait for.
+- While the game loads: if a version lands then, the recorder loads the page again (up to 3 times), so a take never runs on
+  half old, half new code.
+- From "loaded" to the end of the take the page cannot be reloaded: the dev server's reload message is ignored and any
+  navigation is refused. The take shows the version it loaded; the next take loads the new one.
+- If the page is lost all the same, the recorder starts the take over at once (2 times at most, same command line, same
+  seed, still one JSON line at the end) before it gives up with exit 1. Allow for that in an outer time limit.
+- `events.json`: `servedVersion` = the version of the code that was filmed (dev server only, else null; `endpointVersion`
+  lags there), `heldReloads` = reloads held during the take, `retakes` = times it started over.
+- Run `public/endpoint/film.mjs` from the game checkout, or copy it again: a copy older than v3 still loses the take.
+
 One headless browser at a time on this machine: the recorder waits for the shared lock (same lock files as the game's
 smoke tests). Never run two recorders in parallel.
 
@@ -68,7 +79,7 @@ smoke tests). Never run two recorders in parallel.
 
 ```json
 {
- "recorder": 2, "endpointVersion": 1213, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
+ "recorder": 3, "endpointVersion": 1213, "servedVersion": 1231, "heldReloads": 0, "retakes": 0, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
  "quality": "medium", "fps": 30, "size": "1080x1920", "width": 1080, "height": 1920, "seconds": 15, "preroll": 0.6,
  "prerollFrames": 18, "frames": 450, "dry": false, "seed": 7, "scene": "…",
  "shotStart": { "gameT": 57.282, "clock": 28.5 },

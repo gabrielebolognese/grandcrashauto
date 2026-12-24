@@ -42,6 +42,8 @@
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
  * 3 = the take ran but a requested output is missing (see "missing").
  * Docs: docs/FILMING.md in the game repo (https://grandcrashauto.netlify.app/endpoint.md § 10).
+ * A take survives a new game version landing on the dev server: once the game is loaded, page reloads are held until the
+ * film is done (it films the version it loaded). Should the page be lost anyway, the take starts over by itself (twice at most).
  * One headless Chrome at a time on this machine: runs queue on the same lock files as the game's own smoke tests.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -49,7 +51,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 2;
+const RECORDER_VERSION = 3;
 const args = process.argv.slice(2);
 const opt = (n, d) => {
   const i = args.indexOf('--' + n);
@@ -115,6 +117,40 @@ function fail(msg, code = 1) {
 }
 /** --strict: stop the take, keep only the .txt (with the error), exit 2. */
 class StrictStop extends Error {}
+
+// ── immune to landings: the dev server reloads its pages when a game version lands ──
+/** On while the take runs: the page may not navigate. */
+let hold = false;
+/** The page was replaced although it was held: this take is lost (main() starts over, MAX_RETAKES times). */
+let pageLost = false;
+let heldNavigations = 0;
+let retakes = 0;
+const MAX_RETAKES = 2;
+/** Runs before the page's own scripts: while window.__gcaHold is set, Vite's client hears neither "reload" nor "server gone". */
+const HOLD_SCRIPT = `(() => {
+  const add = WebSocket.prototype.addEventListener;
+  WebSocket.prototype.addEventListener = function (type, fn, opts) {
+    if ((type !== 'message' && type !== 'close') || typeof fn !== 'function') return add.call(this, type, fn, opts);
+    return add.call(this, type, function (e) {
+      if (window.__gcaHold && this.protocol === 'vite-hmr') {
+        if (type === 'close' || String(e.data).includes('"full-reload"')) window.__gcaHeld = (window.__gcaHeld || 0) + 1;
+        return;
+      }
+      return fn.call(this, e);
+    }, opts);
+  };
+})()`;
+/** The endpoint version a local dev server serves right now (gca.version is baked when that server starts). null = unknown. */
+async function servedVersion() {
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(base).hostname)) return null;
+  try {
+    const r = await fetch(new URL('endpoint.md', base), { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const m = r.ok ? /^Endpoint version:\s*(\d+)/m.exec(await r.text()) : null;
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
 
 // ── machine-wide lock: one headless Chrome at a time (same lock files as the game repo's smoke tests) ──
 /** The first endpoint version with events.json / .wav / --seed (older builds film as before, those files are missing). */
@@ -301,6 +337,7 @@ async function main() {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const S = (m, p, t) => cdp.send(m, p, sessionId, t);
+  let mainFrame = null;
   const pageErrors = [];
   const sceneCommands = () => js(`gca.film && gca.film.log && gca.film.log.commands ? gca.film.log.commands() : []`).catch(() => []);
   checkStrict = (cmds, where) => {
@@ -314,6 +351,16 @@ async function main() {
   };
   cdp.listeners.push((msg) => {
     if (msg.sessionId !== sessionId) return;
+    if (msg.method === 'Fetch.requestPaused') {
+      const { requestId, frameId } = msg.params;
+      if (hold && frameId === mainFrame) {
+        // "204 No Content" = the browser drops the navigation and keeps the page it has
+        heldNavigations++;
+        S('Fetch.fulfillRequest', { requestId, responseCode: 204 }).catch(() => {});
+      } else S('Fetch.continueRequest', { requestId }).catch(() => {});
+      return;
+    }
+    if (msg.method === 'Page.frameNavigated' && hold && !msg.params.frame.parentId) pageLost = true;
     if (msg.method === 'Runtime.exceptionThrown') {
       const d = msg.params.exceptionDetails;
       pageErrors.push((d.exception?.description || d.text || 'exception').slice(0, 600));
@@ -323,9 +370,12 @@ async function main() {
   });
   await S('Runtime.enable');
   await S('Page.enable');
+  mainFrame = (await S('Page.getFrameTree')).frameTree.frame.id;
+  await S('Page.addScriptToEvaluateOnNewDocument', { source: HOLD_SCRIPT });
   await S('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
   const js = async (expr, timeout = 300000) => {
     const r = await S('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, timeout);
+    if (pageLost) throw new Error('the page was reloaded during the take');
     if (r.exceptionDetails) throw new Error('in the page: ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
     return r.result.value;
   };
@@ -338,12 +388,36 @@ async function main() {
   note(`GRAND CRASH AUTO recorder v${RECORDER_VERSION} · ${dry ? 'DRY RUN (no video)' : 'filming'} · ${W}x${H} @ ${fps} fps · ${seconds} s`);
   note(`url     ${url}`);
   note(`scene   ${scene.replace(/\s*\n\s*/g, '; ')}`);
+  let served = await servedVersion();
   await S('Page.navigate', { url });
-  const t0 = Date.now();
+  let t0 = Date.now();
   let st = 'none';
+  let reloads = 0;
   for (;;) {
     st = await js(`typeof gca === 'object' ? (gca.film && gca.ready() ? 'ok' : gca.film ? 'boot' : 'old') : 'none'`, 30000).catch(() => 'none');
-    if (st === 'ok') break;
+    if (st === 'ok') {
+      // a version that landed while the page was loading may have left it with half old, half new code: load it again
+      const now = await servedVersion();
+      if (now !== null && served !== null && now !== served && reloads < 3) {
+        reloads++;
+        note(`landing v${now} landed while the game was loading: loading it again`);
+        served = now;
+        pageErrors.length = 0;
+        await S('Page.navigate', { url });
+        t0 = Date.now();
+        continue;
+      }
+      // from here to the end of the take the page stays, whatever lands
+      hold = true;
+      await S('Fetch.enable', { patterns: [{ urlPattern: '*', resourceType: 'Document' }] });
+      if (await js(`window.__gcaHold = true, typeof gca === 'object' && !!gca.film && gca.ready()`, 30000).catch(() => false)) break;
+      // a reload slipped in just before: let it load
+      hold = false;
+      pageLost = false;
+      await S('Fetch.disable');
+      await js('window.__gcaHold = false', 30000).catch(() => {});
+      continue;
+    }
     if (st === 'old') fail('this game build has no gca.film (older than the recorder) — wait for the new deploy or use --local');
     if (Date.now() - t0 > loadTimeout * 1000) {
       const why = await js(`typeof gca === 'object' ? 'gca ok, ready() false · state ' + (gca.json?.().state ?? '?') : document.title + ' · ' + (document.body?.innerText || '').slice(0, 300)`).catch((e) => 'page unreachable: ' + e.message);
@@ -353,7 +427,7 @@ async function main() {
   }
   const version = await js('gca.version');
   const build = await js(`gca.build || 'unknown'`).catch(() => 'unknown');
-  note(`game    endpoint version ${version} · build ${build} · loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+  note(`game    endpoint version ${version}${served !== null && served !== version ? ` (code of v${served})` : ''} · build ${build} · loaded in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   await sleep(2500); // world settles + first streaming
   await js('gca.film.start()');
   const total = Math.round(seconds * fps);
@@ -421,6 +495,8 @@ async function main() {
     if (!audio && !missing.audio) missing.audio = 'sound render returned nothing';
   }
   await js('gca.film.stop()').catch(() => {});
+  const heldReloads = heldNavigations + (await js('window.__gcaHeld || 0').catch(() => 0));
+  if (heldReloads) note(`\nlanding the game was updated during the take: page reload held, filmed as loaded`);
   try {
     await cdp.send('Browser.close', {}, undefined, 5000);
   } catch {
@@ -443,11 +519,12 @@ async function main() {
     if (r.status !== 0 || !existsSync(out)) fail('ffmpeg failed: ' + (r.stderr || r.error));
   }
   if (flag('keep-frames')) note(`frames  kept in ${frames}`);
+  else rmSync(frames, { recursive: true, force: true });
   // ── events.json ──
   const written = { video: null, events: null, audio: null, sfx: null, sheet: null, log: null };
   if (logData) {
     const doc = {
-      recorder: RECORDER_VERSION, endpointVersion: version, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
+      recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
       seconds, preroll, prerollFrames, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
@@ -479,7 +556,6 @@ async function main() {
     note(`sound   ${wavFile} (${audio.seconds.toFixed(3)} s, peak ${audio.peak}) · ${basename(sfxFile)} (one-shots, peak ${audio.sfxPeak})` +
       (audio.alarms ? ` · car alarms ${audio.alarms.played} played, ${audio.alarms.leftOut} left out${flag('alarms') ? '' : ' (--alarms keeps them)'}` : ''));
   }
-  else rmSync(frames, { recursive: true, force: true });
   note(`\nerrors  ${pageErrors.length ? '\n' + pageErrors.join('\n') : 'none'}`);
   if (!dry) note(`\nvideo   ${out} (${(statSync(out).size / 1e6).toFixed(1)} MB, ${seconds} s @ ${fps} fps, ${W}x${H}, rendered in ${((Date.now() - tStart) / 1000).toFixed(0)} s)`);
   if (Object.keys(missing).length) note(`\nmissing ${Object.entries(missing).map(([k, v]) => `${k}: ${v}`).join('\n        ')}`);
@@ -499,7 +575,29 @@ async function main() {
   }
 }
 
-main().then(
+/** Films; a take whose page was lost all the same starts over at once instead of failing. */
+async function film() {
+  for (;;) {
+    try {
+      return await main();
+    } catch (e) {
+      // the evaluate that was running can fail a moment before the browser reports the navigation
+      if (hold && /context was destroyed|Cannot find context|navigated or closed|gca is not defined/.test(String(e?.message))) pageLost = true;
+      if (!pageLost || retakes >= MAX_RETAKES) throw e;
+      retakes++;
+      cleanup();
+      if (framesDir) rmSync(framesDir, { recursive: true, force: true });
+      framesDir = null;
+      hold = pageLost = false;
+      heldNavigations = 0;
+      log.length = 0;
+      for (const k of Object.keys(missing)) delete missing[k];
+      note(`retake  ${retakes}/${MAX_RETAKES}: the page was reloaded during the take, starting over`);
+    }
+  }
+}
+
+film().then(
   () => process.exit(exitCode),
   (e) => {
     cleanup();

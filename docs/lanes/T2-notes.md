@@ -1790,3 +1790,13 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   exit. Fixed free cam ignores agent `hold moveX/moveY` (they moved him AND the camera). Agent `hold` got run / jump.
 - Not run in a browser (typecheck + reading only). Known, older: in fixed free cam on foot the keyboard / mouse still
   reach the walker too (input mode 'free' fills the same generic block he reads).
+
+## IN-my13edpp18 / FR-0005 · takes survive landings · 2026-12-24
+- All in `public/endpoint/film.mjs` (recorder v3); land.mjs and vite.config.ts are untouched (a "take running" marker would
+  have held the land lock for minutes, round the clock). Two independent holds from `gca.ready()` to the end: `HOLD_SCRIPT`
+  (Vite client's message / close listeners muted while `window.__gcaHold`) and CDP `Fetch` on main-frame documents → 204.
+  Backstop: `film()` runs `main()` again when the page was replaced while held (`pageLost`).
+- `servedVersion()` reads endpoint.md from the dev server before and after the load: changed = load again (mixed modules).
+- Fixed on the way: the temp frames of every take WITH sound were never deleted (the `else rmSync` hung on `if (audio)`).
+- Not run in a browser (build-don't-test rule): checked by reading and a Node check of HOLD_SCRIPT with a fake WebSocket.
+- Known gap: a worker the game restarts mid-take is fetched fresh, so it could be the new version's.

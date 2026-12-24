@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1230 · 2026-12-23
+Endpoint version: 1231 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -517,10 +517,15 @@ slow the machine is. 1080p takes about 0.4 s per frame, so a 15 s shot is about 
 about the same. Frames come straight from the 3D view: no buttons, no text panel. Chrome's window-occlusion tracking is off, so a
 locked or sleeping Windows screen should not stall a long render.
 
+**A new version landing does not cost the take** (recorder v3, no flag needed): once the game has loaded, the recorder
+holds every page reload until the film is done. The take shows the version it loaded; the next take gets the new one.
+Details: "FR-0005 · Takes survive landings".
+
 **Troubleshooting**
 
 | Message | Fix |
 |---|---|
+| "in the page: ReferenceError: gca is not defined" | an old copy of the recorder on a dev server that reloaded. Use recorder v3 (its first line prints the version) |
 | "waiting for it to finish…" | another headless run is using the browser slot. It continues by itself |
 | "no gca.film (older than the recorder)" | the site hasn't redeployed yet. Wait a few minutes, or ask the user |
 | "ffmpeg not found" / "no Chrome / Edge found" | install it, or pass `--chrome` |
@@ -5178,6 +5183,24 @@ Your own car on F is still the quick way in.
 
 With a jet, near an airport stand: `board parked jet` in place of the truck, then `wait` the seconds of the reply,
 `freecam off; throttle max`.
+
+### FR-0005 · Takes survive landings
+
+A game version that lands while the recorder films no longer costs the take. There is no command and no flag: recorder
+**v3** (`film.mjs`, its first output line prints the version) always does it.
+
+- **While the game loads**: a version that lands then makes the recorder load the page again (up to 3 times), so old and
+  new code never mix in one take.
+- **While it films**: the page cannot be reloaded. The take is finished with the version it loaded, and the next take
+  gets the new one. The log says `the game was updated during the take: page reload held, filmed as loaded`.
+- **If the page is lost all the same**: the take starts over by itself at once, twice at most, then exit 1 as before.
+
+`events.json` has `servedVersion` (the version of the code filmed; only with `--local`, else null), `heldReloads` and
+`retakes`. If you keep your own copy of `film.mjs`, fetch it again: older copies still lose the take. Live play is unchanged.
+
+Filmable scene (any scene works; a landing in the middle of it changes nothing), `--local --vertical --seconds 8 --preroll 4`:
+`director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 2.4; spawn heavy.tank x3 at 2600 -2660;
+freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on spawned`
 
 ### G01 · God menu
 
@@ -16049,6 +16072,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1231 · 2026-12-24:** **A take is no longer lost when a game version lands while it films** (recorder v3, `film.mjs`, always on, no flag): once the game has loaded, page reloads are held until the film is done; a version landing during the load makes it load again; a page lost all the same starts the take over at once (twice at most). `events.json` gains `servedVersion`, `heldReloads`, `retakes`. Temp frames of takes with sound are deleted again. Fetch `film.mjs` again if you keep a copy. No gameplay change.
 
 - **v1230 · 2026-12-23:** Far teleports: the ground under the whole arrival spot is ready sooner on slow PCs, and arriving no longer computes the water under the car in one long frame (try: teleport biome.bone alt ground). Far towns no longer throw during takes; circuses beside towns and town evacuation work again.
 
