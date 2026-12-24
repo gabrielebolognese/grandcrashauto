@@ -99,13 +99,22 @@ node public/endpoint/film.mjs --local --vertical --dry --fps 10 --fast-preroll -
 - **The browser slot** is held for the whole batch. After 15 min it lets waiting smoke tests go first between two shots.
 - Keep `--seed` and `--fast-preroll` the same for a rehearsal and its take.
 
+## 2c. Nothing pops in: `wait loaded` (recorder v6)
+
+`rocket go; wait loaded; rocket reset; wait 2; …` — the scene holds until the ground, roads, sites, arches, far horizon, far towns,
+spawned vehicles and shaders around you are there, then goes on and replies (`ready in N s: …`). Use it instead of a guessed `wait`
+after every `teleport` / `spawn` / `freecam` / `eruption raise`, before frame 0. The held time is added to `--preroll` (`heldFrames` in
+`events.json`), so the preroll only has to cover your own setup. Not ready after 180 real seconds = an `error:` reply (`--strict`
+stops); `wait loaded max 300` waits longer, `wait loaded 2000` asks for less. Start moving things after it: the game clock runs
+on while it holds. Endpoint "FR-0010 · Wait until the world is loaded".
+
 ## 3. `<name>.events.json`
 
 ```json
 {
  "recorder": 5, "endpointVersion": 1213, "servedVersion": 1231, "heldReloads": 0, "retakes": 0, "build": "a1b2c3d4e5", "url": "http://localhost:5999/?agent&autostart&quality=medium",
  "quality": "medium", "fps": 30, "size": "1080x1920", "width": 1080, "height": 1920, "seconds": 15, "preroll": 0.6,
- "prerollFrames": 18, "frames": 450, "dry": false, "seed": 7, "scene": "…",
+ "prerollFrames": 18, "heldFrames": 0, "frames": 450, "dry": false, "seed": 7, "scene": "…",
  "shotStart": { "gameT": 57.282, "clock": 28.5 },
  "commands": [ { "gameT": 56.682, "cmd": "engine 1", "reply": "engine 1 exploded", "ok": true, "queued": true } ],
  "events": [
@@ -212,7 +221,7 @@ camera cuts the wings of a close jet.
 ## 6. A fast start, slow motion
 
 - Destruction in the first 2 s: put setup (teleport, spawn, weather) before the shot with `--preroll` (game seconds
-  before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3.5 s: `--preroll 4` (else the first frames show the arrival).
+  before frame 0) and time the first hit ~0.5–1 s after the preroll. A `teleport` takes 1–3.5 s: `--preroll 4` (else the first frames show the arrival), and `wait loaded` after it (§2c).
   The first bomb of `bombs` lands 1.4 s after the command (from 120 m at 80 m/s).
 - `slowmo 0.3 3` / auto slow-mo (`autoslowmo off` to stop it) / lightning failures (0.45× for 0.8 s) slow the game:
   each video frame still lasts 1 / fps, but advances less game time. In `events.json` `t` / `frame` stay video time,

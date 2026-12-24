@@ -799,6 +799,23 @@ export class Highways implements IHighways {
   }
 
   /**
+   * FR-0010 (`wait loaded`): road work left within r m of the focus: scans, routes, chunks, their colliders, the far ribbon
+   * and the cells in the network worker. 0 = every road you can see there is built.
+   */
+  loading(r: number): number {
+    if (!this.ready || this.suspended) return 0;
+    const f = this.focusAbs;
+    let n = this.netClient.inFlight;
+    for (const j of this.jobs) {
+      if (j.want === false) continue; // early(): fills a cache only
+      if (j.seg && segDist(f.x, f.z, j.seg[0], j.seg[1], j.seg[2], j.seg[3]) > r) continue;
+      if (j.c && this.boxDist(j.c.minX, j.c.minZ, j.c.maxX, j.c.maxZ) > r) continue;
+      n++;
+    }
+    return n;
+  }
+
+  /**
    * Z02: the airport cells (9 km, S02) around an ABSOLUTE rect (± 1 cell: insideAirportPad looks there) are placed;
    * the missing ones go to the network worker, nearest the focus first. Country junctions keep off airport pads, and
    * placing a cell on the main thread costs 3–15 ms inside one job step (the worst steps of the old hitch tour).

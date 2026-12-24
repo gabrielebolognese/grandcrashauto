@@ -69,6 +69,11 @@ export class Tasks {
     return n;
   }
 
+  /** T5 hook (FR-0010): pending jobs per owner; negative priorities (place lists, surveys: nothing you see) left out. */
+  pendingOwners(out: Map<string, number>): void {
+    for (const j of this.queue) if (!j.cancelled && !j.done && j.priority >= 0) out.set(j.owner, (out.get(j.owner) ?? 0) + 1);
+  }
+
   /** Drop an owner's pending jobs; returns how many. */
   cancel(owner: string): number {
     let n = 0;

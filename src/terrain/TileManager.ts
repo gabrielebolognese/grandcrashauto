@@ -70,6 +70,11 @@ export class TileManager {
    * uncarved 4 km tile costs ~20 ms in a worker, the first collider chunk at a new place 0.5–1.7 s (corridor routes).
    */
   coverLevels = 1;
+  /** T5 hook (FR-0010): built tiles waiting for their upload. */
+  get uploadsLeft(): number {
+    return this.uploadQueue.length;
+  }
+
   /** Z09 (T1): the frame number of the last select() (callers check coverage only after a fresh selection). */
   get selectFrame(): number {
     return this.frame;

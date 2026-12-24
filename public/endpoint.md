@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1235 · 2026-12-24
+Endpoint version: 1236 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -190,6 +190,8 @@ the 3D view directly, so its videos never contain any buttons.
 `gca.do("a; b; wait 2; c")`:
 - `;` or a newline separates commands.
 - `wait N` delays **everything after it** by N seconds of game time. Waits add up.
+- `wait loaded [radius]` holds everything after it until the ground, roads, sites, far land and spawned things around you are there, and
+  replies when they are (see "FR-0010 · Wait until the world is loaded"). Use it instead of a guessed `wait` after a teleport or spawn.
 - Commands before the first `wait` run immediately.
 - Numbers are metres, seconds and m/s.
 - `gca.help()` prints the in-game version of this list.
@@ -482,7 +484,7 @@ KEYS    …
 | `--out path.mp4` | | exact output path |
 | `--dry` | | rehearsal: small and fast. Writes the timeline and contact sheet, no MP4 |
 | `--quality low\|medium\|high` | medium | keep medium (see §11) |
-| `--preroll S` | 0.6 | game seconds played before frame 0 |
+| `--preroll S` | 0.6 | game seconds played before frame 0. The time a `wait loaded` holds the scene comes on top (recorder v6) |
 | `--fast-preroll` | | play the preroll as fast as the machine allows (not drawn, except its last second). Same game time, same first frame |
 | `--batch a.scene b.scene` | | several scene files (or a `.json` shot list) in one page load, the world reset between them. See "FR-0009 · Fast preroll and batch filming" |
 | `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot · folder for the outputs |
@@ -5309,6 +5311,48 @@ Filmable scene, as `tanks.scene`, `--local --vertical --fast-preroll --batch tan
 #! --seconds 6 --preroll 20 --seed 7
 director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait 14
 spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 2; bombs 10 on spawned
+```
+
+### FR-0010 · Wait until the world is loaded
+
+**`wait loaded`** holds the scene until everything around you is really there, then goes on and replies. No more guessed waits:
+```
+rocket go; wait loaded; rocket reset; wait 2; …
+```
+
+| Command | Effect |
+|---|---|
+| `wait loaded` | hold what follows until everything the game streams in around you is there: solid ground, land, plants, roads, sites (launch sites, wonders, arenas…), stone arches, the far horizon, far towns, city blocks, spawned vehicles, shaders. Then it stays complete for 1 more second before it lets go |
+| `wait loaded 2000` | only land, plants, roads and sites within 2 km of you (up to 3 km the horizon, arches and far towns are not waited for): much faster |
+| `wait loaded at X Z` · `wait loaded on <place>` | also the ground (and the road) at the target, up to 6 km away. A radius may come first: `wait loaded 3000 at 2600 -2660` |
+| `wait loaded max 300` | give up after 300 real seconds (default 180). On a crawling machine a frame counts 0.3 s at most, so it can take longer; four times the limit is the hard stop. The teleport itself does not count |
+| `loaded [radius]` | the same check without waiting: `ready: …` or `loading: roads (12), sites (2)` |
+
+- **Reply** (in the take's `.txt` and in `commands` of `events.json`): `ready in 21.3 s: everything in range loaded (waited for land, roads, sites)`.
+  If time runs out: `error: still loading after 180 s: sites (1)`, which stops a `--strict` take. A feature still building something
+  after 60 s no longer holds the scene; the reply then names it (`still building, may appear later: …`).
+- **Time**: from cold, everything in range can take a minute or more on a busy machine (a teleport to a new region with eight other
+  jobs running was not complete after 45 s). When the shot only shows the near ground, `wait loaded 2000` is the quick one. Give an
+  outer time limit of your own room for it.
+- **Order**: put it after the commands that bring things in (`teleport`, `spawn`, `freecam`, `eruption raise`) and before the action.
+  `wait N` after it counts from the moment everything is there.
+- **In the recorder** (v6, fetch `film.mjs` again if you keep a copy): put it before frame 0. The time it holds is **added** to the
+  preroll, so `--preroll 6` stays 6 s of your own setup and frame 0 never comes too early. The log has a `loaded` line and
+  `events.json` has `heldFrames`. Works with `--fast-preroll`, `--dry`, `--batch`, `--strict`. The game clock runs on while it
+  holds: start moving things (a flying plane, a fuse, a countdown) **after** it.
+- **What it cannot promise**: a camera that travels far during the shot reaches land that was never in range. A plane over 40 m/s
+  always has new land ahead: there each kind only has to be complete once.
+
+**The far horizon follows the land**: when a volcano rises, a caldera falls in or a huge crater opens beyond the detailed terrain, the
+horizon is rebuilt within a few seconds (the old one stays until then). `wait loaded` waits for that too.
+
+JS: `await gca.do('…; wait loaded')` in live play ends when it is ready · `gca.json().features.loaded` = `{ holding, last }` ·
+`gca.film.holds(true)` after `gca.film.log.begin()`, then `gca.film.held()` = preroll steps that do not count, and
+`gca.film.skip()` returns `held` as well.
+
+Filmable scene, `--local --vertical --fast-preroll --preroll 5 --seconds 10` (a launch with the pad standing from frame 0):
+```
+director off; autoslowmo off; day; weather clear; rocket go; wait loaded; rocket reset; wait 1; rocket launch
 ```
 
 ### G01 · God menu
@@ -16183,6 +16227,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1236 · 2026-12-24:** New command: wait loaded [radius] [at X Z | on <place>] holds a scene until the ground, roads, sites, arches, far horizon and spawned things around you are there, then replies (try: rocket go; wait loaded; rocket reset). Recorder v6 adds the held time to the preroll, so nothing pops in after frame 0. The far horizon is now rebuilt after a volcano rises.
 
 - **v1235 · 2026-12-24:** Recorder v5: film.mjs --fast-preroll plays the preroll undrawn, as fast as the machine allows (a 20 s preroll took 36 s instead of 82 s), and --batch a.scene b.scene films several scenes in one page load with the world reset between them. Try: node public/endpoint/film.mjs --local --vertical --dry --fast-preroll --batch s1.scene s2.scene
 

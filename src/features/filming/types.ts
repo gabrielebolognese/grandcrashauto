@@ -14,6 +14,8 @@ export interface FilmCommandRecord {
 /** gca.film.skip: steps played, real ms spent waiting for loading, real ms in all. */
 export interface FilmSkipResult {
   done: number;
+  /** FR-0010: of these, steps held by `wait loaded` (on top of the n asked for). */
+  held: number;
   waitedMs: number;
   ms: number;
 }
@@ -50,6 +52,11 @@ export interface FilmingApi {
   onCommand(cmd: string, reply: string, queued: boolean): void;
   /** Scene commands so far (this take). */
   commands(): FilmCommandRecord[];
+  /** FR-0010: the recorder leaves the preroll steps a `wait loaded` holds out of the count (call after logBegin). */
+  countHeld(on: boolean): boolean;
+  readonly heldSteps: number;
+  /** FR-0010: a preroll film step was just played (before its sound step). */
+  stepped(): void;
   /** Seeded Math.random for this page (null = the browser's own again). Returns the seed. */
   seed(n: number | null): number | null;
 }

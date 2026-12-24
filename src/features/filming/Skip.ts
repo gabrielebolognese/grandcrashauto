@@ -32,7 +32,7 @@ export class Skipper {
   waiting(): number {
     const { ctx } = this;
     const p = ctx.features.teleport?.phase;
-    if (p === 'cover' || p === 'stream' || ctx.lazy?.busy || ctx.streaming?.busy) return 2;
+    if (p === 'cover' || p === 'stream' || ctx.lazy?.busy || ctx.streaming?.busy || ctx.features.loaded?.holding) return 2; // T5 hook (FR-0010): + wait loaded
     if (pendingWarms() > 0) return 1;
     const f = ctx.control.active.focus ?? ctx.engine.camera.position;
     const air = f.y - ctx.world.groundHeightAt(f.x, f.z) > AIR_M;
@@ -48,14 +48,18 @@ export class Skipper {
     const start = performance.now();
     const ticks = dt * 30;
     let done = 0;
+    const held0 = ctx.features.filming?.heldSteps ?? 0;
+    let held = 0; // T5 hook (FR-0010): steps a `wait loaded` held: played on top of n
     let waitedMs = 0;
     let sound: Promise<void> | null = null;
-    while (done < n) {
+    while (done - held < n) {
       const t0 = performance.now();
       this.sinceDraw += dt;
       const draw = this.sinceDraw >= DRAW_EVERY_S - 1e-6;
       if (draw) this.sinceDraw = 0;
       e.filmStep(dt, draw);
+      ctx.features.filming?.stepped();
+      held = (ctx.features.filming?.heldSteps ?? 0) - held0;
       // the sound of the previous step renders while this one plays (it was half of the time): sounds of the undrawn part may
       // start a step early or late, nobody hears them. The drawn end of the preroll is sample-exact again.
       if (sound) await sound;
@@ -70,7 +74,7 @@ export class Skipper {
       if (performance.now() - start >= budgetMs) break;
     }
     if (sound) await sound;
-    return { done, waitedMs: Math.round(waitedMs), ms: Math.round(performance.now() - start) };
+    return { done, held, waitedMs: Math.round(waitedMs), ms: Math.round(performance.now() - start) };
   }
 
   /** Let worker results, promises and timers in without setTimeout's 4 ms clamp. */

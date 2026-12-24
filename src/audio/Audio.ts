@@ -1643,6 +1643,9 @@ export class Audio implements IAudio {
     fps: number;
     total: number;
     skip: number;
+    /** T5 hook (FR-0010): spare frames for held preroll steps · the step just played gets no sound (none left). */
+    spare: number;
+    mute: boolean;
     step: number;
     started: boolean;
     finished: boolean;
@@ -1672,7 +1675,7 @@ export class Audio implements IAudio {
     return true;
   }
 
-  filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string {
+  filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; holdFrames?: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string {
     if (this.film) return 'error: film sound already recording';
     if (this.ac) return 'error: a live AudioContext exists (film sound needs a fresh headless page)';
     const OAC = (window as unknown as { OfflineAudioContext?: typeof OfflineAudioContext }).OfflineAudioContext;
@@ -1680,8 +1683,9 @@ export class Audio implements IAudio {
     const fps = Number(o.fps) > 0 ? Number(o.fps) : 30;
     const total = Math.max(1, Math.round(o.frames));
     const skip = Math.max(0, Math.min(total - 1, Math.round(o.skipFrames)));
+    const spare = Math.max(0, Math.round(o.holdFrames ?? 0)); // T5 hook (FR-0010)
     const sr = 48000;
-    const oac = new OAC({ numberOfChannels: 4, length: Math.round((total * sr) / fps), sampleRate: sr });
+    const oac = new OAC({ numberOfChannels: 4, length: Math.round(((total + spare) * sr) / fps), sampleRate: sr });
     const realDest = oac.destination;
     realDest.channelInterpretation = 'discrete';
     const merger = oac.createChannelMerger(4);
@@ -1722,7 +1726,7 @@ export class Audio implements IAudio {
       suspend: { value: ok, configurable: true },
       close: { value: ok, configurable: true },
     });
-    this.film = { oac, sr, fps, total, skip, step: 0, started: false, finished: false, rendering: null, buffer: null, realSuspend, realResume };
+    this.film = { oac, sr, fps, total, skip, spare, mute: false, step: 0, started: false, finished: false, rendering: null, buffer: null, realSuspend, realResume };
     this.create(oac as unknown as AudioContext);
     const m = this.mixer;
     if (!m || !this.sfx) {
@@ -1756,9 +1760,24 @@ export class Audio implements IAudio {
     return !!this.film && !this.film.finished;
   }
 
+  /** T5 hook (FR-0010): the preroll step just played is held by `wait loaded`: one more frame to cut from the front. */
+  filmAudioHold(): void {
+    const f = this.film;
+    if (!f || f.finished) return;
+    if (f.spare > 0) {
+      f.spare--;
+      f.skip++;
+      f.total++;
+    } else f.mute = true;
+  }
+
   filmAudioStep(): Promise<void> | null {
     const f = this.film;
     if (!f || f.finished) return null;
+    if (f.mute) {
+      f.mute = false;
+      return null;
+    }
     f.step++;
     if (f.step >= f.total) return this.filmFinish();
     const p = f.realSuspend(Math.round((f.step * f.sr) / f.fps) / f.sr);
@@ -1798,7 +1817,7 @@ export class Audio implements IAudio {
     this.film = null;
     this.unlocked = false;
     const from = Math.round((f.skip * f.sr) / f.fps);
-    const n = Math.max(0, buf.length - from);
+    const n = Math.max(0, Math.min(buf.length, Math.round((f.total * f.sr) / f.fps)) - from);
     const enc = (a: number, b: number) => {
       const L = buf.getChannelData(a).subarray(from), R = buf.getChannelData(b).subarray(from);
       const bytes = new Uint8Array(44 + n * 4);

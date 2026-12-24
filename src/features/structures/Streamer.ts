@@ -107,6 +107,9 @@ export class StructureStreamer implements FeatureSystem {
   private cellD = new Float64Array(512);
   private order: number[] = [];
   private nCells = 0;
+  /** FR-0010: the last cell (index into `order`) that can hold a site in view, and how far the running scan is. */
+  private viewCells = 0;
+  private scanK = 0;
   private readonly byDist = (a: number, b: number) => this.cellD[a] - this.cellD[b];
   /**
    * ASK-T1-mxr54ybz (Z09-h: 'structures' 180–380 ms in EVERY teleport hop): a jump used to dispose every old structure
@@ -295,6 +298,32 @@ export class StructureStreamer implements FeatureSystem {
     for (let k = 0; k < this.nCells; k++) order[k] = k;
     order.sort(this.byDist);
     this.stats.cells = this.nCells;
+    this.viewCells = 0;
+    this.scanK = 0;
+    for (let k = this.nCells - 1; k >= 0; k--) {
+      const c = order[k];
+      const t = this.cellT[c];
+      if (this.cellD[c] - 0.32 * this.typeList[t].spacing * Math.SQRT2 > this.viewList[t]) continue;
+      this.viewCells = k + 1;
+      break;
+    }
+  }
+
+  /**
+   * T5 hook (FR-0010, `wait loaded`): what is still to come around the focus: scan = cells left that can hold a site in
+   * view (the far ones only fill the place lists) · build = known sites within r m that are not standing yet.
+   */
+  loading(r: number, out: { scan: number; build: number }): void {
+    out.scan = out.build = 0;
+    if (this.hidden) return;
+    const f = this.focusAbs(this.f);
+    if (Math.abs(f.x - this.scanX) > JUMP || Math.abs(f.z - this.scanZ) > JUMP) out.scan = 1;
+    else if (this.scan)
+      for (let k = this.scanK; k < this.viewCells; k++) {
+        const c = this.order[k];
+        if (this.cellD[c] - 0.32 * this.typeList[this.cellT[c]].spacing * Math.SQRT2 <= r) out.scan++;
+      }
+    for (const s of this.live.values()) if (!s.inst && !s.failed && len2(s.site.ax - f.x, s.site.az - f.z) <= r) out.build++;
   }
 
   private pushCell(ti: number, i: number, j: number, d: number): void {
@@ -326,6 +355,7 @@ export class StructureStreamer implements FeatureSystem {
     const gen = latticeGeneration(); // after the seed check above (it may clear the memo)
     for (const g of gs) if (this.consider(g)) sites++;
     for (let k = 0; k < this.order.length; k++) {
+      this.scanK = k;
       const c = this.order[k];
       const t = this.typeList[this.cellT[c]];
       const i = this.cellI[c], j = this.cellJ[c];

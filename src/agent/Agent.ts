@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './agent.css';
 import { CONFIG } from '../config';
 import type { ControlState } from '../core/Input';
+import type { LoadWait } from '../features/loaded/types'; // T5 hook (FR-0010)
 import { G, groups } from '../core/Physics';
 import { clamp, DEG, len3, len2 } from '../core/math';
 import type { FlightSnapshot, GameContext, IAgent } from '../game/contracts';
@@ -46,6 +47,8 @@ interface Queued {
   cmd: string;
   /** Z13: queued by a gca.do scene (the film log records its reply). */
   scene?: boolean;
+  /** T5 hook (FR-0010): `wait loaded …`: the queue holds behind it until the world is complete. */
+  gate?: { args: string; wait: LoadWait | null; done?: (reply: string) => void };
 }
 type Plan =
   | { k: 'hold'; axis: Axis; value: number; secs: number }
@@ -266,12 +269,16 @@ export class Agent implements IAgent, ICommands {
         advance: (n = 1, dt = 1 / 30): number | Promise<number> => {
           if (!ctx.engine.filming) ctx.engine.setFilming(true);
           if (!ctx.audio.filmAudioActive?.()) {
-            for (let i = 0; i < n; i++) ctx.engine.filmStep(dt);
+            for (let i = 0; i < n; i++) {
+              ctx.engine.filmStep(dt);
+              ctx.features.filming?.stepped();
+            }
             return this.simT;
           }
           return (async () => {
             for (let i = 0; i < n; i++) {
               ctx.engine.filmStep(dt);
+              ctx.features.filming?.stepped();
               await ctx.audio.filmAudioStep?.();
             }
             return this.simT;
@@ -283,6 +290,9 @@ export class Agent implements IAgent, ICommands {
          */
         skip: (n = 1, dt = 1 / 30, budgetMs = 2000) => ctx.features.filming?.skip(n, dt, budgetMs) ?? Promise.reject(new Error('no filming kit')),
         waiting: (): number => ctx.features.filming?.waiting() ?? 0,
+        /** T5 hook (FR-0010) · holds(true): preroll steps held by `wait loaded` don't count (after log.begin); held() = how many. */
+        holds: (on = true): boolean => ctx.features.filming?.countHeld(on) ?? false,
+        held: (): number => ctx.features.filming?.heldSteps ?? 0,
         /** FR-0009 · --batch: baseline() once after the load, reset() between takes → { ok, ms, dirty: [], restored }. */
         baseline: () => ctx.features.filming?.baseline() ?? 'error: no filming kit',
         reset: () => ctx.features.filming?.reset() ?? Promise.reject(new Error('no filming kit')),
@@ -296,7 +306,7 @@ export class Agent implements IAgent, ICommands {
          */
         busy: (): boolean => {
           const p = ctx.features.teleport?.phase;
-          return p === 'cover' || p === 'stream' || !!ctx.lazy?.busy;
+          return p === 'cover' || p === 'stream' || !!ctx.lazy?.busy || !!ctx.features.loaded?.holding;
         },
         /** Z13 · the take's event log (src/features/filming): begin before the scene, mark before frame 0, end after. */
         log: {
@@ -318,7 +328,7 @@ export class Agent implements IAgent, ICommands {
          * once the bakes are in, end() after the last frame → base64 WAVs { wav, sfx } (16-bit 48 kHz stereo).
          */
         audio: {
-          begin: (o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }) => ctx.audio.filmAudioBegin?.(o) ?? 'error: no offline audio in this build',
+          begin: (o: { fps: number; frames: number; skipFrames: number; holdFrames?: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }) => ctx.audio.filmAudioBegin?.(o) ?? 'error: no offline audio in this build',
           ready: () => ctx.audio.filmAudioReady?.() ?? false,
           end: () => ctx.audio.filmAudioEnd?.() ?? Promise.resolve(null),
         },
@@ -350,6 +360,8 @@ export class Agent implements IAgent, ICommands {
     const tp = this.ctx.features.teleport;
     // Z12: … and while a command waits for its code (nothing runs then, runDue)
     if (this.queue.length && ((tp && (tp.phase === 'cover' || tp.phase === 'stream')) || this.ctx.lazy?.busy)) for (const q of this.queue) q.at += dt;
+    // T5 hook (FR-0010): … and behind a `wait loaded` that is running
+    else if (this.queue[0]?.gate?.wait) for (let k = 1; k < this.queue.length; k++) this.queue[k].at += dt;
     this.runDue();
     // holds count down
     if (this.holds.size) {
@@ -621,7 +633,12 @@ export class Agent implements IAgent, ICommands {
     }
     // the whole scene's code first (its later commands too), then the scene: it runs exactly as if it had been there
     if (lazy && missing.size) return Promise.all([...missing].map((f) => lazy.load(f))).then(() => this.runLoaded(cmds));
+    this.newGate = null;
     const out = this.runScene(cmds);
+    // T5 hook (FR-0010): live (not in the recorder's stepped time) `await gca.do('… wait loaded')` ends when it is ready
+    const gate = this.newGate as Queued['gate'] | null;
+    this.newGate = null;
+    if (gate && !lazy?.busy && !this.ctx.engine.filming && !this.frozen) return new Promise((res) => (gate.done = (r) => res(`${out}\nwait loaded → ${r}`)));
     if (!lazy?.busy) return out;
     const late: string[] = (this.late = []);
     return (async () => {
@@ -661,9 +678,32 @@ export class Agent implements IAgent, ICommands {
     void this.ctx.lazy?.whenIdle().then(() => this.runDue());
   }
 
+  /** T5 hook (FR-0010): the newest `wait loaded` of the running run() (runLoaded waits for it). */
+  private newGate: NonNullable<Queued['gate']> | null = null;
+  /** T5 hook (FR-0010): the head of the queue is a `wait loaded`: its reply, null = the world is still loading. */
+  private gateReply(g: NonNullable<Queued['gate']>): string | null {
+    const api = this.ctx.features.loaded;
+    if (!api) return 'error: wait loaded is off';
+    if (g.wait) return g.wait.poll();
+    const w = api.begin(g.args);
+    if (typeof w === 'string') return w;
+    g.wait = w;
+    return null;
+  }
+
   /** The commands whose time has come (exact game time); holds while a chunk is on its way. */
   private runDue(): void {
     while (this.queue.length && this.queue[0].at <= this.simT + 1e-6 && !this.ctx.lazy?.busy) {
+      const g = this.queue[0].gate;
+      if (g) {
+        const r = this.gateReply(g);
+        if (r === null) break;
+        const q = this.queue.shift()!;
+        if (q.scene) this.ctx.features.filming?.onCommand(q.cmd, r, true);
+        this.log(`▶ ${q.cmd}: ${r}`);
+        g.done?.(r);
+        continue;
+      }
       const missing = this.missingCode(this.queue[0].cmd);
       if (missing) {
         void this.ctx.lazy!.load(missing); // it stays first in the queue
@@ -691,6 +731,15 @@ export class Agent implements IAgent, ICommands {
       const m = /^(wait|sleep|after)\s+([\d.]+)\s*s?$/i.exec(p);
       if (m) {
         offset += Math.max(0, Number(m[2]) || 0);
+        continue;
+      }
+      const wl = /^wait\s+(?:until\s+|for\s+)?loaded\b(.*)$/i.exec(p); // T5 hook (FR-0010)
+      if (wl) {
+        this.newGate = { args: wl[1], wait: null };
+        this.queue.push({ at: this.simT + offset, cmd: p, scene, gate: this.newGate });
+        this.queue.sort((a, b) => a.at - b.at);
+        held = true; // the rest keeps its order behind it
+        out.push(`${p} → holds what follows until everything around you is loaded`);
         continue;
       }
       if (offset > 0 || held) {
@@ -1179,6 +1228,7 @@ export class Agent implements IAgent, ICommands {
           return 'all controls released';
         case 'cancel':
         case 'clear':
+          for (const q of this.queue) q.gate?.done?.('cancelled');
           this.queue.length = 0;
           return 'queue cleared';
         case 'rec':
@@ -2010,6 +2060,7 @@ ON FOOT  walk · pilot · window · view · flyagain   (keys: W/S/A/D tap = 1 s,
 CAR      gas [s] · brake [s] · steer left|right [s] [0..1] · handbrake [s] · turbo [s] · barrel left|right · explode · reset
 CAMERA   cam · cam chase|cockpit|wing|orbit|hood · replay · replay next|restart|stop
 TIME     freeze · go · run <s> (advance then freeze) · slowmo <scale> <s> · timescale <x> · cancel (clear the queue)
+         wait <s> · wait loaded [radius] [at X Z | on <place>] [max S] (holds what follows until roads, sites, far land and spawned things are there) · loaded
 UI       rec on|off (recording mode: buttons tiny in one corner) · panel on|off · menu
 TEXT     gca.state() = this view · gca.json() = the same as data · the FORECAST is a ghost copy of the real physics run ahead
 FILM     gca.film.start() · gca.film.frame(1/30) → JPEG of exactly 1/30 s later · gca.film.advance(n, dt) · gca.film.stop()

@@ -498,3 +498,26 @@ export function modsTouch(builtV: number, x0: number, z0: number, x1: number, z1
   for (const T of TOMB) if (T.v > builtV && !(T.x1 < x0 || T.x0 > x1 || T.z1 < z0 || T.z0 > z1)) return true;
   return false;
 }
+
+/**
+ * T5 hook (FR-0010): does the horizon ring around (cx, cz), built with version `builtV`, miss a change you would see on
+ * it: a modifier at least minR m wide and minH m high / deep (or the hole one left) that reaches beyond rIn (nearer land is
+ * tiles) and inside rOut?
+ */
+export function modsTouchRing(builtV: number, cx: number, cz: number, rIn: number, rOut: number, minR: number, minH: number): boolean {
+  if (builtV >= VERSION) return false;
+  if (builtV < REGEN_ALL) return true;
+  const hit = (x0: number, z0: number, x1: number, z1: number): boolean => {
+    const nx = Math.max(x0 - cx, 0, cx - x1), nz = Math.max(z0 - cz, 0, cz - z1);
+    if (nx * nx + nz * nz > rOut * rOut) return false;
+    const fx = Math.max(Math.abs(x0 - cx), Math.abs(x1 - cx)), fz = Math.max(Math.abs(z0 - cz), Math.abs(z1 - cz));
+    return fx * fx + fz * fz > rIn * rIn;
+  };
+  for (let k = MODS.length - 1; k >= 0; k--) {
+    const R = MODS[k];
+    if (R.v <= builtV) break;
+    if (R.r >= minR && (R.kind === K_FLATTEN || Math.abs(R.depth) >= minH) && hit(R.x0, R.z0, R.x1, R.z1)) return true;
+  }
+  for (const T of TOMB) if (T.v > builtV && Math.min(T.x1 - T.x0, T.z1 - T.z0) >= 2 * minR && hit(T.x0, T.z0, T.x1, T.z1)) return true;
+  return false;
+}

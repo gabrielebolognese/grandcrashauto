@@ -81,9 +81,12 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   logBegin(fps: number): string {
     this.cmds.length = 0;
     this.arrivalS = 0;
+    this.heldSteps = 0;
+    this.counting = false;
     return this.log.begin(fps);
   }
   logMark(): number {
+    this.counting = false; // FR-0010: from frame 0 on every step is film
     return this.log.mark();
   }
   logEnd(): Record<string, unknown> {
@@ -110,6 +113,19 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     Math.random = mulberry32((n | 0) ^ 0x5eed1234);
     this.seeded = n | 0;
     return this.seeded;
+  }
+
+  // ── FR-0010 (T5) ──
+  heldSteps = 0;
+  private counting = false;
+  countHeld(on: boolean): boolean {
+    this.counting = on;
+    return on;
+  }
+  stepped(): void {
+    if (!this.counting || !this.ctx.features.loaded?.holding) return;
+    this.heldSteps++;
+    this.ctx.audio.filmAudioHold?.();
   }
 
   // ── FR-0009 ──

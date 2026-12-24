@@ -52,6 +52,10 @@ export class Ledges {
   private key = '';
   private frame = 0;
   private pending: [number, number][] = [];
+  /** T5 hook (FR-0010): cells still to search. */
+  get loading(): number {
+    return this.pending.length;
+  }
   private near: LedgeSite[] = [];
   private hidden = false;
   private offs: (() => void)[] = [];

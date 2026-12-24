@@ -1596,3 +1596,16 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   there buries the start); no R05 stunts API to register the Ramp to Nowhere as a kicker (own assist instead); falling
   pier stand-ins use D03's fat pier box; knots beyond 7.4 km (routeRadius) have no silhouette; the airport-pad check
   for knot footprints is skipped (airports keep 320 m off node lines); lamps are geometry (no pooled real lights).
+- **FR-0010 `wait loaded`** (`src/features/loaded/`): the agent queue holds behind a gate entry (`Queued.gate`, Agent.ts; what follows shifts
+  by dt like behind a teleport) until `LoadedSystem.missing()` is empty for 1 game s / 8 frames; `loaded` = the same check once. Every
+  streamer answers a small `loading` hook: `Terrain.loading(out)` (pool jobs per type, uploads, scatter builds, ring, giants, arches),
+  `Highways.loading(r)`, `StructureStreamer.loading(r, out)` (scan cells that can hold a site IN VIEW only; the 72 km warm scan
+  doesn't count), `World.chunksLeft`, `FarTowns.loading`, `tasks.pendingOwners` (priority ≥ 0: place lists run at -1). New streamer that
+  is not in ctx.tasks: `registerLoadSource({ what, left(ctx, r) })`. While it holds, `ctx.tasks.run()` is repeated for 45 ms per film frame
+  (12 live): that is what makes it fast, the usual 2 ms slice at film pace took 32 s for a launch site. `must: false` kinds (feature
+  tasks, giants) stop holding after 60 s and are named in the reply. One smoke run (99 % CPU, 0.8 GB free): held
+  preroll steps exact (90 played, 50 held, 40 asked), ring rebuilt after `eruption raise` (builds 2 → 3), counts fall steadily, but all three
+  waits hit their 45–60 s max, so a "ready in …" reply has NOT been seen in a browser yet: check it first if a take reports a timeout. Recorder v6: held preroll steps don't count (`holds` / `held` /
+  `heldFrames`, spare sound frames in `Audio.filmAudioHold`).
+- **Horizon ring vs modifiers** (FR-0010): `HorizonRing.changed()` + `modsTouchRing` (gen/mods.ts): modifiers ≥ 150 m wide and ≥ 20 m high
+  beyond the tiles rebuild the ring 0.7 s after the last one (≤ 4 s while they keep coming); the old ring stays drawn.

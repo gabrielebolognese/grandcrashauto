@@ -154,6 +154,11 @@ export class FarTowns {
     this.downVersion++;
   }
 
+  /** T5 hook (FR-0010, `wait loaded`): a far town is being fetched. */
+  get loading(): boolean {
+    return this.job !== null;
+  }
+
   /** Per rendered frame (the lod feature's uiUpdate). */
   tick(realDt: number): void {
     if (!this.mesh) return;

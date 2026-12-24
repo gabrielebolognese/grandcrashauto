@@ -231,6 +231,10 @@ export class ScatterRenderer {
   private lastEvalY = 1e18;
   private density = 1;
   private structQueue: SChunk[] = [];
+  /** T5 hook (FR-0010): structures and plant models still to be built. */
+  get buildsLeft(): number {
+    return this.structQueue.length + this.buildQueue.length;
+  }
   private fresh: SChunk[] = [];
   /** warm-up: no per-frame limits */
   unlimited = false;

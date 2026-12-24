@@ -943,7 +943,7 @@ export interface IAudio extends GameSystem {
    * one frame (fps) per film step. `frames` = every film step to come (preroll + shot), `skipFrames` = the preroll cut
    * from the front. Music / ui bus / NPC vocals / car alarms are left out unless asked. Only without a live AudioContext (headless).
    */
-  filmAudioBegin?(o: { fps: number; frames: number; skipFrames: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string;
+  filmAudioBegin?(o: { fps: number; frames: number; skipFrames: number; holdFrames?: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string;
   /**
    * Z13: may a car-alarm SOUND play now? Always true in the game; false only while a film take records without
    * `--alarms`. Feature synths that voice a car alarm themselves skip just the sound when it says false.
@@ -953,6 +953,8 @@ export interface IAudio extends GameSystem {
   filmAudioReady?(): boolean;
   /** Z13: recording film sound now. */
   filmAudioActive?(): boolean;
+  /** FR-0010: the preroll step just played does not count (`wait loaded`): cut it from the front too (holdFrames = the most). */
+  filmAudioHold?(): void;
   /** Z13: after a film step: render up to the end of that frame (null when not recording). */
   filmAudioStep?(): Promise<void> | null;
   /** Z13: render the rest, tear the offline graph down → base64 16-bit WAVs: full mix + one-shots (sfx bus + feature synths). */

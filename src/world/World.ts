@@ -68,6 +68,10 @@ export class World implements IWorld {
   private gR = 0;
   private gbIdx = 196608;
   private queue: string[] = [];
+  /** FR-0010 (`wait loaded`): city chunks still to be built around you. */
+  get chunksLeft(): number {
+    return this.queue.length;
+  }
   private buildings!: BuildingRenderer;
   private airport: AirportRenderer | null = null;
   private concert: ConcertStage | null = null;

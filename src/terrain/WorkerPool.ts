@@ -2,7 +2,7 @@ import { CONFIG } from '../config';
 import { buildChunk } from './gen/chunk';
 import { buildRing } from './gen/ring';
 import { buildScatter } from './gen/scatter';
-import { buildTile } from './gen/tile';
+import { buildTile, tileSize } from './gen/tile'; // T5 hook (FR-0010): + tileSize
 import { buildSeamBlock } from './gen/seam';
 import { buildRiverBlock } from './gen/riverStrip';
 import { giantsAround } from './giants/gen';
@@ -327,6 +327,26 @@ export class WorkerPool {
   get farJobMs(): number {
     for (const f of this.inFlight.values()) if (f.worker === this.farIdx) return Math.round(performance.now() - f.t);
     return 0;
+  }
+
+  /**
+   * T5 hook (FR-0010): jobs of a type still wanted: queued or in a worker (cancelled ones don't count). With r: only tiles /
+   * chunks / plants within r m of the ABSOLUTE point.
+   */
+  pendingOf(type: JobType, ax = 0, az = 0, r = Infinity): number {
+    let n = 0;
+    for (const j of this.queue.values()) if (j.msg.type === type && this.within(j.msg, ax, az, r)) n++;
+    for (const [id, f] of this.inFlight) if (f.type === type && !this.discard.has(id) && this.within(f.msg, ax, az, r)) n++;
+    return n;
+  }
+
+  private within(m: JobMsg, ax: number, az: number, r: number): boolean {
+    if (r === Infinity) return true;
+    const tile = m.type === 'tile';
+    const S = tile ? tileSize(m.level as number) : 128;
+    const x = ((tile ? m.tx : m.cx) as number) * S, z = ((tile ? m.tz : m.cz) as number) * S;
+    const dx = Math.max(x - ax, 0, ax - x - S), dz = Math.max(z - az, 0, az - z - S);
+    return dx * dx + dz * dz <= r * r;
   }
 
   isPending(key: number): boolean {

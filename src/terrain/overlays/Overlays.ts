@@ -207,6 +207,16 @@ export class Overlays {
 
   // ─────────────────────────────── per frame ───────────────────────────────
 
+  /** T5 hook (FR-0010, `wait loaded`): ms per frame for the missing cells instead of the usual slices (0 = usual). */
+  rushMs = 0;
+  /** Cells still to search and near arches still to build. */
+  get loading(): number {
+    if (this.hidden) return 0;
+    let n = this.pending.length + this.pendingG.length + this.pendingFar.length + this.pendingGFar.length + this.caves.loading + this.ledges.loading;
+    for (const a of this.near) if (!this.rts.get(a.id)?.geo) n++;
+    return n;
+  }
+
   private lastF = { x: NaN, z: NaN, y: 0 };
 
   update(dt: number, camAx: number, camAz: number, focusAx: number, focusAz: number, focusY = 0): void {
@@ -242,7 +252,7 @@ export class Overlays {
     // missing cells: a few per frame (each ≤ ~0.3 ms)
     if (this.pending.length) {
       const t0 = performance.now();
-      while (this.pending.length && performance.now() - t0 < 1.2) {
+      while (this.pending.length && performance.now() - t0 < Math.max(1.2, this.rushMs)) {
         const k = this.pending.pop()!;
         archAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768);
       }
@@ -255,12 +265,12 @@ export class Overlays {
     } else if (this.pendingFar.length) {
       // B05-b: far silhouettes: ordinary cells beyond the draw range (≤ 0.5 ms per frame)
       const t0 = performance.now();
-      while (this.pendingFar.length && performance.now() - t0 < 0.5) {
+      while (this.pendingFar.length && performance.now() - t0 < Math.max(0.5, this.rushMs)) {
         const k = this.pendingFar.pop()!;
         if (archAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768)) this.farDirty = true;
       }
       if (!this.pendingFar.length && this.farDirty) this.lastX = NaN;
-    } else if (this.pendingGFar.length && this.frame % 3 === 0) {
+    } else if (this.pendingGFar.length && (this.rushMs > 0 || this.frame % 3 === 0)) {
       const k = this.pendingGFar.pop()!;
       if (gauntletAtCell(Math.floor(k / 65536) - 32768, (k % 65536) - 32768)) this.farDirty = true;
       if (!this.pendingGFar.length && this.farDirty) this.lastX = NaN;

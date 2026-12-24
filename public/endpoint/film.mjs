@@ -63,7 +63,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 5;
+const RECORDER_VERSION = 6;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -630,9 +630,12 @@ async function captureTake(t) {
   }
   if (hasLog) await js(`gca.film.log.begin(${fps})`);
   else missing.events = 'this game build has no event log (older than endpoint v' + MIN_VERSION + ')';
+  // v6: preroll steps held by the scene's `wait loaded` come on top of the preroll: frame 0 waits for the world
+  const holds = /(^|[;\n])\s*wait\s+(until\s+|for\s+)?loaded\b/i.test(t.scene) && (await js(`typeof gca.film.holds === 'function' && gca.film.holds(true)`).catch(() => false));
+  let held = 0;
   let audioOn = false;
   if (t.wantAudio && hasAudio) {
-    const r = await js(`gca.film.audio.begin(${JSON.stringify({ fps, frames: prerollFrames + total, skipFrames: prerollFrames, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), sync: flag('sound-sync') })})`);
+    const r = await js(`gca.film.audio.begin(${JSON.stringify({ fps, frames: prerollFrames + total, skipFrames: prerollFrames, holdFrames: holds ? Math.round(HOLD_SOUND_S * fps) : 0, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), sync: flag('sound-sync') })})`);
     if (String(r).startsWith('error')) missing.audio = String(r);
     else {
       audioOn = true;
@@ -662,17 +665,26 @@ async function captureTake(t) {
     if (!fast) note('preroll this game build has no gca.film.skip: played in real time');
     // the last second is drawn and gets real time as always: shaders, uploads and far terrain are in for frame 0
     const undrawn = fast ? Math.max(0, prerollFrames - Math.ceil(fps * FAST_TAIL_S)) : 0;
-    while (i0 < undrawn) {
-      const r = await js(`gca.film.skip(${undrawn - i0}, ${dt}, 2000)`);
+    while (i0 - held < undrawn) {
+      const r = await js(`gca.film.skip(${undrawn - (i0 - held)}, ${dt}, 2000)`);
       i0 += r.done;
+      held += r.held ?? 0;
       waitedMs += r.waitedMs;
       checkStrict(await sceneCommands(), `preroll ${(i0 / fps).toFixed(1)} s`);
     }
     if (fast) loading = 'gca.film.waiting() > 0';
   }
-  for (let i = i0; i < prerollFrames; i++) {
+  for (let i = i0; i - held < prerollFrames; i++) {
     await js(`gca.film.advance(1, ${dt})`);
+    if (holds) {
+      held = await js('gca.film.held()');
+      if (held && i % 15 === 0) checkStrict(await sceneCommands(), 'the preroll');
+    }
     await pace(30);
+  }
+  if (holds) {
+    const w = (await sceneCommands()).filter((c) => /^wait\s/i.test(c.cmd));
+    note(`loaded  ${w.length ? w.map((c) => c.reply).join(' · ') : 'wait loaded comes after frame 0: it holds the scene inside the shot (raise --preroll)'}${held ? ` · ${(held / fps).toFixed(1)} s of game time on top of the preroll` : ''}`);
   }
   loading = 'gca.film.busy()';
   const prerollRealS = Math.round((Date.now() - tPre) / 100) / 10;
@@ -716,8 +728,10 @@ async function captureTake(t) {
   }
   const heldReloads = heldNavigations + (await js('window.__gcaHeld || 0').catch(() => 0)) - held0;
   if (heldReloads) note(`\nlanding the game was updated during the take: page reload held, filmed as loaded`);
-  return { ready, version, build, served, url, total, prerollFrames, prerollRealS, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
+  return { ready, version, build, served, url, total, prerollFrames, heldFrames: held, prerollRealS, clock0, mark, gameSeconds, stills, frames, tStart, logData, audio, hasLog, hasAudio, heldReloads, pageErrors: pageErrors.slice() };
 }
+/** The most game seconds of `wait loaded` that get sound (cut from the .wav anyway). */
+const HOLD_SOUND_S = 40;
 /** --fast-preroll: the end of the preroll that is played drawn, at the usual pace (game seconds). */
 const FAST_TAIL_S = 1;
 
@@ -747,7 +761,7 @@ function finishTake(t, c) {
   if (logData) {
     const doc = {
       recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
-      seconds, gameSeconds, preroll, prerollFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
+      seconds, gameSeconds, preroll, prerollFrames, heldFrames: c.heldFrames, fastPreroll: t.fastPreroll, prerollRealSeconds: c.prerollRealS, start: c.ready, batch: batch ? { shot: takes.indexOf(t) + 1, of: takes.length } : null, frames: total, dry, seed, scene,
       shotStart: mark ? { gameT: round3(mark.gameT), clock: round3(clock0) } : null,
       sizeUnit: 'm (about the radius of what you see: fireball, bolt glow, torn part, debris spread)',
       commands: logData.commands || [],

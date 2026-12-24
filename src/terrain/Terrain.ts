@@ -505,7 +505,7 @@ export class Terrain implements ITerrain {
     if (type === 'tile') this.tiles.onTile(key, data as TileMesh, modV);
     else if (type === 'chunk') this.colliders.onChunk(data as ChunkData, key, modV);
     else if (type === 'scatter') this.scatter.onScatter(data as ScatterData, key);
-    else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z);
+    else if (type === 'ring') this.ring.onRing(key, data as RingMesh, off.x, off.z, modV);
     else if (type === 'giants') this.giantsRT?.onBlock(key, data as GiantsBlock);
     else if (type === 'seam') this.seam.onBlock(key, data as SeamBlockData);
     else if (type === 'river') {
@@ -1440,6 +1440,28 @@ export class Terrain implements ITerrain {
     if (!this.ready || this.suspended) return true;
     if (this.tiles.stats.holes > 0) return false;
     return air || this.isReady(x, z, radius);
+  }
+
+  /**
+   * T5 hook (FR-0010, `wait loaded`): what the terrain still has to bring in around the camera (jobs / pieces): near = tiles,
+   * colliders, plants (within r m of the player), rivers · far = the horizon ring · giants · arches = stone arches, caves, ledges.
+   */
+  loading(out: { near: number; far: number; giants: number; arches: number }, r = Infinity): void {
+    out.near = out.far = out.giants = out.arches = 0;
+    if (!this.ready || this.suspended) return;
+    const P = this.pool;
+    const o = this.ctx.origin.offset;
+    const p = this.hasFocus ? this.focus : this.ctx.engine.camera.position;
+    const x = p.x + o.x, z = p.z + o.z;
+    out.near = P.pendingOf('tile', x, z, r) + P.pendingOf('chunk', x, z, r) + P.pendingOf('scatter', x, z, r) + (r === Infinity ? P.pendingOf('seam') + P.pendingOf('river') : 0) + this.tiles.uploadsLeft + this.scatter.buildsLeft + this.tiles.stats.holes;
+    out.far = this.ring.stale ? 1 : 0;
+    out.giants = P.pendingOf('giants');
+    out.arches = this.overlaysRT?.loading ?? 0;
+  }
+
+  /** T5 hook (FR-0010): `wait loaded` holds the scene: the far arch cells get ms per frame instead of 0.5. */
+  rushOverlays(ms: number): void {
+    if (this.overlaysRT) this.overlaysRT.rushMs = ms;
   }
 
   /** Tile selections so far (the arrival check waits for one made from the new camera). */

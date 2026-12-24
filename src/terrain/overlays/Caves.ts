@@ -41,6 +41,10 @@ export class Caves {
   private info = newInfo();
   private di = -2;
   private pending: [number, number][] = [];
+  /** T5 hook (FR-0010): cells still to search. */
+  get loading(): number {
+    return this.pending.length;
+  }
   private hidden = false;
   readonly stats = { near: 0, colliders: 0 };
 
