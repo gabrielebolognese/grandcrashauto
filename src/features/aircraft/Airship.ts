@@ -644,6 +644,25 @@ export class AirshipSystem {
     for (const s of this.ships.slice()) if (s !== this.player) this.remove(s);
   }
 
+  /**
+   * FR-0014: the sky-traffic Marigold on / off (CONFIG.features.aircraft.airship.ambient, so a `film.mjs --batch` reset puts
+   * it back). Off removes the ones that drifted in; yours and the ones a scene spawned (cruise 0) stay. Returns how many went.
+   */
+  setAmbient(on: boolean): number {
+    this.cfg.ambient = on;
+    if (on) {
+      this.ambientT = Math.min(this.ambientT, 1);
+      return 0;
+    }
+    let n = 0;
+    for (const s of this.ships.slice()) {
+      if (s === this.player || s.cruise <= 0) continue;
+      this.remove(s);
+      n++;
+    }
+    return n;
+  }
+
   onFirstFire(s: Ship): void {
     if (s === this.player || this.camNear(s, 900)) {
       this.ctx.game.holdTimeScale('aircraft.airship', 0.4);

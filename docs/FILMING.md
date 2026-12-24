@@ -114,6 +114,11 @@ First command of a normal-city scene: no landmarks (arches, masts), discovery be
 picture for the whole take. Only the drawing changes. `film normalworld list` names what is drawn, `hide <name>` / `show <name>` adjust
 it. `--batch` turns it off between shots: put it in every scene file. Endpoint "FR-0011 · Normal world only".
 
+## 2e. No airship in the shot: `airship off`
+
+Once, at the start of the scene: the ambient airship goes and none drifts in for the whole take (teleports included). No repeated
+`airship clear`. Airships the scene flies or spawns still work. `airship on` or a reset brings it back. Endpoint "FR-0014 · No ambient airship".
+
 ## 3. `<name>.events.json`
 
 ```json

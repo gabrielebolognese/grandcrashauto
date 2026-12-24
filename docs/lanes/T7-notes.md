@@ -1856,3 +1856,9 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - T8's fx, small hooks: `WaterRings` fades 3 → 24 m, `ParticlePool` WATER / MIST sprites > 4 m fade by their size, F01 'small' blasts
   now splash (class 'splash', one ring; not when crowded).
 - The scene in FR-0013.md was not filmed (build rule).
+
+## IN-my1a3kkn27 / FR-0014 (`airship off`, 2026-12-24)
+- `AirshipSystem.setAmbient(on)` flips `ACFG.airship.ambient`; an ambient ship = `cruise > 0` and not the player's (Become zeroes
+  cruise, `spawn` / `airship …` ships have 0), so off leaves scene-made ones alone. God item `aircraft.noAirship`.
+- The FR-0009 batch reset restores CONFIG and god switches, so no `filming.reset` handler. Keep `on|off` in the command doc: the
+  reset reads it as a setting and then does not run `airship off` as a "stop".

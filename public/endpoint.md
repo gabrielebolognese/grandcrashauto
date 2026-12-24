@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1240 · 2026-12-24
+Endpoint version: 1241 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -5439,6 +5439,28 @@ framing is the one of FR-0012):
 film normalworld on; director off; autoslowmo off; day; weather clear; teleport at 6560 320 exact; wait loaded 2000; brake 2; freecam at 6165 95 292 look 6050 12 328 fov 60; wait 1; bombs 5 at 6060 390 r 30 over 3; wait 9; tsunami status
 ```
 
+### FR-0014 · No ambient airship
+
+**`airship off`** keeps the ambient airship (the yellow Marigold that drifts through the sky) away for the whole take. Say it once, at
+the start of the scene; the repeated `airship clear` is no longer needed.
+
+| Command | Effect |
+|---|---|
+| `airship off` | removes the ambient airship if one is there, and none comes until `airship on`. Teleports keep it off. Also in the god menu: World → Filming → No ambient airship |
+| `airship on` | it may drift in again, 2 to 3.5 km from the camera |
+| `airship clear` | as before: removes every pilotless airship once, also spawned ones; with the switch on, a new one comes within seconds |
+
+- Airships the scene asks for still work with the switch off: `airship agl 300 over city`, `spawn aircraft.airship`.
+- A page load starts with the ambient airship on, and `--batch` turns it on again between shots: put `airship off` in every scene file.
+- Only the airship: planes in the sky are `traffic density off`, lake seaplanes `seaplanes off`.
+
+Check in a script: `gca.json().features.aircraft.ambientAirship` is `false`, and `airship` next to it is `null` (none in the sky).
+
+Filmable scene (a clean sky over the city, `--seconds 12`):
+```
+airship off; film normalworld on; director off; day; weather clear; fly viper at 0 1500 agl 500 heading 225; wait 12; airship info
+```
+
 ### G01 · God menu
 
 One button and the whole game is yours. **Everything is unlocked from the first second**: no progression, no
@@ -7646,7 +7668,7 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
   near you gets a slow-motion beat. In a **storm** (weather storm > 0.4) airships are lightning magnets: a bolt every
   5–14 s into a gas cell. The camera trails it 150 m back (drag to look around; `cam orbit` circles it). R = a fresh
   Marigold here. **In the sky**: about one slow pilotless Marigold per 20 km (seeded) drifts into view 2–3.5 km away —
-  shoot it, ram it, or Become the airship next to it to take it over.
+  shoot it, ram it, or Become the airship next to it to take it over. `airship off` keeps it out of the sky.
   **C → gondola view**: from the chase camera, C once puts you inside the cream gondola behind the brass helm (plank
   floor, window band with wooden mullions, dials, an open door each side; drag / right stick looks round, it eases back
   to the bow after 4 s); C again = orbit, again = chase. **Door gun**: the airship is an X01 weapon host (the heli
@@ -7674,7 +7696,8 @@ throttle). They are never parked on airport stands: Become → Planes, Spawn →
 | `airship agl 300 over city` (or `over sea`, `over here`, `at x z`, `heading deg`) | become the Marigold there |
 | `damage cell3 200 fire` (= `airship damage cell3 200 fire`) | a hot hit on gas cell 3: it ignites and the burn races along the envelope |
 | `airship burn cell0` · `airship damage cell5 120` | ignite a cell · hole one (no fire: it deflates over 8 s, the ship lists) |
-| `airship throttle 0.8` · `airship info` · `airship clear` | engines · state (gas per cell, burning cells) · remove pilotless ones |
+| `airship throttle 0.8` · `airship info` · `airship clear` | engines · state (gas per cell, burning cells) · remove pilotless ones (sky traffic brings a new one within seconds) |
+| `airship off` · `airship on` | no ambient airship for the whole take (FR-0014) · let it drift in again |
 | `seaplanes here` (alias `lakeplanes`) | a Gullwing on a 1.6 km final to the nearest lake now (touchdown in ≈ 45 s); reports the lake centre to teleport next to |
 | `seaplanes info` · `seaplanes off` / `on` · `seaplanes clear` | the lake seaplanes now (phase, distance, speed, hops) · stop / restart them · remove them |
 | `spawn aircraft.airship` | a pilotless Marigold floating where you point (shoot it) |
@@ -16311,6 +16334,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1241 · 2026-12-24:** `airship off` keeps the ambient airship away for the whole take, `airship on` brings it back. Try it: Tab → World → Filming → No ambient airship.
 
 - **v1240 · 2026-12-24:** Missiles, bombs and shells that hit the sea or a lake make a splash and a ring of waves, never a tsunami, and no pale water sheets cross the frame (try `bombs 5 at <x> <z>` on the sea). Nukes and giant meteors still start a tsunami; `tsunami auto off` stops that too.
 

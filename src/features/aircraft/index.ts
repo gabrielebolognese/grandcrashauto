@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
-import { registerAgentCommand, registerAgentState, registerCodex, registerPlayable, registerSpawnable, type SpawnHandle } from '../../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem, registerPlayable, registerSpawnable, type SpawnHandle } from '../../game/registry';
 import { planePlayable } from '../../game/control/planePlayable';
 import { SKY_SPEED } from '../../missiles/AirTraffic';
 import { EXTRA_PLANE_TYPES, type ExtraPlaneTypeId } from '../../plane/types';
@@ -359,7 +359,15 @@ registerAgentCommand(
     if (w === 'info') return A.info();
     if (w === 'clear') {
       A.clear();
-      return 'pilotless airships removed';
+      return `pilotless airships removed${ACFG.airship.ambient ? ' (sky traffic brings a new one within seconds: airship off keeps it away)' : ''}`;
+    }
+    if (w === 'off') {
+      const n = A.setAmbient(false);
+      return `ambient airship off${n ? ' (removed the one in the sky)' : ''}: none drifts in until "airship on"; airships you fly or spawn still work`;
+    }
+    if (w === 'on') {
+      A.setAmbient(true);
+      return 'ambient airship on: one may drift into view 2–3.5 km away';
     }
     if (w === 'damage' || w === 'burn' || w === 'hit') {
       const s = ship();
@@ -411,9 +419,14 @@ registerAgentCommand(
     });
     return `🎈 Marigold airship ${Math.round(agl)} m over ${at ? `${at[0]} ${at[1]}` : over} · damage cell3 200 fire = set it alight (airship burn cellN) · airship info`;
   },
-  'airship [agl N] [over city|sea|here] [at x z] [heading deg] · become the Marigold (120 m, 8 gas cells) there · airship damage cellN amount [fire] · airship burn [cellN] · airship throttle 0..1 · airship info · airship clear (= damage cell3 200 fire)',
+  'airship [agl N] [over city|sea|here] [at x z] [heading deg] · become the Marigold (120 m, 8 gas cells) there · airship damage cellN amount [fire] · airship burn [cellN] · airship throttle 0..1 · airship info · airship clear (remove pilotless ones, sky traffic brings a new one) · airship on|off = the ambient sky-traffic airship (off = none for the whole take)',
   { feature: NAME },
 );
+
+registerGodItem({
+  id: 'aircraft.noAirship', tab: 'world', section: 'Filming', label: 'No ambient airship', icon: '🎈', feature: NAME, kind: 'toggle',
+  command: 'airship off', get: () => !ACFG.airship.ambient, set: (v) => void sys?.airship.setAmbient(!v),
+});
 
 registerAgentCommand(
   'paraglide',
@@ -493,6 +506,7 @@ registerAgentState(NAME, (ctx) => {
   const P = ctx.planes as unknown as { onWater?: boolean };
   return {
     flying: ctx.game.mode === 'plane' && ctx.planes.active ? t : null,
+    ambientAirship: ACFG.airship.ambient,
     airship: sys && sys.airship.ships.length ? (() => {
       const A = sys.airship;
       const s = A.player ?? A.ships[A.ships.length - 1];
@@ -517,7 +531,7 @@ registerAgentState(NAME, (ctx) => {
 registerCodex({
   id: 'P07', title: 'More aircraft', pitch: 'Cargo planes that drop cars, a burning airship, seaplanes, a flying boat, gliders.', category: 'Air', feature: NAME,
   controls: {
-    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, C = gondola view (inside, behind the helm), J / left mouse = door gun (aimed where you look), X = set it alight. Gullwing seaplanes hop between the lakes on their own (`seaplanes here`). Become → Other → Paraglider (or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake one side to turn, S both brakes, W speed bar, Space flare.',
+    pc: 'Become → Planes: Packhorse C-7 · Gullwing S · Leviathan · Thermal 3 (or `fly cargo|seaplane|flyingboat|glider`). Plane controls (W/S pitch, A/D bank, Shift/Ctrl throttle). Packhorse: I / right mouse = rear ramp, J / left mouse = push the next item out (hold = one every 0.5 s), [ ] = cars / crates / cows / barrels. Seaplane / Leviathan: land on any sea or lake (< 4 m/s sink), A/D steer on the water. Glider: Ctrl (throttle back) = airbrakes, circle in the dust columns to climb. Become → Other → Marigold airship: W/S elevator, A/D rudder, Space ballast (up), Ctrl vent (down), Shift full speed, Q/E throttle, C = gondola view (inside, behind the helm), J / left mouse = door gun (aimed where you look), X = set it alight. Gullwing seaplanes hop between the lakes on their own (`seaplanes here`). No airship in your shot: Tab → World → Filming → No ambient airship (`airship off`). Become → Other → Paraglider (or the 🪂 PARAGLIDE button on foot at a cliff edge): A/D brake one side to turn, S both brakes, W speed bar, Space flare.',
     pad: 'Plane controls · Packhorse: ALT = ramp, FIRE = drop (hold = dump), WHEEL tap = cargo kind · Airship: left stick = elevator / rudder, UP / DOWN = ballast / vent, BOOST = full speed, CAM = gondola view, FIRE = door gun · Paraglider: left stick = brakes / speed bar, UP = flare',
     phone: 'Flight controls on the left · Packhorse: r1 RAMP, r2 DROP (long-press = dump the hold), r3 CARGO kind (or ALT / FIRE / the weapon chip) · Airship: move stick, r1 ▲ UP (ballast), r2 ▼ DOWN (vent), r3 ⏩ SPEED, CAM = gondola view, FIRE = door gun · Paraglider: move stick, r1 🪂 FLARE; on foot at a drop the 🪂 PARAGLIDE button',
   },
