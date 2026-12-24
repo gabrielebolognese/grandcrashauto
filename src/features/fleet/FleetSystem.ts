@@ -363,6 +363,7 @@ export class FleetSystem implements IFleet, FeatureSystem, FleetHost {
     const v = new FleetVehicle(this, def, info, batch, slot, s);
     leakWatch.track(v, `fleet.${def.cls}`);
     v.spawnT = this.time;
+    v.lookSeed = seed;
     v.position.set(x, y, z);
     v.quaternion.copy(_q);
     if (o.physics !== false) {

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1255 · 2026-12-24
+Endpoint version: 1256 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -497,7 +497,8 @@ KEYS    …
 | `--no-open` · `--no-sheet` · `--keep-frames` | | don't open the video · no contact sheet · keep the JPEG frames |
 | `--chrome path` | auto | the browser executable (or set `CHROME_PATH`) |
 | `--strict` | | a scene command that replies `error…`, or a page error, stops the take: only the `.txt` (with the error), exit code 2 |
-| `--seed N` | | seeded randomness in the page: a rehearsal and its take come out much closer (not identical) |
+| `--seed N` | | seeded outcome: a rehearsal and its take get the same paint, traffic and the same things broken, at any `--fps` (FR-0027) |
+| `--like f.events.json` | | compare how the take ended with this rehearsal: `repeat` = `same` / `different` in the result line and `events.json` (recorder v8) |
 | `--sound-sync` | | no speed-of-sound delay in the `.wav`: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · add the game's music · add people's screams / shouts (both left out by default) |
 | `--alarms` | | add car alarms to the `.wav` / `.sfx.wav` (left out by default; only their sound: hazard lights and every other sound stay) |
@@ -541,7 +542,7 @@ Details: "FR-0005 · Takes survive landings".
 | "no gca.film (older than the recorder)" | the site hasn't redeployed yet. Wait a few minutes, or ask the user |
 | "ffmpeg not found" / "no Chrome / Edge found" | install it, or pass `--chrome` |
 | the first frame looks odd (camera still swinging in) | `--preroll 1.5` |
-| a take differs from the rehearsal | small details vary (debris, fire); re-run once. Always judge the real take by its own `.sheet.jpg` |
+| a take differs from the rehearsal | use the same `--seed` for both, `wait loaded` after a `teleport`, and `--like <rehearsal>.events.json` to see what ended differently. Small details (debris, fire) always vary. Always judge the real take by its own `.sheet.jpg` |
 
 ## 11. Known limits
 
@@ -5835,6 +5836,37 @@ Filmable scene, `--local --strict --vertical --fast-preroll --preroll 6 --second
 then the water is calm at once):
 ```
 director off; autoslowmo off; day; weather clear; shore lake; wait 4; splash big ahead 80; wait 6; splash clear; wait 2
+```
+
+### FR-0027 · The take ends like its rehearsal
+
+**`--seed N` now seeds the outcome**: the paint of spawned cars and trucks, the traffic on the road, which parts of a building or
+garage break off, and the order its floors come down in. Rehearse at 10 fps, film at 30 fps with the same seed, and the same things
+should be broken at the end. Another seed = another outcome.
+
+Use the same `--seed`, scene, `--quality`, `--preroll` and `--fast-preroll` for both, and put `wait loaded` after a `teleport`
+(what is still loading cannot be hit).
+
+| Command / option | What it does |
+|---|---|
+| `film.mjs … --seed 7` | the seeded take (the command to use; nothing to add to the scene) |
+| `film.mjs … --seed 7 --like <rehearsal>.events.json` | recorder **v8**: compares how the take ended with its rehearsal. The result line and `events.json` say `repeat`: `same` or `different` (`unknown` = nothing to compare), the `.txt` lists what differs. It never stops the take |
+| `outcome` | in a scene: what is broken right now (floors gone, pieces down, spawned cars with paint and wrecks) |
+
+- `events.json` has `outcome`: `{ seed, buildings: [{ name, x, z, floors, of, down }], structures: [{ name, x, z, down, of }],
+  vehicles: [{ id, paint, wrecked }] }` at the end of the shot. Write the script from the rehearsal's `outcome`.
+- `different` = more than 5 % of a building's floors or a structure's pieces, a car with other paint, or a car wrecked in only one of them.
+- The n-th command of a scene always draws the same numbers: `spawn … x1`, `x10` and `x50` at the same place in three scenes start
+  with the same car.
+- **Limits**: sparks, smoke, people on the pavement and the last resting place of loose debris can still differ. Ground or roads that
+  finish loading at another moment can too. If `repeat` says `different`, film again or change the seed and rehearse again.
+
+JS: `gca.film.seed(7)` (starts film mode), `gca.film.seed(null)`.
+
+Filmable scene (five rockets at the Vertigo parking garage). First with `--dry --fps 10 --out g-dry.mp4`, then with
+`--fps 30 --out g.mp4 --like g-dry.events.json`, both `--local --vertical --strict --seed 7 --fast-preroll --preroll 14 --seconds 14`:
+```
+director off; autoslowmo off; day; weather clear; teleport parking-vertigo-street; wait loaded; wait 2; weapon rocket; aim vertigo; trigger tap 5; wait 10; outcome
 ```
 
 ### G01 · God menu
@@ -16714,6 +16746,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1256 · 2026-12-24:** FR-0027: --seed now seeds what decides the ending of a take (car and truck paint, traffic, which building and garage parts break, the order floors come down in), at any --fps. Recorder v8: --like <rehearsal>.events.json reports repeat same / different, events.json has 'outcome'. In a scene: outcome lists what is broken right now.
 
 - **v1255 · 2026-12-24:** A missile on a building that stands over a pond hits the building: no splash, no turquoise sheet. Ring waves from hits in the water end at the bank of that pond, lake or river. Try 'shore lake; splash big ahead 80'; 'splash clear' calms the water at once.
 

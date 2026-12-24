@@ -15,6 +15,7 @@ import { Markers } from './Markers';
 import { isAirSpawnable, isEffectSpawnable, parseSpawnArgs, resolveSpawnable, type Formation, type SpawnArgs } from './resolve';
 import { SpawnSound } from './sound';
 import { len2 } from '../../core/math';
+import { takeSeeded } from '../../core/take';
 
 export const AGAIN_ACTION = 'god.spawnLast';
 const OWNER = 'spawn';
@@ -292,7 +293,7 @@ export class Spawner implements FeatureSystem, SpawnApi {
     this.remember(def, a, asked);
     // synchronously within the budget; the rest is sliced over the next frames (heavy models, Z02)
     const t0 = performance.now();
-    while (job.i < job.items.length && performance.now() - t0 < SPAWN.syncBudgetMs) this.spawnOne(job);
+    while (job.i < job.items.length && (performance.now() - t0 < SPAWN.syncBudgetMs || takeSeeded())) this.spawnOne(job);
     if (job.i < job.items.length) {
       this.jobs.push(job);
       ctx.tasks.enqueue(OWNER, () => {

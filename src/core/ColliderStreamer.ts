@@ -5,6 +5,7 @@ import type { GameEvents } from './events';
 import type { Origin } from './Origin';
 import type { Physics } from './Physics';
 import type { Tasks } from './Tasks';
+import { takeSeeded } from './take';
 
 /**
  * Z05 · Collider streaming = `ctx.colliders` (also `physics.streamer`). Owner: core (T1).
@@ -291,7 +292,7 @@ export class ColliderStreamer {
       const id = q[this.qHead++];
       this.queued[id] = false;
       if (this.builds[id] && !this.cols[id]) this.buildNow(id);
-      if (performance.now() - t0 > BUILD_MS) break;
+      if (performance.now() - t0 > BUILD_MS && !takeSeeded()) break; // T6 hook (FR-0027)
     }
     if (this.qHead >= q.length) {
       q.length = 0;

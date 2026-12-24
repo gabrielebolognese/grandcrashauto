@@ -47,7 +47,8 @@ node public/endpoint/film.mjs --local --vertical --seconds 15 --name <name> --ou
 | `--batch-fresh` · `--out-dir dir` | · `videos` | with `--batch`: a fresh page per shot, same browser · folder for the outputs |
 | `--dry` | | rehearsal: 540x960-class frames, no MP4; still writes `.txt`, `.sheet.jpg`, `.events.json`, `.wav` |
 | `--strict` | | a scene command replying `error…` or a page error after the scene started stops the take: only the `.txt` (with the error), exit 2. The game's "worker stopped answering" notice (a busy machine) does not count |
-| `--seed N` | | seeded `Math.random` in the page: takes come out much closer (§8) |
+| `--seed N` | | seeded outcome: same paint, traffic and same things broken in the rehearsal and the take, at any `--fps` (§8) |
+| `--like f.events.json` | | compares the take's ending with this rehearsal: `repeat` = `same` / `different` / `unknown` in the result line and `events.json`, differences in the `.txt` (§8) |
 | `--sound-sync` | | no speed-of-sound delay: every sound starts on its event's frame |
 | `--no-audio` · `--music` · `--voices` | | no `.wav` · include the game music · include people's screams / shouts |
 | `--alarms` | off | include car alarms in `.wav` / `.sfx.wav` (left out by default, §4) |
@@ -306,9 +307,11 @@ camera cuts the wings of a close jet.
 
 ## 8. Repeatability, speed, disk
 
-- **Repeat:** with the same `--seed`, a rehearsal and its take run the same commands at the same game times; big
-  events (the bomb landing frames, which strike breaks which part) come out close but not identical: physics
-  timing, worker streaming and the audio bake noise still vary. Judge the real take by its own `events.json`.
+- **Repeat (FR-0027):** `--seed` seeds what decides the ending: paint, traffic, which parts break, the order floors fall in.
+  Same seed, scene, `--quality`, `--preroll` and `--fast-preroll` for the rehearsal and the take, `wait loaded` after a `teleport`.
+  `events.json` has `outcome` (what is broken at the end): write the script from the rehearsal's. Film the take with
+  `--like <rehearsal>.events.json`: `repeat` says `same` or `different`. Particles, people and resting debris still vary, and so can
+  things that load at another moment: judge the real take by its own `events.json`.
   Without `--seed` debris, bomb spread and lightning part choice change every take.
 - **Rehearse at 10 fps** (`--dry --fps 10`): the clock is the take's clock (FR-0008). A frame longer than 1/30 s is played
   as several ticks of ≤ 1/30 s and only the last is drawn, so hits come within about one frame (0.1 s) of the 30 fps

@@ -9,6 +9,7 @@ import type { DefBatch, DefInfo } from './render/FleetRenderer';
 import { PART, type FleetVehicleHandle, type VehicleDef } from './types';
 import { leakWatch } from '../../core/leakWatch';
 import { len3 } from '../../core/math';
+import { outcomeRng } from '../../core/take';
 import { iceGripAt } from '../thinice/hook';
 import { VOID_HOOK } from '../god-void/hook'; // T2 hook (T2-N16)
 
@@ -69,6 +70,8 @@ export class FleetVehicle implements FleetVehicleHandle {
   readonly preVel = new THREE.Vector3();
   alive = true;
   dead = false;
+  /** The seed it was spawned with (paint, quirks; what a blast tears off). */
+  lookSeed = 0;
   frozen = false;
   ai: 'parked' | 'cruise' | 'none' = 'parked';
   speed = 0;
@@ -774,6 +777,7 @@ export class FleetVehicle implements FleetVehicleHandle {
   onDestroyed(_hit: DamageHit | null): void {
     if (!this.alive || this.dead) return;
     this.dead = true;
+    const R = outcomeRng('fleet.blow', this.lookSeed); // FR-0027
     if (this.frozen) this.unfreeze();
     const b = this.body;
     this.glass = 2;
@@ -783,32 +787,32 @@ export class FleetVehicle implements FleetVehicleHandle {
     const pb = this.info.partBox;
     for (const p of DETACHABLE) {
       if (this.hideMask & ~this.sprungMask & (1 << p) || Number.isNaN(pb[p * 6])) continue;
-      if (!(this.sprungMask & (1 << p)) && Math.random() < 0.35) continue; // swinging panels always go
+      if (!(this.sprungMask & (1 << p)) && R() < 0.35) continue; // swinging panels always go
       _l.set(pb[p * 6], pb[p * 6 + 1], pb[p * 6 + 2]).multiplyScalar(this.scale).applyQuaternion(this.quaternion);
       _l.y = Math.max(0.2, _l.y);
-      _v.copy(_l).normalize().multiplyScalar(7 + Math.random() * 6).add(this.preVel);
-      _v.y += 6 + Math.random() * 5;
-      _v2.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(12);
+      _v.copy(_l).normalize().multiplyScalar(7 + R() * 6).add(this.preVel);
+      _v.y += 6 + R() * 5;
+      _v2.set(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(12);
       this.host.flyPart(this, p, _v, _v2);
     }
     // one to three wheels bounce away
     const nW = this.info.wheels.length;
-    const throwN = 1 + Math.floor(Math.random() * Math.min(3, nW));
+    const throwN = 1 + Math.floor(R() * Math.min(3, nW));
     for (let n = 0; n < throwN; n++) {
-      const wi = Math.floor(Math.random() * nW);
+      const wi = Math.floor(R() * nW);
       const ws = this.info.wheels[wi];
       _l.set(ws.x, 0, ws.z).applyQuaternion(this.quaternion).normalize();
-      _v.copy(_l).multiplyScalar(6 + Math.random() * 7).add(this.preVel);
-      _v.y += 4 + Math.random() * 6;
-      _v2.set(Math.random() * 30 - 15, Math.random() * 6 - 3, Math.random() * 6 - 3);
+      _v.copy(_l).multiplyScalar(6 + R() * 7).add(this.preVel);
+      _v.y += 4 + R() * 6;
+      _v2.set(R() * 30 - 15, R() * 6 - 3, R() * 6 - 3);
       this.host.flyWheel(this, wi, _v, _v2);
     }
     if (b) {
       const m = this.mass;
       const k = Math.sqrt(this.scale);
       b.wakeUp();
-      b.applyImpulse({ x: (Math.random() - 0.5) * 2 * m, y: (5 + Math.random() * 3) * m * k, z: (Math.random() - 0.5) * 2 * m }, true);
-      b.applyTorqueImpulse({ x: (Math.random() - 0.5) * m * 2.5, y: (Math.random() - 0.5) * m, z: (Math.random() - 0.5) * m * 2.5 }, true);
+      b.applyImpulse({ x: (R() - 0.5) * 2 * m, y: (5 + R() * 3) * m * k, z: (R() - 0.5) * 2 * m }, true);
+      b.applyTorqueImpulse({ x: (R() - 0.5) * m * 2.5, y: (R() - 0.5) * m, z: (R() - 0.5) * m * 2.5 }, true);
     }
     for (let i = 0; i < this.nCtl; i++) {
       this.controller?.setWheelEngineForce(i, 0);

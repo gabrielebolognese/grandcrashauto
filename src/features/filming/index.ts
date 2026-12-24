@@ -5,7 +5,7 @@
  *  - the scene's command log (game time, reply, ok) → events.json header and the recorder's `--strict`;
  *  - `bombs N on spawned | at X Z | <place>`: N bombs onto one spot (one round per command, counted exactly;
  *    Bombs.ts, FR-0018: each bomb on its own command's target, `bombs count`, `bombs expect N`);
- *  - a seeded Math.random for takes (`gca.film.seed(n)`, the recorder's `--seed N`);
+ *  - seeded takes (`gca.film.seed(n)`, the recorder's `--seed N`; FR-0027: src/core/take.ts, `outcome`);
  *  - FR-0009: undrawn preroll steps (Skip.ts, `--fast-preroll`) and the world reset between takes (Reset.ts, `--batch`).
  * The offline sound render lives in the audio module (Audio.filmAudio*). Live play is untouched: nothing here runs
  * until a recorder (or the bombs command) asks.
@@ -13,11 +13,13 @@
 import * as THREE from 'three';
 import type { GameContext } from '../../game/contracts';
 import { registerFeature, type FeatureSystem } from '../../game/features';
+import { beginTake, endTake, takeArrival, takeCommand, takeTick } from '../../core/take';
 import { registerAgentCommand, registerAgentState, registerCodex } from '../../game/registry';
 import type { WeaponDef } from '../weapons/types';
 import type { Weapons } from '../weapons/Weapons';
 import { BombTally, type BombRun } from './Bombs';
 import { BOMB_ID, FilmLog } from './Log';
+import { outcomeText, readOutcome } from './Outcome';
 import { StageReset } from './Reset';
 import { Skipper } from './Skip';
 import type { FilmCommandRecord, FilmingApi, FilmResetResult, FilmSkipResult } from './types';
@@ -47,14 +49,11 @@ interface Drop {
 const _p = new THREE.Vector3();
 const _d = new THREE.Vector3(0, -1, 0);
 
-function mulberry32(a: number): () => number {
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+declare module '../../core/events' {
+  interface GameEvents {
+    /** FR-0027: a seeded take starts (start) or a teleport in it arrived: ambient life may start over the same way. */
+    'filming.sync': { start: boolean };
+  }
 }
 
 class FilmingSystem implements FeatureSystem, FilmingApi {
@@ -69,7 +68,8 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   private registered = false;
   private offHit: (() => void) | null = null;
   private seeded: number | null = null;
-  private nativeRandom: (() => number) | null = null;
+  /** FR-0027: a teleport of the seeded take is loading. */
+  private travelling = false;
   /** bombs: release height above the ground (m), downward launch speed (m/s). */
   private height = 120;
   private v0 = 80;
@@ -101,8 +101,10 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
   }
   noteCommand(cmd: string): void {
     this.log.noteCommand(cmd);
+    takeCommand(true);
   }
   onCommand(cmd: string, reply: string, queued: boolean): void {
+    takeCommand(false);
     if (!this.log.active) return;
     const r = String(reply ?? '');
     this.cmds.push({ gameT: Math.round(this.ctx.engine.time * 1000) / 1000, cmd, reply: r.length > 400 ? r.slice(0, 400) + '…' : r, ok: !/^\s*error\b/i.test(r), queued });
@@ -111,15 +113,37 @@ class FilmingSystem implements FeatureSystem, FilmingApi {
     return this.cmds.slice();
   }
   seed(n: number | null): number | null {
+    const { engine: e, perf, events } = this.ctx;
     if (n === null || !Number.isFinite(n)) {
-      if (this.nativeRandom) Math.random = this.nativeRandom;
+      if (this.seeded !== null) {
+        endTake();
+        e.onFilmTick = null;
+      }
       this.seeded = null;
       return null;
     }
-    if (!this.nativeRandom) this.nativeRandom = Math.random;
-    Math.random = mulberry32((n | 0) ^ 0x5eed1234);
     this.seeded = n | 0;
+    this.travelling = false;
+    // FR-0027: the same steps, clock, cars and random numbers whatever the machine did before the scene
+    if (!e.filming) e.setFilming(true);
+    e.filmAlign();
+    beginTake(this.seeded, () => perf.owner);
+    e.onFilmTick = this.onTick;
+    events.emit('filming.sync', { start: true });
     return this.seeded;
+  }
+  private readonly onTick = (): void => {
+    takeTick();
+    const p = this.ctx.features.teleport?.phase;
+    const on = p === 'cover' || p === 'stream';
+    if (this.travelling && !on) {
+      takeArrival();
+      this.ctx.events.emit('filming.sync', { start: false });
+    }
+    this.travelling = on;
+  };
+  outcome(): string {
+    return outcomeText(readOutcome(this.ctx));
   }
 
   // ── FR-0010 (T5) ──
@@ -290,6 +314,8 @@ registerAgentCommand('filmlog', () => {
   if (!sys) return 'error: filming kit off';
   return sys.log.active ? `recording · ${sys.commands().length} scene commands` : 'idle (the recorder starts it: gca.film.log.begin)';
 }, 'filmlog — is the film event log recording (public/endpoint/film.mjs → <name>.events.json)', { feature: NAME });
+registerAgentCommand('outcome', () => (sys ? sys.outcome() : 'error: filming kit off'),
+  'outcome — what is broken right now: buildings (floors gone), garages / bridges / towers (pieces down), spawned cars (paint, wrecked). The same scene with the same recorder --seed ends the same at 10 fps and at 30 fps; events.json has it as `outcome`', { feature: NAME });
 registerAgentState(NAME, () => (sys ? { recording: sys.log.active, commands: sys.commands().length, bombs: sys.tally.summary() } : null));
 registerCodex({
   id: 'Z13', title: 'Filming kit (event log, offline sound, bombs)', pitch: 'Every boom on its exact frame, with its own sound.',

@@ -10,6 +10,7 @@ import type { RoofMesh } from './RoofMesh';
 import type { DustWall } from './DustWall';
 import { F_APARTMENT, F_GLASS, F_HOUSE, F_NEON, F_AWNING, MAX_SEC, MAX_SLAB, forEachLayer, type LotRec } from './lots';
 import { len3, len2 } from '../../core/math';
+import { outcomeRng } from '../../core/take';
 import { slabFails } from './rules';
 import type { DebrisOpts } from '../../fx/GpuDebris';
 
@@ -1033,10 +1034,11 @@ export class LiveBuilding {
       this.leanMax = CITY.pancake.leanMax * Math.min(1, 0.45 + Math.max(Math.abs(ix), Math.abs(iz)));
     } else if (CITY.pancake.wobble > 0) {
       // a balanced pancake still drifts a few degrees (a dead-straight drop reads like an elevator)
-      const a = Math.random() * Math.PI * 2;
+      const R = outcomeRng('city.lean', Math.round(lot.ax), Math.round(lot.az), k); // FR-0027
+      const a = R() * Math.PI * 2;
       this.leanX = Math.cos(a);
       this.leanZ = Math.sin(a);
-      this.leanMax = CITY.pancake.wobble * (0.5 + Math.random() * 0.5);
+      this.leanMax = CITY.pancake.wobble * (0.5 + R() * 0.5);
     }
     this.collapsing = true;
     this.colT = 0;
@@ -1204,21 +1206,22 @@ export class LiveBuilding {
       alive++;
       if (this.mat[i] === M_GLASS) glassN++;
     }
-    const want = Math.min(alive, 4 + Math.round(Math.random() * 6));
+    const rnd = outcomeRng('city.crush', Math.round(lot.ax), Math.round(lot.az), j); // FR-0027
+    const want = Math.min(alive, 4 + Math.round(rnd() * 6));
     let spawned = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.slab[i] !== j || this.state[i] !== ST_ALIVE) continue;
       // facade pieces fly out of the crush front: pick perimeter chunks spread through the slab
-      if (spawned < want && this.kind[i] !== K_CORE && Math.random() < (want - spawned) / Math.max(1, alive)) {
+      if (spawned < want && this.kind[i] !== K_CORE && rnd() < (want - spawned) / Math.max(1, alive)) {
         this.centre(i, _v);
         const dx = _v.x - cx, dz = _v.z - cz;
         const l = len2(dx, dz) || 1;
-        const sp = 3 + Math.random() * 6;
+        const sp = 3 + rnd() * 6;
         const s = lot.secs[this.sec[i]];
         const vy = inStack ? -this.vel * 0.5 : 0;
         // spawn where it is now (stack offset included)
         const yOff = inStack ? this.off : 0;
-        this.spawnPiece(this.sec[i], this.px[i], this.py[i] + yOff, this.pz[i], this.sx[i], this.sy[i], this.sz[i], (dx / l) * sp, vy + 1 + Math.random() * 2, (dz / l) * sp, 0, true);
+        this.spawnPiece(this.sec[i], this.px[i], this.py[i] + yOff, this.pz[i], this.sx[i], this.sy[i], this.sz[i], (dx / l) * sp, vy + 1 + rnd() * 2, (dz / l) * sp, 0, true);
         void s;
         spawned++;
       }
@@ -1749,12 +1752,13 @@ export class LiveBuilding {
     let alive = 0;
     for (let i = 0; i < this.n; i++) if (this.state[i] === ST_ALIVE && this.slabState[this.slab[i]] === SL_STACK) alive++;
     const want = Math.min(alive, Math.max(0, maxPieces));
+    const rnd = outcomeRng('city.shatter', Math.round(this.lot.ax), Math.round(this.lot.az)); // FR-0027
     let spawned = 0;
     for (let i = 0; i < this.n; i++) {
       if (this.state[i] !== ST_ALIVE || this.slabState[this.slab[i]] !== SL_STACK) continue;
-      if (dmg && spawned < want && this.kind[i] !== K_CORE && Math.random() < (want - spawned) / Math.max(1, alive)) {
-        const k = 0.2 + Math.random() * 0.45;
-        this.spawnBlockPiece(i, dirX * speed * k + (Math.random() - 0.5) * 6, 2 + Math.random() * 5, dirZ * speed * k + (Math.random() - 0.5) * 6);
+      if (dmg && spawned < want && this.kind[i] !== K_CORE && rnd() < (want - spawned) / Math.max(1, alive)) {
+        const k = 0.2 + rnd() * 0.45;
+        this.spawnBlockPiece(i, dirX * speed * k + (rnd() - 0.5) * 6, 2 + rnd() * 5, dirZ * speed * k + (rnd() - 0.5) * 6);
         spawned++;
       }
       alive--;

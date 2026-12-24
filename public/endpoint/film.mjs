@@ -35,8 +35,12 @@
  *   --strict              a scene command that replies "error…" or a page error (after the scene started; the game's
  *                         "worker stopped answering" notice excepted) stops the take: only the .txt is written (with
  *                         the error) and the exit code is 2
- *   --seed N              seeded randomness in the page (debris, sparks, bomb spread…): a rehearsal and its take with
- *                         the same seed come out much closer (not identical: physics + streaming timing still vary)
+ *   --seed N              seeded randomness in the page: a rehearsal and its take with the same seed (and the same
+ *                         --preroll / --fast-preroll) get the same paint, the same traffic and the same things broken,
+ *                         at any --fps
+ *   --like <file>         a rehearsal's .events.json: the take's outcome (buildings, structures, spawned cars) is compared
+ *                         with it: "repeat" in the .events.json and in the result line ("same" | "different"), differences
+ *                         in the .txt. Never fails the take
  *   --no-audio            no sound render (.wav / .sfx.wav)       --music  include the game's music in the .wav
  *   --voices              include people's screams / shouts in the .wav (left out by default)
  *   --alarms              include car alarms in the .wav / .sfx.wav (left out by default: parked cars set off by
@@ -63,7 +67,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 
-const RECORDER_VERSION = 7;
+const RECORDER_VERSION = 8;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -162,6 +166,7 @@ function makeTake(text, own, defName) {
     scene, name, dry, fps, seconds, preroll, W, H, flag: f,
     strict: f('strict'),
     seed: seedArg !== undefined && Number.isFinite(Number(seedArg)) ? Math.trunc(Number(seedArg)) : null,
+    like: o('like') ? resolve(o('like')) : null,
     wantAudio: !f('no-audio'),
     fastPreroll: f('fast-preroll'),
     logEvery: Number(o('log-every', dry ? 0.5 : 1)),
@@ -735,6 +740,37 @@ const HOLD_SOUND_S = 40;
 /** --fast-preroll: the end of the preroll that is played drawn, at the usual pace (game seconds). */
 const FAST_TAIL_S = 1;
 
+/** FR-0027: what ended differently than in the rehearsal (`like` = its .events.json). null = nothing to compare. */
+function compareOutcome(like, now) {
+  let was;
+  try {
+    was = JSON.parse(readFileSync(like, 'utf8')).outcome;
+  } catch (e) {
+    return { like, result: 'unknown', differences: ['cannot read it: ' + e.message] };
+  }
+  if (!was || !now) return { like, result: 'unknown', differences: [!was ? 'the rehearsal has no outcome (recorded before recorder 8)' : 'this game build has no outcome'] };
+  const differences = [];
+  if (was.seed !== now.seed) differences.push(`seed ${was.seed} then, ${now.seed} now`);
+  const things = (kind, share, text) => {
+    const key = (x) => `${x.name} at ${x.x} ${x.z}`;
+    const a = new Map((was[kind] || []).map((x) => [key(x), x])), b = new Map((now[kind] || []).map((x) => [key(x), x]));
+    for (const k of new Set([...a.keys(), ...b.keys()])) {
+      const p = a.get(k), q = b.get(k);
+      // up to 5 % of its floors / pieces more or less looks the same
+      if (Math.abs((p ? share(p) : 0) - (q ? share(q) : 0)) > 0.05 || (p?.down === true) !== (q?.down === true)) differences.push(`${k}: ${p ? text(p) : 'whole'} then, ${q ? text(q) : 'whole'} now`);
+    }
+  };
+  things('buildings', (x) => x.floors / x.of, (x) => (x.down ? 'down' : `${x.floors} of ${x.of} floors gone`));
+  things('structures', (x) => x.down / x.of, (x) => `${x.down} of ${x.of} pieces down`);
+  const va = was.vehicles || [], vb = now.vehicles || [];
+  if (va.length !== vb.length) differences.push(`${va.length} spawned vehicles then, ${vb.length} now`);
+  else va.forEach((x, i) => {
+    const y = vb[i];
+    if (x.id !== y.id || x.paint !== y.paint || x.wrecked !== y.wrecked) differences.push(`vehicle ${i + 1}: ${x.id} ${x.paint}${x.wrecked ? ' wrecked' : ''} then, ${y.id} ${y.paint}${y.wrecked ? ' wrecked' : ''} now`);
+  });
+  return { like, result: differences.length ? 'different' : 'same', differences };
+}
+
 /** Write everything a take leaves behind. Returns its result object. */
 function finishTake(t, c) {
   const { fps, seconds, preroll, seed, scene, dry, missing, flag, W, H, out, sheetFile, eventsFile, wavFile, sfxFile, logFile } = t;
@@ -758,6 +794,8 @@ function finishTake(t, c) {
   t.framesDir = null;
   // ── events.json ──
   const written = { video: null, events: null, audio: null, sfx: null, sheet: null, log: null };
+  const repeat = t.like ? compareOutcome(t.like, logData?.outcome) : null;
+  if (repeat) note(`\nrepeat  ${repeat.result} as ${repeat.like}${repeat.differences.map((d) => '\n        ' + d).join('')}`);
   if (logData) {
     const doc = {
       recorder: RECORDER_VERSION, endpointVersion: version, servedVersion: served, heldReloads, retakes: t.retakes, build, url, quality, fps, size: `${W}x${H}`, width: W, height: H,
@@ -774,6 +812,8 @@ function finishTake(t, c) {
       targets: logData.targets || [], // FR-0018: bombs per target, counted from the explosion events
       flags: logData.flags || [],
       counts: logData.counts || {},
+      outcome: logData.outcome || null, // FR-0027: what is broken at the end
+      repeat,
       prerollEvents: logData.prerollEvents || [],
       audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), carAlarms: audio.alarms ?? null, soundSync: flag('sound-sync') } : null,
       pageErrors,
@@ -806,7 +846,7 @@ function finishTake(t, c) {
   const need = [!dry && !written.video && 'video', hasLog && !written.events && 'events', t.wantAudio && hasAudio && !written.audio && 'audio'].filter(Boolean);
   for (const k of need) missing[k] ??= 'not written';
   t.code = need.length ? 3 : 0;
-  return { ok: need.length === 0, ...written, missing: Object.keys(missing).length ? missing : undefined };
+  return { ok: need.length === 0, ...written, repeat: repeat ? repeat.result : undefined, missing: Object.keys(missing).length ? missing : undefined };
 }
 
 async function closeBrowser() {

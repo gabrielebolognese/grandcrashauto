@@ -1,4 +1,5 @@
 import { GLOBAL_UNIFORMS } from '../../core/uniforms';
+import { takeSeeded } from '../../core/take';
 import { TRAFFIC } from './config';
 import { KINDS, MIX_CITY, MIX_HIGHWAY, MIX_PORT, pickKind, type KindId } from './kinds';
 import { ROAD_HIGHWAY, ROAD_TOWN, type Junction, type Lane, type LaneNetwork, type Road, type Sample } from './Lanes';
@@ -378,6 +379,15 @@ export class TrafficSim {
     this.wrecks = 0;
     this.pileupSize = 0;
     this.fill = true;
+  }
+
+  /** T6 hook (FR-0027): a seeded take: every ordinary car anew (wrecks and scripted blocks stay), the same ones each time. */
+  reseed(): void {
+    for (let i = 0; i < this.cap; i++) if (this.flags[i] & F_ALIVE && !(this.flags[i] & (F_WRECK | F_PHYS | F_SCRIPTED))) this.remove(i);
+    this.free.sort((a, b) => b - a);
+    this.spawnAcc = 0;
+    this.step = 0;
+    this.refill();
   }
 
   private onRoadRemoved(r: Road): void {
@@ -1381,6 +1391,15 @@ export class TrafficSim {
       this.candRoads[this.nCand] = r;
       this.candCum[this.nCand] = this.candTotal;
       this.nCand++;
+    }
+    if (takeSeeded()) {
+      // T6 hook (FR-0027): roads in the order of their place, not of the streaming
+      const c = this.candRoads.slice(0, this.nCand).sort((a, b) => a.minX - b.minX || a.minZ - b.minZ || a.maxX - b.maxX || a.maxZ - b.maxZ);
+      this.candTotal = 0;
+      for (let k = 0; k < c.length; k++) {
+        this.candRoads[k] = c[k];
+        this.candCum[k] = this.candTotal += c[k].inLen * (c[k].nF + c[k].nB);
+      }
     }
     // wreck spots for rubbernecking
     this.wreckSpots.length = 0;

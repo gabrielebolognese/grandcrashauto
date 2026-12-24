@@ -82,8 +82,10 @@ export class Structure implements StructureHandle {
   readonly lmax = new THREE.Vector3();
   /** Domino chain link of its last fall (1 = started it). */
   chainN = 0;
-  /** Seeded salt (stage delays, fall direction fallbacks). */
-  readonly salt: number;
+  /** Seeded salt (stage delays, landing jitter): name + ABSOLUTE place (Collapse sets it), never the streaming order. */
+  salt: number;
+  /** Restored so many times (live: the next collapse of the same building goes differently). */
+  epoch = 0;
   /** D01 crush filters, built once by Collapse.register from spec.group / spec.riders: `skipCrush` = the other
    *  structures of its group (landing, contacts), `skipSweep` = those + the riders (the falling sweep). */
   skipCrush: ((h: DestructibleHandle) => boolean) | undefined = undefined;

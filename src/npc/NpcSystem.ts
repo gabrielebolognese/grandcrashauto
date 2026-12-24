@@ -67,7 +67,7 @@ const sstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-const rand = Math.random;
+const rand = () => Math.random(); // T6 hook (FR-0027): looked up per call, a seeded take replaces it
 const rr = (a: number, b: number) => a + (b - a) * rand();
 /** Squared distance from (x, y, z) to the segment s + v·t, t ∈ [0, 1] (vv = |v|²). H02 beams. */
 function segD2(x: number, y: number, z: number, sx: number, sy: number, sz: number, vx: number, vy: number, vz: number, vv: number): number {

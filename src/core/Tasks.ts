@@ -1,5 +1,9 @@
 import { CONFIG } from '../config';
 import type { Perf } from './Perf';
+import { takeSeeded } from './take';
+
+/** FR-0027: real ms per tick of a seeded take (instead of the frame budget): nearly always the whole queue. */
+const TAKE_MS = 40;
 
 /**
  * Z02 · `ctx.tasks`: a frame-budgeted job queue (owner: T1, core). Heavy one-time work (geometry merges, collider
@@ -103,6 +107,10 @@ export class Tasks {
       this.lastMs = 0;
       return;
     }
+    if (takeSeeded()) {
+      this.drain();
+      return;
+    }
     const budget = this.covered() ? CONFIG.perf.taskBudgetFadeMs : CONFIG.perf.taskBudgetMs;
     const t0 = performance.now();
     let ran = 0;
@@ -132,6 +140,20 @@ export class Tasks {
       q[k] = j;
       if (k === i) i++; // alone in its class: next job
       else n--; // moved behind: it will not run again in this pass
+    }
+    this.lastMs = performance.now() - t0;
+  }
+
+  /** T6 hook (FR-0027): a seeded take: every job in passes until the queue is empty or only waits for something. */
+  private drain(): void {
+    const t0 = performance.now();
+    let p0 = t0;
+    for (;;) {
+      for (const j of this.queue.slice()) if (!j.cancelled && !j.done) this.step(j);
+      this.compact();
+      const t = performance.now();
+      if (!this.queue.length || t - p0 < 0.05 || t - t0 > TAKE_MS) break;
+      p0 = t;
     }
     this.lastMs = performance.now() - t0;
   }

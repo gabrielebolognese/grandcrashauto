@@ -1809,3 +1809,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
   at 53 m, the runaway clears its lane in 10 rows at 13 / 18 / 30 m/s, stays within 0.7 m of its line, bursts at a wall. The harness idea:
   bundle one .ts with `rolldown ./x.ts --platform node`, seconds per run. NOT seen on screen: the one smoke booted without errors but its
   `?fleet=` command never ran (machine at 100 % CPU). Open: how the burst, horn and car blasts look / sound in a take, bumpy or curved roads.
+
+## IN-my1tu2gg40 / FR-0027 (the take ends like its rehearsal, 2026-12-24)
+- Why it differed: `--seed` was ONE Math.random stream for the page, so one spark more or a chunk a frame later moved every number after it; staged
+  collapse and chain-explosion delays were hashed from registration ids (= streaming order); jobs were cut by real ms.
+- `src/core/take.ts` (mine, in T1's folder): while seeded, Math.random = a stream per (n-th scene command, arrivals, tick, `perf.owner`); a scene command
+  has its own. `outcomeRng(kind, a, b, c)` = a stream per thing (ABSOLUTE rounded place), live = Math.random: use it for whatever decides which parts
+  break. `takeSeeded()` = no real-ms budgets (Tasks.drain ≤ 40 ms per tick, collider streamer, spawn batches).
+- Never keep `const r = Math.random` at module level (NpcSystem did: it was never seeded).
+- Engine film ticks get their exact length (`1 / per`), `filmAlign()` puts engine.time on a multiple of 600 s. `filming.sync` event = a seeded take starts
+  / a teleport arrived: TrafficSim.reseed() (hook in T5's file) respawns ordinary cars. Other ambient systems could listen (people do not).
+- `Structure.salt` = name + place, `epoch` = restores (live variety). `broken()` on Collapse / CityDamage feeds `filming/Outcome.ts` (`outcome` command,
+  events.json, recorder v8 `--like`).
+- Checked: typecheck, a Node check of the streams (extra draws and longer loading change nothing after a sync). NOT filmed: no 10 fps / 30 fps pair
+  was compared. First real pair with `--like` tells. Suspects if it says `different`: features with own ms budgets (towns, airports, biomes stream
+  by performance.now), roads that load late, clocks a feature counts itself since boot (trains, cranes, signals follow uTime = aligned).

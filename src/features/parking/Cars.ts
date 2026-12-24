@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER_T from '@dimforge/rapier3d-compat';
 import { G, RAPIER, groups } from '../../core/Physics';
 import { reportError } from '../../core/debugOverlay';
+import { outcomeRng } from '../../core/take';
 import type { GameContext } from '../../game/contracts';
 import { farGeometries, KINDS, kindOf, prepareKinds, type KindId } from '../traffic/kinds';
 import { makeTrafficDepthMaterial, makeTrafficMaterial, S_CRUSH } from '../traffic/TrafficRender';
@@ -623,9 +624,10 @@ export class ParkCars {
   crushFloor(d: Deck, k: number, burn: (i: number) => void): number {
     if (d.carBase < 0) return 0;
     let n = 0;
+    const rnd = outcomeRng('parking.burn', Math.round(d.m.ax), Math.round(d.m.az), k); // FR-0027
     for (let i = d.floorStart[k]; i < d.floorStart[k + 1]; i++) {
       if (this.mode[i] !== M_PARKED) continue;
-      const lit = Math.random() < PARKING.burnShare;
+      const lit = rnd() < PARKING.burnShare;
       this.setState(i, S_CRUSH | (lit ? ST_CHAR : 0), ST_HAZARD | ST_LIGHTS | ST_FLASH);
       if (lit) burn(i);
       n++;

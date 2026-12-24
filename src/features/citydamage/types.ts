@@ -59,6 +59,8 @@ export interface ICityDamage {
   /** Every registered section within radius (LOCAL); live = drawn by D02 right now (D06 windows). */
   forEachSection(center: THREE.Vector3, radius: number, fn: (set: string, lotId: number, s: SectionLike, i: number, live: boolean) => void): void;
   readonly stats: CityDamageStats;
+  /** FR-0027: every building that came apart (ABSOLUTE place, floors gone of all; down = a ruin). */
+  broken?(): { name: string; x: number; z: number; floors: number; of: number; down: boolean }[];
 }
 
 // ── events (module augmentation) ──

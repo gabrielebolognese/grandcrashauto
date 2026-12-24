@@ -183,6 +183,8 @@ export interface ICollapse {
   chain(o: ChainOpts): StructureHandle;
   column(o: ColumnOpts): StructureHandle;
   readonly stats: CollapseStats;
+  /** FR-0027: every structure with something broken (ABSOLUTE place of its first segment, segments down of all). */
+  broken?(): { name: string; x: number; z: number; down: number; of: number }[];
   /** T5 hook (FR-0006): the owner put remembered states / poses back on h by hand: D01's boxes follow. */
   settled?(h: StructureHandle): void;
 }

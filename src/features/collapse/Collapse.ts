@@ -13,6 +13,8 @@ import { S_BROKEN, S_DOOMED, S_FALLING, S_INTACT, S_LANDED, Structure, aabbHalf,
 import { P_DONE, P_FREE, P_HINGE, P_LANDED, Toppler } from './Toppler';
 import type { ChainOpts, ColumnOpts, CollapseStats, ICollapse, StructureHandle, StructureSpec } from './types';
 import { len2, len3 } from '../../core/math';
+import { hash32, hashString } from '../../core/rng';
+import { outcomeHash, takeSeeded } from '../../core/take';
 import type { DebrisOpts } from '../../fx/GpuDebris';
 
 const PEND = 64;
@@ -157,6 +159,10 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
 
   registerInternal(spec: StructureSpec): Structure {
     const st = new Structure(this, this.nextId++, spec);
+    if (st.n > 0) {
+      const o = this.ctx.origin.offset;
+      st.salt = hash32(hashString(spec.name || spec.kind) | 0, Math.round(st.rx[0] + o.x), Math.round(st.rz[0] + o.z), st.n);
+    }
     buildCrushSkips(st);
     this.structs.push(st);
     this.byId.set(st.id, st);
@@ -379,10 +385,23 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
   }
 
+  /** FR-0027: the salt of this structure's next collapse: per segment, so the order of the hits does not change it. */
+  private rollOf(st: Structure): number {
+    return outcomeHash('collapse.roll', st.salt | 0, takeSeeded() ? 0 : st.epoch);
+  }
+
+  /** FR-0027: every structure with something broken: name, ABSOLUTE place, segments down of all. */
+  broken(): { name: string; x: number; z: number; down: number; of: number }[] {
+    const o = this.ctx.origin.offset;
+    return this.structs.filter((st) => st.nOff > 0)
+      .map((st) => ({ name: st.name, x: Math.round(st.rx[0] + o.x), z: Math.round(st.rz[0] + o.z), down: st.nOff, of: st.n }));
+  }
+
   /** Support solve after a break; failed segments form blocks that fall (or doom with delays when staged). */
   private solve(st: Structure, p: Pending): void {
     const fail = COLLAPSE.supportFail;
     const staged = !!st.spec.stageDelay;
+    const salt = this.rollOf(st);
     const F = this.fTmp;
     F.length = 0;
     let changed = true;
@@ -407,7 +426,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
         st.nOff++;
         if (staged) {
           const [d0, d1] = st.spec.stageDelay!;
-          const r = hashUnit(st.salt, b, this.serial);
+          const r = hashUnit(salt, b, 0);
           st.state[b] = S_DOOMED;
           st.doomAt[b] = this.clock + Math.max(0, d0 + (d1 - d0) * r);
         } else {
@@ -1099,6 +1118,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     }
     const energy = t.energyMJ();
     const C = COLLAPSE;
+    const salt = this.rollOf(st);
     const jit = Math.max(0, C.landJitter), sh = Math.max(0, C.landShift);
     let n = 0;
     let lx0 = Infinity, lx1 = -Infinity, lz0 = Infinity, lz1 = -Infinity;
@@ -1107,7 +1127,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
       t.pointOf(i, t.Qc, t.Tc, _v);
       t.quatOf(i, t.Qc, _q);
       // a little disorder: pieces break apart, roll a few degrees, shift
-      const r1 = hashUnit(st.salt, i, t.serial) - 0.5, r2 = hashUnit(st.salt, i, t.serial + 1) - 0.5, r3 = hashUnit(st.salt, i, t.serial + 2) - 0.5;
+      const r1 = hashUnit(salt, i, 1) - 0.5, r2 = hashUnit(salt, i, 2) - 0.5, r3 = hashUnit(salt, i, 3) - 0.5;
       _axis.set(r1, r3 * 0.3, r2).normalize();
       _q2.setFromAxisAngle(_axis, jit * (0.5 + Math.abs(r3)));
       _q.premultiply(_q2);
@@ -1522,6 +1542,7 @@ export class Collapse implements ICollapse, FeatureSystem, StructureHost {
     st.nOff = 0;
     st.landed = 0;
     st.chainN = 0;
+    st.epoch++;
     const h = st.handle;
     if (h) {
       try {

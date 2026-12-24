@@ -355,6 +355,22 @@ export class CityDamage implements ICityDamage, FeatureSystem, LiveHost {
     return cm;
   }
 
+  /** FR-0027: what a take left broken (film log, once at its end). */
+  broken(): { name: string; x: number; z: number; floors: number; of: number; down: boolean }[] {
+    const out: { name: string; x: number; z: number; floors: number; of: number; down: boolean }[] = [];
+    for (const set of this.sets.values())
+      for (const lot of set.lots.values()) {
+        if (!lot.ruined && !lot.live) continue;
+        let gone = lot.nSlabs;
+        if (lot.live && !lot.ruined) {
+          gone = 0;
+          for (let j = 0; j < lot.nSlabs; j++) if (!lot.live.slabStanding(j)) gone++;
+        }
+        out.push({ name: `${set.name} #${lot.id}`, x: Math.round(lot.ax), z: Math.round(lot.az), floors: gone, of: lot.nSlabs, down: gone >= lot.nSlabs });
+      }
+    return out;
+  }
+
   /** Chunk instances in use over every mesh (the quality budget). */
   private get chunksUsed(): number {
     let n = this.chunks.used;

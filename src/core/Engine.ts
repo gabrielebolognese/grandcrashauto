@@ -320,12 +320,16 @@ export class Engine {
     if (!this.filming || !(dt > 0)) return;
     const n = Math.max(1, Math.ceil(dt * 30 - 0.01));
     const ms = (dt * 1000) / n;
+    // T6 hook (FR-0027): the tick length as an exact number (1/30 s from 10 fps = 1/30 s from 30 fps, to the last bit)
+    const per = Math.round(n / dt);
+    const tickS = Math.abs((per * dt) / n - 1) < 1e-6 ? 1 / per : dt / n;
     this.filmUndrawn = !draw;
     try {
       for (let i = 0; i < n; i++) {
         this.filmPartial = i < n - 1;
         keepUpdateRanges(i > 0 || this.uploadsWait); // nothing was uploaded since the previous sub-tick: its partial uploads must survive
-        this.tick(this.last + ms, i > 0);
+        this.onFilmTick?.();
+        this.tick(this.last + ms, i > 0, tickS);
       }
     } finally {
       this.filmPartial = false;
@@ -340,8 +344,16 @@ export class Engine {
     cancelAnimationFrame(this.rafId);
   }
 
-  /** sameFrame: a later sub-tick of one film frame (FR-0008). */
-  private tick(now: number, sameFrame = false): void {
+  /** T6 hook (FR-0027): before every film tick (seeded takes: src/core/take.ts). */
+  onFilmTick: (() => void) | null = null;
+  /** T6 hook (FR-0027): a seeded take starts: no left-over step fraction, the game clock on a round 10 minutes. */
+  filmAlign(): void {
+    this.acc = 0;
+    this.time = Math.max(600, Math.ceil(this.time / 600) * 600);
+  }
+
+  /** sameFrame: a later sub-tick of one film frame (FR-0008). filmS: exact length of a film tick (FR-0027). */
+  private tick(now: number, sameFrame = false, filmS = 0): void {
     if (this.contextLost) {
       this.last = now;
       return;
@@ -356,7 +368,7 @@ export class Engine {
     const t0 = timing ? this.lastTickAt : 0;
     const rawMs = now - this.last; // Z01: the real frame interval (unclamped: hitches count)
     if (timing) perf.tickStart(Math.max(0, Math.min(5000, rawMs))); // Z02: the interval that ended = the last tick's work
-    const realDt = Math.min(0.1, Math.max(0, (now - this.last) / 1000));
+    const realDt = filmS > 0 ? filmS : Math.min(0.1, Math.max(0, (now - this.last) / 1000));
     this.calmFrames = rawMs < Math.max(CONFIG.ui.fadeSettleMs, this.paceMs * 1.8) ? this.calmFrames + 1 : 0;
     // Z09-d: a slow but steady machine (6–10 fps under load, phones) learns its pace too, slowly, so "calm" exists
     // there (else every warp waits its full maxWait: 3 s counted at ≤ 0.1 s a frame = 4.5 s real at 7 fps)
@@ -385,7 +397,8 @@ export class Engine {
     const tf0 = performance.now();
     const guard = !this.filming && budget > 0;
     let over = false;
-    while (this.acc >= fixed && steps < cap) {
+    const due = this.filming ? fixed - 1e-7 : fixed; // FR-0027: rounding never moves a film step to the next tick
+    while (this.acc >= due && steps < cap) {
       this.onFixed(fixed);
       this.acc -= fixed;
       steps++;
@@ -398,7 +411,7 @@ export class Engine {
     }
     if (steps > 0) this.stepMs += ((performance.now() - tf0) / steps - this.stepMs) * 0.25;
     if (steps >= cap || over) this.acc = Math.min(this.acc, fixed);
-    const alpha = this.acc / fixed;
+    const alpha = Math.max(0, this.acc / fixed);
     this.time += scaled;
     const t1 = timing ? performance.now() : 0;
 

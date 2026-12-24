@@ -17,6 +17,7 @@ import type {
   DamageHit, DamageInput, DamageKind, DamageMaterial, DestructibleHandle, DestructibleKind, DestructibleSpec, IDamage,
 } from './types';
 import { len2, len3 } from '../../core/math';
+import { outcomeHash, takeSeeded } from '../../core/take';
 
 /** Recursion depth of apply() (a callback applying again); deeper applies are deferred to the next frame. */
 const MAX_DEPTH = 6;
@@ -495,6 +496,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       const x0 = Math.min(sx, ex) + ox - r, x1 = Math.max(sx, ex) + ox + r;
       const z0 = Math.min(sz, ez) + oz - r, z1 = Math.max(sz, ez) + oz + r;
       n = this.hash.gatherBox(x0, z0, x1, z1, cands, n, stamp, MAX_CANDS);
+      if (n > 1 && takeSeeded()) sortByPlace(cands, n);
     }
 
     // ── per target ──
@@ -766,7 +768,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     }
     if (spec.explodes && spec.explodes.radius > 0) {
       const [a, b] = spec.explodes.delay ?? DAMAGE.explodeDelay;
-      const frac = hash32(h.id, this.seq, 0x5eed) / 4294967296;
+      const frac = (takeSeeded() ? outcomeHash('explode', Math.round(h.ax), Math.round(h.ay), Math.round(h.az)) : hash32(h.id, this.seq, 0x5eed)) / 4294967296;
       const delay = Math.max(0, a + (b - a) * frac);
       h.localCenter(this.tmpPos);
       const q = this.enqueue(this.tmpPos, delay);
@@ -1200,4 +1202,10 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   command(line: string): string {
     return runDamageCommand(this.ctx, this, this.tanks, String(line ?? '').toLowerCase().replace(/[,]/g, ' ').split(/\s+/).filter(Boolean));
   }
+}
+
+/** FR-0027 (seeded takes): targets in the order of their place, not of the streaming that registered them. */
+function sortByPlace(c: Destructible[], n: number): void {
+  const s = c.slice(0, n).sort((a, b) => a.ax - b.ax || a.az - b.az || a.ay - b.ay);
+  for (let i = 0; i < n; i++) c[i] = s[i];
 }

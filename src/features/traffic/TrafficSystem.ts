@@ -226,6 +226,16 @@ export class TrafficSystem implements GameSystem, TrafficApi {
         if (keys.includes('traffic' as never)) this.setDensity(settings.traffic ? 'light' : 'off');
       }),
       ev.on('carReset', (e) => void (e.keepScene || this.sim.refill())),
+      // T6 hook (FR-0027): a seeded take starts / arrived somewhere else: the same cars there every time
+      ev.on('filming.sync', ({ start }) => {
+        const o = this.ctx.origin.offset;
+        this.focus(_v);
+        const x = _v.x + o.x, z = _v.z + o.z;
+        if (!start && (x - this.seededX) ** 2 + (z - this.seededZ) ** 2 < 400 * 400) return;
+        this.seededX = x;
+        this.seededZ = z;
+        this.sim.reseed();
+      }),
       // Z05 "Clean up world": the budget already removed our physical wrecks (onRemove); tow the frozen / virtual ones
       ev.on('physicsBudget.cleanup', ({ owner }) => {
         if (owner === null || owner === 'traffic') this.clearWrecks();
@@ -656,6 +666,10 @@ export class TrafficSystem implements GameSystem, TrafficApi {
   }
 
   // ───────────────────────────── events ─────────────────────────────
+  /** FR-0027: where the last reseed happened (absolute). */
+  private seededX = 0;
+  private seededZ = 0;
+
   private onExplosion(pos: THREE.Vector3, radius: number, force: number): void {
     if (!this.ready) return;
     const o = this.ctx.origin.offset;

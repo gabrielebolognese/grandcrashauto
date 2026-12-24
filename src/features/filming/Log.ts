@@ -3,6 +3,7 @@ import type { GameContext } from '../../game/contracts';
 import { len2 } from '../../core/math';
 import type { PlaneTypeId, TrackedPlane } from '../../plane/types';
 import type { BombRun, BombTally } from './Bombs';
+import { readOutcome } from './Outcome';
 
 /**
  * Z13 · the film event log (public/endpoint/film.mjs writes it as `<name>.events.json`). While a take records, every
@@ -197,6 +198,7 @@ export class FilmLog {
       peak: peak ? { frame: peak.frame, t: peak.t, sizeWithinHalfSecond: r1(peakSum) } : null,
       flags: this.flags.map((p) => p.out),
       counts: Object.fromEntries(this.typeN),
+      outcome: readOutcome(this.ctx), // FR-0027
     };
     return out;
   }
