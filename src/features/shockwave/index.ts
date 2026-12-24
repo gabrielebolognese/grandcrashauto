@@ -77,7 +77,8 @@ function command(args: string[], _raw: string, ctx: GameContext): string {
   if (!w.length) return DOC;
   if (w[0] === 'clear') {
     api.clear();
-    return 'shockwave: every wave ended';
+    (ctx.fx as unknown as { waterFx?: { clear(): void } | null }).waterFx?.clear(); // FR-0026: the ring waves on the water too
+    return 'shockwave: every wave ended (ring waves on water too)';
   }
   if (w[0] === 'stats' || w[0] === 'state') return JSON.stringify(sys.state());
   const ring = w[0] === 'ring';

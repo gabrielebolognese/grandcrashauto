@@ -11,6 +11,7 @@ import { DebrisPool } from './DebrisPool';
 import { Rubble } from './Rubble';
 import { GasTanks } from './GasTank';
 import { runDamageCommand } from './agent';
+import { mostlyLand, onStructure } from '../../fx/water/standing';
 import type { FeatureSystem } from '../../game/features';
 import type {
   DamageHit, DamageInput, DamageKind, DamageMaterial, DestructibleHandle, DestructibleKind, DestructibleSpec, IDamage,
@@ -441,6 +442,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     const exSlider = kind === 'explosion' ? (this.ctx as SliderCtx).physicsSliders?.values?.explosion : undefined;
     const exP = typeof exSlider === 'number' && Number.isFinite(exSlider) ? Math.max(0, exSlider) : 1;
     const r = Math.max(0, input.radius) * (exP !== 1 ? Math.cbrt(exP) : 1);
+    if (r >= 2) onStructure(this.ctx, p); // T7 hook (FR-0026): asked before the damage takes the roof away
     const ox = this.originX, oz = this.originZ;
     // dedupe ring (legacy events within 0.35 s and max(3 m, 0.3 r) of this apply are skipped); steady ticks stay out
     if (!input.noDedupe) {
@@ -709,8 +711,12 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       const tol = Math.max(3, r * 0.5);
       const g = this.ctx.world.groundHeightAt(p.x, p.z);
       const w = this.ctx.terrain?.waterAt?.(p.x, p.z);
-      if (w !== null && w !== undefined && w > g && p.y < w + tol) return 'water';
-      if (this.ctx.world.isDeepWater(p.x, p.z) && p.y < tol) return 'water';
+      const wet = (w !== null && w !== undefined && w > g && p.y < w + tol) || (this.ctx.world.isDeepWater(p.x, p.z) && p.y < tol);
+      if (wet) {
+        // T7 hook (FR-0026): a roof over a pond is no water; a nuke in a pond hits the land around it
+        if (r >= 250) return mostlyLand(this.ctx, p.x, p.z, 80) ? 'ground' : 'water';
+        return onStructure(this.ctx, p) ? 'air' : 'water';
+      }
       return p.y - g < tol ? 'ground' : 'air';
     } catch {
       return 'ground';

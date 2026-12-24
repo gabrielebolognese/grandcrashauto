@@ -120,7 +120,10 @@ function tsunamiCommand(words: string[], ctx: GameContext): string {
   if (!S) return 'error: tsunami feature not loaded';
   const w0 = words[0] ?? 'nearest-sea';
   if (w0 === 'status' || w0 === 'state') return JSON.stringify(S.status());
-  if (w0 === 'stop' || w0 === 'clear' || w0 === 'calm') return `ok: ${S.stopAll()} tsunami(s) stopped`;
+  if (w0 === 'stop' || w0 === 'clear' || w0 === 'calm') {
+    (ctx.fx as unknown as { waterFx?: { clear(): void } | null }).waterFx?.clear(); // T7 hook (FR-0026): the ring waves of blasts and splashes too
+    return `ok: ${S.stopAll()} tsunami(s) stopped, ring waves too`;
+  }
   if (w0 === 'help') return DOC;
   if (w0 === 'auto') {
     if (words[1] === 'off' || words[1] === 'on') TC.sources = words[1] === 'on';

@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1254 · 2026-12-24
+Endpoint version: 1255 · 2026-12-24
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -4548,6 +4548,7 @@ reach a shore they throw spray up the beach and shove loose cars inland, and flo
 | `splash huge in lake` | effects only (set dressing, nothing damaged): a huge impact in the middle of the nearest lake |
 | `splash cataclysm at sea` | 300 m off the nearest sea shore; classes `small` · `big` · `huge` · `cataclysm`, add `hot` for steam |
 | `splash big ahead 80` | N m ahead of you (if there is no water there: the nearest lake); also `here`, `at <place>`, `at X Z` (absolute) |
+| `splash clear` | every ring wave, hole and shower on the water ends now (`cleanup`, `tsunami stop` and `shockwave clear` do it too) |
 | `skip car speed 45` | your car 60 m from the nearest lake shore, facing the water at N m/s with the gas held 3 s (default 45) |
 | `fly jumbo agl 15 over sea speed 95; wait 3; dive 1` | belly skip: the jumbo skips, then the wings dig in |
 | `meteor giant at lake` | (F04) a giant meteor into the lake: column, dome, steam, rings |
@@ -5812,6 +5813,28 @@ director off; autoslowmo off; day; weather clear; fly hammerhead agl 600 speed 5
 The same moment from behind, the plane flies on with a burning wing (`--preroll 2 --seconds 10`):
 ```
 director off; autoslowmo off; day; weather clear; fly hammerhead agl 600 speed 520 kmh heading w at -10200 -300; cam chase; wait 4; hit me wing left big; wait 8
+```
+
+### FR-0026 · Hits over water
+
+**A missile that hits a building over water hits the building.** A garage on a park pond, a house on stilts, a pier, a bridge deck: fireball,
+light and flying rubble, but no splash, no ring waves and no turquoise sheet. No command and no switch: it is always so. Scenes no longer
+have to move away from a pond.
+
+- **Waves end at the bank.** A hit in the water itself still splashes and sends out ring waves, but they stay on that pond, lake or river.
+  They die at the bank on every side instead of rolling over the lawn. A small pond only throws a little spray at its edge.
+- **A pond is no sea.** A nuke in a pond or a small river digs up the ground around it: no hole in the sea, no 900 m water column, no
+  tsunami. On a lake or at sea nothing changes.
+- **`splash clear`** ends every ring wave, hole and coming shower on the water at once. `cleanup`, `tsunami stop` and `shockwave clear` now
+  do that too.
+- Ships are the exception: a hit on a ship still throws up water beside it.
+
+Check in a script: `gca.json().features.waterfx.rings` is 0 after a salvo on the roof, and `byClass` / `last` do not count up.
+
+Filmable scene, `--local --strict --vertical --fast-preroll --preroll 6 --seconds 10` (a hit in the nearest lake: the waves stop at the shore,
+then the water is calm at once):
+```
+director off; autoslowmo off; day; weather clear; shore lake; wait 4; splash big ahead 80; wait 6; splash clear; wait 2
 ```
 
 ### G01 · God menu
@@ -16691,6 +16714,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1255 · 2026-12-24:** A missile on a building that stands over a pond hits the building: no splash, no turquoise sheet. Ring waves from hits in the water end at the bank of that pond, lake or river. Try 'shore lake; splash big ahead 80'; 'splash clear' calms the water at once.
 
 - **v1254 · 2026-12-24:** **FR-0025 · Hit on your own plane:** `hit me [wing left|wing right|engine|tail|nose] [small|medium|big]` while flying: a flash on the part, then fire and black smoke that ride on the plane and trail behind it. In the cockpit the blast washes over the canopy and the pilot looks round at the burning wing. `blast medium here visual` in flight does the same. Try it: fly a jet, Tab → Chaos → Air raid → Hit my left wing (C = cockpit view).
 

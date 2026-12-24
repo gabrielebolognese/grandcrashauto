@@ -15,6 +15,7 @@ import { SHOCK, SHOCK_TIERS, type ShockTierName } from './config';
 import { RING_SEG, RING_VPR, SHELL_CAP, ShockRings, ShockShells } from './RingMesh';
 import type { ShockSpawn, ShockWaveInfo, ShockwaveApi } from './types';
 import { len2, len3 } from '../../npc/nogc';
+import { onStructure } from '../../fx/water/standing';
 
 /**
  * F02 · Shockwaves (`ctx.features.shockwave`). A blast is a wall of air: a ground ring (one ribbon for every wave,
@@ -489,7 +490,7 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     w.shellLife = lvl === 'low' ? 0 : tc.shell;
     // condensation ring (High quality, never on phones): huge / nuke; medium over water, in rain or in fog
     const wx = this.ctx.env?.weather;
-    const lake = this.waterLevel(p.x, p.z);
+    const lake = onStructure(this.ctx, p) ? NaN : this.waterLevel(p.x, p.z); // FR-0026: a roof over a pond is no water
     const humid = (wx ? Math.max(wx.rain, wx.fog ?? 0) : GLOBAL_UNIFORMS.uRain.value) > 0.3 || lake === lake;
     w.cond = !this.mobile && lvl === 'high' && tc.condR > 0 && (tc.cond > 0 || (tierName === 'medium' && humid));
     w.condR = tc.condR * (custom ? Math.pow(reach / tc.reach, 0.5) : 1);
@@ -517,6 +518,18 @@ export class ShockwaveSystem implements FeatureSystem, ShockwaveApi {
     if (lake === lake) {
       w.hOut.fill(w.wl[0]);
       w.hIn.fill(w.wl[0]);
+      // FR-0026: a pond ends before the first samples come in: start each eighth of the ring as what lies there
+      const pr = Math.min(30, 0.3 * reach);
+      for (let e = 0; e < 8; e++) {
+        const a = (((e + 0.5) * SEG) / 8) | 0;
+        const x = p.x + COS[a] * pr, z = p.z + SIN[a] * pr;
+        if (Math.abs(this.waterLevel(x, z) - lake) < 1) continue;
+        const g = this.ground(x, z);
+        for (let k = ((e * SEG) / 8) | 0; k < ((e + 1) * SEG) / 8; k++) {
+          w.water[k] = 0;
+          w.hOut[k] = w.hIn[k] = Math.max(lake, g);
+        }
+      }
     }
     this.ctx.fx.dustColorAt?.(p.x, p.z, w.col, 0);
     for (let k = 1; k < SEG; k++) {

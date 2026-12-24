@@ -8,6 +8,7 @@ import { len2 } from '../../core/math';
 import { WFX } from '../../fx/water/config';
 import type { WaterImpacts } from '../../fx/water/impact';
 import type { WaterClass } from '../../fx/water/types';
+import { mostlyLand, onStructure } from '../../fx/water/standing';
 import { rollShip } from '../hero-orb/Sea';
 import { waterWall } from '../../fx/WorldFx';
 import type { FxKit } from '../../fx/kit';
@@ -120,6 +121,7 @@ export class WaterFxSystem implements FeatureSystem {
       ev.on('carReset', () => {
         this.carSkips = 0;
       }),
+      ev.on('physicsBudget.cleanup', () => this.calm()),
     );
   }
 
@@ -176,6 +178,8 @@ export class WaterFxSystem implements FeatureSystem {
     if (tier !== 'nuke' && tier !== 'huge') return;
     const wy = this.waterLevel(p.x, p.z, 3);
     if (!Number.isFinite(wy) || p.y - wy > Math.max(20, fireball * 1.5)) return;
+    // FR-0026: a roof over the water was hit / a pond is no sea to punch a hole in
+    if (tier === 'huge' ? onStructure(this.ctx, p) : mostlyLand(this.ctx, p.x, p.z, 80)) return;
     _p.set(p.x, wy, p.z);
     if (tier === 'huge') {
       // a fireball touching the sea boils it
@@ -672,26 +676,30 @@ export class WaterFxSystem implements FeatureSystem {
         if (this.shoreBits[i] & (1 << k)) continue;
         const a = (k / 16) * Math.PI * 2;
         const ca = Math.cos(a), sa = Math.sin(a);
-        const x = _ring.x + ca * _ring.r;
-        const z = _ring.z + sa * _ring.r;
+        // FR-0026: the wave breaks at the bank it reached (a pond's wave is a small one), not further inland
+        const bank = R.bankAt(i, ca, sa);
+        if (_ring.r < bank) continue; // still water there
+        const amp = _ring.amp * Math.min(1, bank / 40);
+        const x = _ring.x + ca * (bank + 1);
+        const z = _ring.z + sa * (bank + 1);
         let g = -1e9;
         try {
           g = this.ctx.world.groundHeightAt(x, z);
         } catch {
           continue;
         }
-        if (!(g > _ring.y - 0.3)) continue; // still water there
         this.shoreBits[i] |= 1 << k;
+        if (amp < WFX.shore.minAmp) continue;
         this.shoreHits++;
         // the wave breaks on the beach: spray thrown up and inland
         _p.set(x, Math.max(g, _ring.y), z);
-        _vel.set(ca * (6 + _ring.amp * 4), 3 + _ring.amp * 3, sa * (6 + _ring.amp * 4));
-        fx.spraySheet?.(_p, _vel, Math.min(3, 0.6 + _ring.amp));
-        if (kit && _ring.amp > 1.2) {
+        _vel.set(ca * (6 + amp * 4), 3 + amp * 3, sa * (6 + amp * 4));
+        fx.spraySheet?.(_p, _vel, Math.min(3, 0.6 + amp));
+        if (kit && amp > 1.2) {
           _ax.set(-sa, 0, ca);
-          waterWall(kit, _p, _ax, Math.min(60, _ring.r * 0.2), 2, _vel, Math.min(40, 4 + _ring.amp * 5), _p.y);
+          waterWall(kit, _p, _ax, Math.min(60, bank * 0.2), 2, _vel, Math.min(40, 4 + amp * 5), _p.y);
         }
-        this.pushInland(x, z, ca, sa, _ring.amp);
+        this.pushInland(x, z, ca, sa, amp);
       }
     }
   }
@@ -749,6 +757,15 @@ export class WaterFxSystem implements FeatureSystem {
       sunk: this.sunk,
       shoreHits: this.shoreHits,
     };
+  }
+
+  /** FR-0026 `splash clear`: every ring wave, hole and coming shower ends now. Returns the rings that were rolling. */
+  calm(): number {
+    const W = this.water;
+    const n = W?.rings.live ?? 0;
+    W?.clear();
+    this.nq = 0;
+    return n;
   }
 
   clear(): void {

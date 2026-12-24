@@ -15,6 +15,7 @@ import { HeatHaze } from './HeatHaze';
 import { WhiteOut } from './WhiteOut';
 import { BLAST_STYLES, type BlastHandle, type BlastOpts, type BlastStyle, type BlastTier } from './types';
 import { len2 } from '../../npc/nogc';
+import { onStructure } from '../water/standing';
 import '../water/types';
 
 /**
@@ -50,6 +51,8 @@ export interface SurfaceOut {
   surface: 'ground' | 'water' | null;
   y: number;
   dust: number[];
+  /** FR-0026: the blast hit a structure that stands over water. */
+  over?: boolean;
 }
 
 /** Style name → shader / tint id. */
@@ -273,6 +276,9 @@ export class BlastKit {
     const replay = host.replaying;
     // T2 hook (T2-N08): a blast centred inside a stasis dome does not happen yet: the dome holds it as a fireball
     if (!replay && this.ctx.features.stasis?.swallow(p, radius, impulse, R, source)) return DEAD;
+
+    // T7 hook (FR-0026): roof or water? Ask before the damage takes the roof away (the answer is kept for this frame)
+    onStructure(this.ctx, p);
 
     // ── 1. damage first (D01): its dedupe ring then skips the legacy event below ──
     let reached = 0;
@@ -524,7 +530,7 @@ export class BlastKit {
         debris.burst(_chunk, {
           count: air ? Math.ceil(tc.chunks * 0.5) : tc.chunks,
           size: tc.chunkSize * rnd(0.85, 1.15),
-          look: air ? 'metal' : surf.surface === 'water' ? 'ash' : STYLE_CHUNK[style],
+          look: air && !surf.over ? 'metal' : surf.surface === 'water' ? 'ash' : STYLE_CHUNK[style],
           velocity: vel,
           speed: Math.min(45, 8 + R * 0.6),
           hot: 0.85,

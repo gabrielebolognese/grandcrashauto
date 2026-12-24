@@ -154,6 +154,9 @@ black smoke that ride on the plane, seen from the cockpit (the pilot looks round
 aside and blows up after M metres; `queue 8` brings its own queue. `truck convoy` drives normally and jams on a queue. Endpoint
 "FR-0023 · Runaway truck".
 
+**A building over water is a building:** missiles on a roof, wall or deck above a pond throw no splash and no waves, and waves from a hit in
+the water end at its banks. Nothing to send. `splash clear` ends every ring wave at once. Endpoint "FR-0026 · Hits over water".
+
 ## 2i. A dam that shows every hit
 
 `dam hit 1`, `dam hit 10`, `dam hit 50` put real shells into the wall of the nearest dam: soot, then cracks, falling chunks, leaks, then it

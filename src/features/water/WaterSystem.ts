@@ -19,6 +19,7 @@ import '../../world/env/api';
 import { len2, len3 } from '../../core/math';
 import { addWaterRipple, clearWaterRipples, shiftWaterRipples, stepWaterRipples } from '../../world/env/waterColors';
 import { SEA_ICE } from '../../world/env/seaIce';
+import { onStructure } from '../../fx/water/standing';
 
 /**
  * O01 runtime: the car's water timeline (stone-skips → floats nose-up 4 s → sinks 8 s trailing bubbles → reset),
@@ -233,6 +234,7 @@ export class WaterSystem implements FeatureSystem {
     if (this.farFromCamera(p.x, p.z, this.cfg.fxRange)) return; // unseen, and a cold far-region water query
     const I = this.waterInfo(p.x, p.z, this.wiScan);
     if (!I || I.kind === 'none' || p.y > I.level + Math.max(6, radius * 0.6)) return;
+    if (onStructure(this.ctx, p)) return; // T7 hook (FR-0026)
     this.ringT = this.time;
     this.ringAt.copy(p);
     addWaterRipple(p.x, p.z, Math.min(3, 0.8 + radius / 14));
@@ -289,6 +291,7 @@ export class WaterSystem implements FeatureSystem {
       I = ctx.terrain.waterInfo(p.x + r * radius * 0.4, p.z, this.wiScan);
     }
     if (p.y > I.level + radius * 0.8) return; // an air burst high above the water
+    if (onStructure(ctx, p)) return; // T7 hook (FR-0026): a building over the river was hit, not the river
     const level = I.level;
     if (!ctx.terrain.riverSurge(p.x, p.z, cfg.surgeAmp * Math.min(1.6, radius / cfg.surgeRadius), cfg.surgeS)) return;
     this.lastBurstT = this.time;

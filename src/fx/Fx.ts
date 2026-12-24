@@ -20,6 +20,7 @@ import { FireballMesh } from './blast/FireballMesh';
 import { BLAST } from './blast/config';
 import type { BlastHandle, BlastOpts } from './blast/types';
 import { WaterImpacts } from './water/impact';
+import { mostlyLand, onStructure, wasStructure } from './water/standing';
 import { FarPlumes, type PlumeInfo, type PlumeOpts } from './FarPlumes';
 import { PaintLayer } from './paint/PaintLayer';
 import { AeroFx } from './AeroFx';
@@ -810,6 +811,10 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       /* ignore */
     }
     if (surface === 'water') y = Math.max(y, this.waterY());
+    // T7 hook (FR-0026): a roof / wall / deck over the water was hit, not the water; a pond is too small for a giant blast
+    out.over = surface === 'water' && (onStructure(this.ctx, p) || (this.replaying && wasStructure(this.ctx, p)));
+    if (surface === 'water' && (R >= 80 || (out.over && R >= 15)) && mostlyLand(this.ctx, p.x, p.z, R * 0.8)) surface = 'ground';
+    else if (out.over && R < 80) surface = null;
     if (p.y - y > BLAST.groundMax * R) surface = null;
     out.surface = surface;
     out.y = y;
@@ -872,6 +877,7 @@ export class Fx implements IFx, FxKit, StreamerSink, BlastHost {
       }
     }
     if (surface === 'water') surfaceY = Math.max(surfaceY, this.waterY(p)); // T3 hook (O01): lakes at any height
+    if (near === undefined && surface === 'water' && onStructure(this.ctx, p)) surface = null; // T7 hook (FR-0026)
     // no surface effects when the blast is far above it (~100 m for planes)
     if (surface && p.y - surfaceY > Math.max(CONFIG.fx.explosion.groundMaxHeight * radius, kind === 'car' ? 0 : 100)) surface = null;
     const opts: ExplosionOpts = { x: p.x, y: p.y, z: p.z, vx: vel.x, vy: vel.y, vz: vel.z, radius, kind, surface, surfaceY, light };

@@ -1873,3 +1873,17 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Smoke run seen (flash over the canopy, chase view, smoke past the canopy). Headless at ~1 fps a frame gives features dt 0.1 but physics one
   step: visual clocks run up to 6× ahead of the flight there, so a "1 s later" shot shows the effect several seconds old. Film mode is exact.
   The full 2 s look at the wing and the plume at true airspeed (now from `state.velocity`) were not seen after the last change.
+
+## IN-my1qbwj439 / FR-0026 (hits on a structure over water, 2026-12-24)
+- `src/fx/water/standing.ts`: `onStructure(ctx, p)` = water under p AND a solid collider (building / staticProp / road / ground) between p and
+  the water, or a wall within 1.5 m. Ships are tagged 'misc', so they still splash. Colliders stream (450 m): a far roof is not seen.
+  **Ask before the damage** (it removes the roof): `blastAt` and D01 `applyAt` ask first, the answer is memoised for the frame (uTime + exact
+  position). `wasStructure` = the same for replays. `mostlyLand(x, z, r)` = a pond for a blast of that size (nukes).
+- Users: `Fx.blastSurface` (`surf.over`, surface null like a high roof on land), `Fx.explode`, D01 `surfaceOf` ('air'), F02 spawn, O01
+  `damBurst` + `lightRing`, waterfx steam / nuke hole.
+- `WaterRings`: per centre 32 bearings feel for the bank ahead of the front (64 `waterAt` per frame for all rings); what is not known to be water
+  is not drawn, `waveAt` is 0 behind the bank, `bankAt` drives the shore spray (amp × bank / 40 m). The mask is `uRM` (64 vec4 uniforms).
+  Every `fx.waterRing` caller gets it: a ring whose centre is on dry land is invisible.
+- `splash clear` = `WaterFxSystem.calm()`; `tsunami stop`, `shockwave clear`, `cleanup` clear the rings too.
+- Smoke run: boots on High, no shader / page error (the ring mesh is a warm-up mesh, so its new program was compiled); its screenshot timed out
+  (machine 87 % busy), so nothing was seen on screen: neither the planner's garage-on-a-pond scene nor waves ending at a bank.

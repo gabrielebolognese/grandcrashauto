@@ -9,19 +9,39 @@ const SEG = 64;
 /** Radial rows across one ring, in half widths (asymmetric: the front is steeper, see profile()). */
 const ROWS = [-2.4, -1.1, -0.35, 0, 0.35, 1.0, 2.0];
 const NR = ROWS.length;
+/** FR-0026: bearings per ring centre on which the distance to the bank is measured (every 2nd segment). */
+const BEAR = 32;
+/** Water lookups per frame for all rings together (~10 µs each; a new ring near the shore needs a few hundred). */
+const PROBES = 64;
+const COS = new Float32Array(BEAR);
+const SIN = new Float32Array(BEAR);
+for (let i = 0; i < BEAR; i++) {
+  COS[i] = Math.cos((i / BEAR) * Math.PI * 2);
+  SIN[i] = Math.sin((i / BEAR) * Math.PI * 2);
+}
+
+/** Is there water (of about this level) at a LOCAL point? */
+export type WetTest = (x: number, z: number, level: number) => boolean;
 
 const VERT = /* glsl */ `
 uniform vec4 uRA[${RING_MAX}]; // centre x, centre z (fx root space), water y, birth time
 uniform vec4 uRB[${RING_MAX}]; // amplitude, width, speed, life (amplitude 0 = free slot)
-uniform vec4 uRC[${RING_MAX}]; // r0, kind (0 wave, 1 hole), hole radius, -
+uniform vec4 uRC[${RING_MAX}]; // r0, kind (0 wave, 1 hole), hole radius, bank site
+uniform vec4 uRM[${(RING_MAX * BEAR) / 4}]; // FR-0026: per site, metres of open water on each bearing
 uniform float uT;
-attribute float aIdx;
+attribute vec2 aIdx; // ring, segment
+varying vec2 vBank; // radius here, radius of the bank on this bearing
+float bank(int site, int j) {
+  vec4 v = uRM[site * ${BEAR / 4} + j / 4];
+  int c = j - (j / 4) * 4;
+  return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+}
 varying vec3 vN;
 varying vec3 vW;
 varying vec4 vInfo; // t (row in widths), crest height A, kind, height here
 #include <fog_pars_vertex>
 void main() {
-  int i = int(aIdx + 0.5);
+  int i = int(aIdx.x + 0.5);
   vec4 A = uRA[i];
   vec4 B = uRB[i];
   vec4 C = uRC[i];
@@ -52,6 +72,11 @@ void main() {
     dh = h * (-2.0 * tt * k) / w;
   }
   float rr = max(0.0, R + t * w);
+  int seg = int(aIdx.y + 0.5);
+  int j0 = (seg / 2) % ${BEAR};
+  int j1 = (seg % 2 == 1) ? (j0 + 1) % ${BEAR} : j0;
+  int site = int(C.w + 0.5);
+  vBank = vec2(rr, min(bank(site, j0), bank(site, j1)));
   vec4 wp = modelMatrix * vec4(A.x + ca * rr, A.z, A.y + sa * rr, 1.0);
   float dist = length(cameraPosition - wp.xyz);
   wp.y += h + (C.y > 0.5 ? 0.5 : 0.06) + 0.0015 * dist;
@@ -74,6 +99,7 @@ uniform float uFoam;
 varying vec3 vN;
 varying vec3 vW;
 varying vec4 vInfo;
+varying vec2 vBank;
 #include <fog_pars_fragment>
 float h21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float vn2(vec2 p) {
@@ -126,6 +152,8 @@ void main() {
     #endif
     col = mix(col, fogColor, fogF);
   #endif
+  // FR-0026: the wave dies at the bank, never on the lawn behind it
+  a *= 1.0 - smoothstep(vBank.y - clamp(vBank.y * 0.25, 0.5, 4.0), vBank.y, vBank.x);
   if (a < 0.01) discard;
   gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
@@ -145,6 +173,12 @@ export class WaterRings {
   private readonly A: THREE.Vector4[] = [];
   private readonly B: THREE.Vector4[] = [];
   private readonly C: THREE.Vector4[] = [];
+  /** FR-0026 bank sites (one per centre, shared by the rings of one impact): open water found so far per bearing (m). */
+  private readonly M: THREE.Vector4[] = [];
+  private readonly open = new Float32Array(RING_MAX * BEAR);
+  /** 1 = the bank was found there (`open` is final). */
+  private readonly shut = new Uint8Array(RING_MAX * BEAR);
+  private probeHead = 0;
   /** Usable slots (quality). */
   max = 4;
   /** Rings alive at the last update. */
@@ -152,7 +186,8 @@ export class WaterRings {
   private warm = 0;
   private now = 0;
 
-  constructor(private readonly root: THREE.Object3D) {
+  constructor(private readonly root: THREE.Object3D, private readonly wet: WetTest) {
+    for (let i = 0; i < (RING_MAX * BEAR) / 4; i++) this.M.push(new THREE.Vector4());
     for (let i = 0; i < RING_MAX; i++) {
       this.A.push(new THREE.Vector4());
       this.B.push(new THREE.Vector4());
@@ -161,7 +196,7 @@ export class WaterRings {
     const cols = SEG + 1;
     const nV = RING_MAX * cols * NR;
     const pos = new Float32Array(nV * 3);
-    const idxA = new Float32Array(nV);
+    const idxA = new Float32Array(nV * 2);
     let v = 0;
     for (let r = 0; r < RING_MAX; r++) {
       for (let k = 0; k < cols; k++) {
@@ -170,7 +205,8 @@ export class WaterRings {
           pos[v * 3] = Math.cos(a);
           pos[v * 3 + 1] = ROWS[j];
           pos[v * 3 + 2] = Math.sin(a);
-          idxA[v] = r;
+          idxA[v * 2] = r;
+          idxA[v * 2 + 1] = k;
           v++;
         }
       }
@@ -196,7 +232,7 @@ export class WaterRings {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('aIdx', new THREE.BufferAttribute(idxA, 1));
+    geo.setAttribute('aIdx', new THREE.BufferAttribute(idxA, 2));
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
     this.geo = geo;
@@ -206,6 +242,7 @@ export class WaterRings {
         uRA: { value: this.A },
         uRB: { value: this.B },
         uRC: { value: this.C },
+        uRM: { value: this.M },
         uT: { value: 0 },
         uTime: GLOBAL_UNIFORMS.uTime,
         uSunDir: GLOBAL_UNIFORMS.uSunDir,
@@ -294,7 +331,7 @@ export class WaterRings {
     if (best < 0 || (low > 0 && low >= o.amp)) return false;
     this.A[best].set(x, z, o.waterY, t0);
     this.B[best].set(Math.max(0.01, o.amp), Math.max(0.5, o.width), Math.max(0, o.speed), Math.max(0.5, o.life));
-    this.C[best].set(Math.max(0, o.r0 ?? 0), 0, 0, 0);
+    this.C[best].set(Math.max(0, o.r0 ?? 0), 0, 0, this.site(best, x, z));
     return true;
   }
 
@@ -313,7 +350,7 @@ export class WaterRings {
     const rp = this.root.position;
     this.A[best].set(x - rp.x, z - rp.z, waterY, now);
     this.B[best].set(1, 1, 0, life);
-    this.C[best].set(0, 1, radius, 0);
+    this.C[best].set(0, 1, radius, this.site(best, x - rp.x, z - rp.z));
   }
 
   /** Per frame (fx clock). */
@@ -330,6 +367,7 @@ export class WaterRings {
       n++;
     }
     this.live = n;
+    if (n > 0) this.probeBanks();
     this.mat.uniforms.uT.value = now;
     this.mesh.visible = n > 0 || this.warm > 0;
     if (this.warm > 0) this.warm--;
@@ -353,6 +391,7 @@ export class WaterRings {
       const age = this.now - A.w;
       if (age < 0 || age > B.w) continue;
       const d = Math.sqrt((px - A.x) * (px - A.x) + (pz - A.y) * (pz - A.y));
+      if (d > this.openAt(i, px - A.x, pz - A.y)) continue; // behind the bank: no wave
       const h0 = this.profile(i, d, age);
       if (h0 === 0 && this.profile(i, d, age + 0.1) === 0) continue;
       out.h += h0;
@@ -375,6 +414,83 @@ export class WaterRings {
     if (t < -3 || t > 3) return 0;
     const tt = t > 0 ? t * 1.3 : t;
     return B.x * fade * Math.sqrt((C.x + B.y) / (R + B.y)) * Math.exp(-tt * tt);
+  }
+
+  // ─────────────────────────────── FR-0026: banks ───────────────────────────────
+
+  /** The bank site of a new ring in `slot` (root-space centre): a live ring's with the same centre, else a fresh one. */
+  private site(slot: number, x: number, z: number): number {
+    let used = 0;
+    for (let i = 0; i < RING_MAX; i++) {
+      if (i === slot || this.B[i].x <= 0) continue;
+      const A = this.A[i];
+      const s = this.C[i].w;
+      if (Math.abs(A.x - x) < 0.5 && Math.abs(A.y - z) < 0.5 && Math.abs(A.z - this.A[slot].z) < 0.5) return s;
+      used |= 1 << s;
+    }
+    let s = 0;
+    while (s < RING_MAX - 1 && used & (1 << s)) s++;
+    this.open.fill(0, s * BEAR, (s + 1) * BEAR);
+    this.shut.fill(0, s * BEAR, (s + 1) * BEAR);
+    for (let k = 0; k < BEAR / 4; k++) this.M[(s * BEAR) / 4 + k].set(0, 0, 0, 0);
+    return s;
+  }
+
+  /** Feel outwards ahead of every ring, a few lookups per frame: what is not known to be water yet is not drawn. */
+  private probeBanks(): void {
+    let left = PROBES;
+    const rp = this.root.position;
+    this.probeHead = (this.probeHead + 1) % RING_MAX;
+    for (let n = 0; n < RING_MAX && left > 0; n++) {
+      const i = (this.probeHead + n) % RING_MAX;
+      const B = this.B[i];
+      if (B.x <= 0) continue;
+      const A = this.A[i];
+      const C = this.C[i];
+      const age = Math.min(B.w, Math.max(0, this.now - A.w) + 0.5);
+      // the outer edge half a second from now
+      const need = C.y > 0.5 ? C.z * 1.9 : C.x + B.z * age + 2 * B.y * (1 + 0.08 * age);
+      const s0 = C.w * BEAR;
+      const cx = A.x + rp.x, cz = A.y + rp.z;
+      let more = true;
+      while (more && left > 0) {
+        more = false;
+        for (let k = 0; k < BEAR && left > 0; k++) {
+          const at = s0 + k;
+          if (this.shut[at] || this.open[at] >= need) continue;
+          let lo = this.open[at];
+          let hi = lo + Math.min(8, Math.max(1.5, lo * 0.15));
+          left--;
+          if (this.wet(cx + COS[k] * hi, cz + SIN[k] * hi, A.z)) {
+            lo = hi;
+            more = true;
+          } else {
+            for (let b = 0; b < 4; b++) {
+              const mid = (lo + hi) / 2;
+              left--;
+              if (this.wet(cx + COS[k] * mid, cz + SIN[k] * mid, A.z)) lo = mid;
+              else hi = mid;
+            }
+            this.shut[at] = 1;
+          }
+          this.open[at] = lo;
+          this.M[at >> 2].setComponent(at & 3, lo);
+        }
+      }
+    }
+  }
+
+  /** Open water (m) from ring i's centre toward (dx, dz), as far as it is known. */
+  private openAt(i: number, dx: number, dz: number): number {
+    const k = Math.round((Math.atan2(dz, dx) / (Math.PI * 2)) * BEAR + BEAR) % BEAR;
+    return this.open[this.C[i].w * BEAR + k];
+  }
+
+  /** Distance (m) from ring i's centre to its bank toward (dx, dz); Infinity while only water was found. */
+  bankAt(i: number, dx: number, dz: number): number {
+    const k = Math.round((Math.atan2(dz, dx) / (Math.PI * 2)) * BEAR + BEAR) % BEAR;
+    const at = this.C[i].w * BEAR + k;
+    return this.shut[at] ? this.open[at] : Infinity;
   }
 
   /** Front radius (m) and LOCAL centre of a live ring (for shore checks); false when the slot is empty. */

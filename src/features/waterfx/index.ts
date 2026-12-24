@@ -46,11 +46,13 @@ const SPLASH_DOC =
   'splash <small|big|huge|cataclysm> [here | ahead N | in lake | at sea | at <place> | at X Z] [hot] · effects only (set dressing): ' +
   'small = a plume + one ring, big = a 20 m spray arc + 2 ring waves, huge = a 120 m spray curtain + 3 rings + flying fish, ' +
   'cataclysm = a 300–900 m water column, a spray dome, 5 ring waves racing out (6 m) + fish; hot adds a steam column. ' +
-  'Default: N m ahead of you where there is water (else the nearest lake). Effects only: nothing is damaged, no events.';
+  'Default: N m ahead of you where there is water (else the nearest lake). Effects only: nothing is damaged, no events. ' +
+  'splash clear = every ring wave on the water ends now.';
 
 function splashCmd(args: string[], _raw: string, ctx: GameContext): string {
   if (!ctx.fx.waterImpact) return 'error: water fx not ready (particle path down)';
   const w = args;
+  if (w[0] === 'clear') return `ok: ${sys?.calm() ?? 0} ring wave(s) ended, the water is calm`;
   let cls: WaterClass = 'big';
   const c0 = w[0] === 'small' ? 'splash' : w[0];
   if (c0 && (WATER_CLASSES as readonly string[]).includes(c0)) cls = c0 as WaterClass;

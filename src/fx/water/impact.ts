@@ -5,6 +5,7 @@ import type { FxKit } from '../kit';
 import * as W from '../WorldFx';
 import { WFX } from './config';
 import { WaterRings } from './WaterRings';
+import { waterUnder } from './standing';
 import type { WaterClass, WaterImpactOpts, WaterRingOpts } from './types';
 import '../../world/env/api';
 
@@ -51,7 +52,11 @@ export class WaterImpacts {
   private rainS = 0;
 
   constructor(private readonly ctx: GameContext, private readonly host: WaterHost, root: THREE.Object3D) {
-    this.rings = new WaterRings(root);
+    // FR-0026: rings live on their own body of water (its level ± 4 m: rivers fall, tides rise), never on the land around it
+    this.rings = new WaterRings(root, (x, z, level) => {
+      const w = waterUnder(ctx, x, z);
+      return w === w && Math.abs(w - level) < 4;
+    });
     root.add(this.rings.mesh);
     this.onQuality();
   }
