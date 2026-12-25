@@ -420,7 +420,9 @@ Event fields:
 - `size`: **about the radius in metres of what you see** (fireball radius for blasts, 8 for a bolt / 16 a superbolt,
   4 for a torn part, 8 + pieces for a breakup, the bounding radius of a destroyed thing). Compare within a take.
 - `cause`: the scene command that set it off when it ran in that step (`engine 2`, `bombs 10`), else the game's
-  source (`lightning (command)`, `weapons.filming.bomb`, `waterCrash`, `damage.secondary`…).
+  source (`lightning (command)`, `weapons.filming.bomb`, `waterCrash`, `damage.secondary`…). `pileup.finale` = the
+  fuel blast a big pile-up ends in: the last and the biggest `explosion` of its pile (`pileup.chain` = the growing
+  blasts right before it; `pileup finale in S` puts it on an exact second, see FR-0033 in the endpoint).
 - `count`: nth event of this `type` in the take · `hit`: running hit count on the subject (strikes, bombs) ·
   `n` / `N` / `round`: bomb n of N in round r (`bombs` command) · `merged: true` = a bomb whose fireball merged into
   a neighbour's (it still counts and still damages; only one fireball shows) · `detail`: extra (`tier`, `pieces`,

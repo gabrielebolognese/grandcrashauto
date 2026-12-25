@@ -1839,3 +1839,22 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - The long thin dark line along the lane in the same shots is the real fuel line on the road burning to its scorch line: by design, `fuel leaks off` removes it.
 - Not seen on screen (build rule): diagnosis from the channel's takes, typecheck and code reading only. Player wheel rays can touch another car's
   roof (line at roof height while driving over wrecks): not handled, rare.
+
+## IN-my2rjlfc46 / FR-0033 (the pile-up ends on its biggest blast, 2026-12-25)
+- Why the finale read small: every fleet car dies with its own D01 secondary (reach 7–14 m → fireball 2–4 m, × ∛`physics explosion`), in
+  no order, for minutes (burning engines). Nothing made the end bigger than the start.
+- `src/features/damage/PileFinale.ts` (owned by `DamageSystem.finale`, ticked from its update): a Set of every vehicle / trailer handle with
+  a pushBody; 2 Hz scan (only while ≥ `cars` handles exist) → members = dead (< `fresh` 120 s) or hp < 92 %, slower than 5 m/s, not `spent`
+  → densest car → centroid → pile. Auto: ≥ `cars` 20 members, ≥ 2 dead, quiet 5 s (no new member / death) or 30 s after reaching 20 →
+  `start()`: hush zone, 3–6 chain blasts far → middle (`pileup.chain`), then the fuel blast (`pileup.finale`, fx.blast with explicit
+  fireball and tier, `cookoffs: false`), fx.fuelFire pool, toast, event `pileup.finale {phase}`.
+- Fireball = (10 + 1.6 √n) × size × ∛G09 explosion, ≥ 1.5 × the biggest `blast` event fireball of the last 300 s + 1 (ours excluded, reset
+  on `filming.sync`, cleanup, full restore, and after each finale), ≤ 60. All in `DAMAGE.finale` (CONFIG.features.damage.finale).
+- Hush = the promise "nothing smaller follows": `killHandle` skips the secondary and `runQueue` swallows a queued one (`Queued.veh`) inside
+  a zone: vehicles / trailers for `hush` 60 s, every kind for chain + 3 s, only secondaries with reach ≤ `hushMax` 20 (a tanker still
+  ruptures). `Destructible.spent` = no fuel: silent kills (spawned wrecks), old wrecks, everything a finale took; restore clears it.
+- T8 hook: `BlastOpts.cookoffs` (false = a huge blast queues no small cook-off blasts 1–4 s later). T5 hook: `pileup finale|crash …` →
+  `damage pileup …` (`finaleCommand.ts`). `pileup crash N` spawns through `ctx.fleet.spawn` + `driveTo` (cars face the player).
+- Commands, state `pileup.finale`, god items Chaos → Vehicles, Codex FR-0033, fragment FR-0033.md, FILMING.md §3 cause line.
+- NOT seen on screen (build rule): typecheck + reading only. Open: is 'huge' tier (from 17 m) too much shockwave for a 20-car pile; does
+  the channel's pile really reach 20 "hurt and slow" members (else `pileup finale cars 12` or `in S`); `pileup crash` on a bend.

@@ -4,6 +4,7 @@ import type { DamageSystem } from './DamageSystem';
 import type { GasTanks } from './GasTank';
 import type { DamageKind, DebrisLook } from './types';
 import { partDamageCommand } from '../../plane/breakup/partDamage'; // T7 hook (P03): damage <part> <amount>
+import { runPileup } from './finaleCommand';
 
 /** Where "ahead" is measured from: the thing the player controls (car, plane, on foot) or the camera. */
 export function focusPose(ctx: GameContext, pos: THREE.Vector3, fwd: THREE.Vector3): void {
@@ -42,7 +43,7 @@ export function groundAt(ctx: GameContext, x: number, y: number, z: number): num
 
 const KINDS: DamageKind[] = ['explosion', 'impact', 'bullet', 'beam', 'fire', 'electric', 'crush', 'lava', 'flood', 'shake'];
 
-export const DAMAGE_DOC = `damage blast ahead 40 [r 14] [power 13] [kind explosion] · damage blast at X Z [r 30] [power 25] (X Z absolute) · damage chain road 400 [speed 120] [r 8] [power 10] [spacing 15] · damage tanks 6 [ahead 40] [spacing 7] · damage debris 30 [ahead 20] [size 0.8] · damage pile [ahead 20] [size 8] · damage restore · damage stats · damage <target | X Z> [expect broken|whole] (is it broken or whole? e.g. damage bridge, damage 2600 -2600)`;
+export const DAMAGE_DOC = `damage blast ahead 40 [r 14] [power 13] [kind explosion] · damage blast at X Z [r 30] [power 25] (X Z absolute) · damage chain road 400 [speed 120] [r 8] [power 10] [spacing 15] · damage tanks 6 [ahead 40] [spacing 7] · damage debris 30 [ahead 20] [size 0.8] · damage pile [ahead 20] [size 8] · damage restore · damage stats · damage <target | X Z> [expect broken|whole] (is it broken or whole? e.g. damage bridge, damage 2600 -2600) · damage pileup finale … | damage pileup crash … (= pileup finale / pileup crash: the pile-up that ends in the biggest blast)`;
 
 /** `damage …` agent command. args = words after "damage". */
 export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: GasTanks | null, args: string[]): string {
@@ -68,6 +69,11 @@ export function runDamageCommand(ctx: GameContext, sys: DamageSystem, tanks: Gas
       const s = sys.stats;
       return `hits ${s.hits}, reached ${s.reached}, destroyed ${s.destroyed}, bodies ${s.bodies}, instances ${s.instances}, piles ${s.piles} · registered ${s.registered}, pending ${sys.pendingCount}`;
     }
+    // FR-0033: the pile-up finale (`pileup finale …` / `pileup crash …` arrive here from the traffic command)
+    case 'pileup':
+      return runPileup(ctx, sys.finale, args.slice(1));
+    case 'finale':
+      return runPileup(ctx, sys.finale, args);
     case 'restore':
     case 'repair':
     case 'reset': {

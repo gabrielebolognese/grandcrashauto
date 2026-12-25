@@ -64,6 +64,11 @@ export class Destructible implements DestructibleHandle, HashItem {
   cgen = 0;
   /** index in the system's handle list (-1 = not listed): O(1) unregister */
   listIdx = -1;
+  /** FR-0033: a vehicle without fuel (spawned as a burnt-out wreck, burnt out long ago, or gone up in a pile-up
+   *  finale): it is no part of a pile-up any more. A restore refuels it. */
+  spent = false;
+  /** FR-0033 scratch: squared distance from the pile's centre during a scan. */
+  stamp2 = 0;
 
   constructor(private host: HandleHost, id: number, spec: DestructibleSpec) {
     this.id = id;

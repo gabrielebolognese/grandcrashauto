@@ -5,6 +5,7 @@ import {
   registerAgentCommand, registerAgentState, registerBookmarkPart, registerCodex, registerGodItem, registerSpawnable, type SpawnHandle,
 } from '../../game/registry';
 import { CARS_DOC, CONVOY_DOC, JAM_DOC, PILEUP_DOC, runCars, runConvoy, runJam, runPileup } from './commands';
+import { FINALE_DOC } from '../damage/finaleCommand'; // T6 hook (FR-0033)
 import { DENSITIES, TRAFFIC, type TrafficDensity } from './config';
 import { TrafficSystem, type TrafficApi } from './TrafficSystem';
 import './scalable';
@@ -180,7 +181,12 @@ registerCodex({
 registerAgentCommand('cars', (args) => (sys ? runCars(sys, args) : 'error: traffic not ready'), CARS_DOC, { feature: 'traffic' });
 registerAgentCommand('jam', (args) => (sys ? runJam(sys, args) : 'error: traffic not ready'), JAM_DOC, { feature: 'traffic' });
 registerAgentCommand('convoy', (args) => (sys ? runConvoy(sys, args) : 'error: traffic not ready'), CONVOY_DOC, { feature: 'traffic' });
-registerAgentCommand('pileup', (args, _raw, ctx) => (sys ? runPileup(sys, args, ctx) : 'error: traffic not ready'), PILEUP_DOC, { feature: 'traffic' });
+// T6 hook (FR-0033): `pileup finale …` / `pileup crash …` belong to the destruction core (the pile-up's last, biggest blast)
+registerAgentCommand('pileup', (args, _raw, ctx) => {
+  const sub = (args[0] ?? '').toLowerCase();
+  if (sub === 'finale' || sub === 'crash') return ctx.commands.exec(`damage pileup ${args.join(' ')}`);
+  return sys ? runPileup(sys, args, ctx) : 'error: traffic not ready';
+}, PILEUP_DOC + ' · ' + FINALE_DOC, { feature: 'traffic' });
 registerAgentState('traffic', () => {
   if (!sys) return null;
   const s = sys.stats;

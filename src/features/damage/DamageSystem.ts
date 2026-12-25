@@ -11,6 +11,7 @@ import { DebrisPool } from './DebrisPool';
 import { Rubble } from './Rubble';
 import { GasTanks } from './GasTank';
 import { runDamageCommand } from './agent';
+import { PileFinale } from './PileFinale';
 import { mostlyLand, onStructure } from '../../fx/water/standing';
 import type { FeatureSystem } from '../../game/features';
 import type {
@@ -64,6 +65,8 @@ interface Queued {
   fx: number;
   /** the dying destructible whose secondary blast this is */
   from: Destructible | null;
+  /** FR-0033: whose secondary: 0 = none (a scheduled apply), 1 = a vehicle / trailer, 2 = anything else */
+  veh: number;
 }
 
 /** G09 physics sliders (optional, read at use time). TODO(G09): import its type once src/features/god-physics lands. */
@@ -131,6 +134,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   private targetsDone = false;
   private targetT = 0;
   private targetCache = new WeakMap<Destructible, WeaponTargetLike>();
+  /** FR-0033: the pile-up finale (a pile of wrecked cars ends in one fuel blast, then burns out quietly). */
+  readonly finale: PileFinale;
   private chainCount = 0;
   private chainT = -10;
   private chainPos = new THREE.Vector3();
@@ -160,10 +165,20 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       const pos = new THREE.Vector3();
       this.queue.push({
         active: false, due: 0, ax: 0, az: 0, pos, dir: new THREE.Vector3(), normal: new THREE.Vector3(), vel: new THREE.Vector3(),
-        input: { position: pos, radius: 1, impulse: 0, kind: 'explosion' }, fx: 0, from: null,
+        input: { position: pos, radius: 1, impulse: 0, kind: 'explosion' }, fx: 0, from: null, veh: 0,
       });
     }
     this.ring.fill(-1e9);
+    const origin = ctx.origin.offset;
+    this.finale = new PileFinale({
+      ctx,
+      get originX() {
+        return origin.x;
+      },
+      get originZ() {
+        return origin.z;
+      },
+    });
     this.debris = new DebrisPool(ctx);
     this.rubble = new Rubble(ctx, this.debris);
     this.tanks = new GasTanks(ctx, this);
@@ -261,6 +276,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   update(dt: number, alpha: number): void {
     this.clock += dt;
     if (this.queued > 0) this.runQueue();
+    this.finale.update(dt);
     this.debris.update(dt, alpha);
     this.rubble.update(dt);
     this.tanks.update(dt);
@@ -289,6 +305,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   dispose(): void {
     for (const off of this.offs) off();
     this.offs.length = 0;
+    this.finale.dispose();
     this.tanks.dispose();
     this.debris.dispose();
     this.rubble.dispose();
@@ -305,6 +322,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     h.listIdx = this.handles.length;
     this.handles.push(h);
     this.stats.registered++;
+    if ((spec.kind === 'vehicle' || spec.kind === 'trailer') && spec.pushBody) this.finale.add(h);
     return h;
   }
 
@@ -328,6 +346,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
   unregisterHandle(h: Destructible): void {
     if (!h.registered) return;
     h.registered = false;
+    if (h.spec.kind === 'vehicle' || h.spec.kind === 'trailer') this.finale.remove(h);
     this.hash.remove(h);
     for (const c of h.colliders) if (this.colliderMap.get(c) === h) this.colliderMap.delete(c);
     this.unlistDead(h);
@@ -746,7 +765,10 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     h.deadIdx = this.deadList.length;
     this.deadList.push(h);
     // silent (a wreck spawned already burnt): dead for hits / targets, restorable, but no death, event or blast
-    if (silent) return;
+    if (silent) {
+      h.spent = true; // FR-0033: a burnt-out wreck holds no fuel (no part of a pile-up finale)
+      return;
+    }
     this.stats.destroyed++;
     const spec = h.spec;
     h.syncCenter();
@@ -766,7 +788,8 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       } else this.chainCount++;
       this.chainT = this.clock;
     }
-    if (spec.explodes && spec.explodes.radius > 0) {
+    // FR-0033: in a pile-up that went up in its finale the cars die without a blast of their own
+    if (spec.explodes && spec.explodes.radius > 0 && !(spec.explodes.radius <= DAMAGE.finale.hushMax && this.finale.hushing && this.finale.hushed(h.ax, h.az, spec.kind === 'vehicle' || spec.kind === 'trailer'))) {
       const [a, b] = spec.explodes.delay ?? DAMAGE.explodeDelay;
       const frac = (takeSeeded() ? outcomeHash('explode', Math.round(h.ax), Math.round(h.ay), Math.round(h.az)) : hash32(h.id, this.seq, 0x5eed)) / 4294967296;
       const delay = Math.max(0, a + (b - a) * frac);
@@ -782,6 +805,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
         inp.legacyEvent = true;
         q.fx = 1;
         q.from = h;
+        q.veh = spec.kind === 'vehicle' || spec.kind === 'trailer' ? 1 : 2;
       }
     }
   }
@@ -790,6 +814,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     if (!h.registered) return;
     const wasDamaged = h._dead || h.hp !== h.spec.hp;
     h._dead = false;
+    h.spent = false;
     h.hp = h.spec.hp;
     if (h.partHp && h.spec.parts) for (let i = 0; i < h.partHp.length; i++) h.partHp[i] = h.spec.parts[i].hp;
     this.unlistDead(h);
@@ -835,6 +860,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     if (!near) {
       for (const q of this.queue) q.active = false;
       this.queued = 0;
+      this.finale.forget();
       this.debris.clear();
       this.rubble.clear();
     } else {
@@ -906,6 +932,7 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
     q.pos.copy(pos);
     q.fx = 0;
     q.from = null;
+    q.veh = 0;
     const inp = q.input;
     inp.position = q.pos;
     inp.source = undefined;
@@ -1012,7 +1039,10 @@ export class DamageSystem implements IDamage, HandleHost, FeatureSystem {
       q.due = Infinity;
       q.pos.set(q.ax - ox, q.pos.y, q.az - oz);
       try {
-        if (q.fx) this.blastNow(q.input, q.from);
+        // FR-0033: a secondary that was on its way when the pile-up finale began is part of the finale
+        if (q.veh && q.input.radius <= DAMAGE.finale.hushMax && this.finale.hushing && this.finale.hushed(q.ax, q.az, q.veh === 1)) {
+          /* swallowed */
+        } else if (q.fx) this.blastNow(q.input, q.from);
         else this.apply(q.input);
       } catch (err) {
         reportError('[damage] scheduled apply threw', err);

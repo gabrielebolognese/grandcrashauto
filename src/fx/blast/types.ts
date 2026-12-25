@@ -51,6 +51,9 @@ export interface BlastOpts {
   chunks?: boolean;
   /** Lingering crater fires (slicks on water). Default true. */
   fires?: boolean;
+  /** T6 hook (FR-0033): a huge blast's own small cook-off blasts 1–4 s later. Default true; the pile-up finale
+   *  passes false (it has to stay the scene's last explosion). */
+  cookoffs?: boolean;
   /** 'weapons.rocket' | 'damage.secondary' | 'agent' | 'spawn' | … */
   source?: string;
 }

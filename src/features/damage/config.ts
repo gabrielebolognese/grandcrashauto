@@ -27,6 +27,47 @@ export const DAMAGE = defineFeatureConfig('damage', {
   powerScale: 1,
   /** Secondary blast delay range (s, game time) of dying destructibles that explode. */
   explodeDelay: [0.15, 0.6] as [number, number],
+  /** FR-0033 · the pile-up finale (PileFinale.ts). */
+  finale: {
+    /** auto: a pile of `cars` wrecked cars with `minDead` burnt ones goes up once nothing new happened for `quiet` s
+     *  (at the latest `maxWait` s after it got that big). */
+    on: true,
+    cars: 20,
+    minDead: 2,
+    quiet: 5,
+    maxWait: 30,
+    /** a pile: cars within `radius` m of its densest car, members within `reach` m of their centre. */
+    radius: 32,
+    reach: 48,
+    /** a member is dead or under this share of its hp, slower than `slow` m/s, dead for less than `fresh` s. */
+    hurt: 0.92,
+    slow: 5,
+    fresh: 120,
+    /** s from the first chain blast to the fuel blast. */
+    chain: 1.8,
+    /** fireball (m) = (base + perCar × √cars) × size × ∛explosion power, at least `beat` × the biggest fireball of
+     *  the last `memory` s + 1, at most `max`; `metres` > 0 = exactly that (still ≥ 1.25 × the biggest). */
+    base: 10,
+    perCar: 1.6,
+    size: 1,
+    metres: 0,
+    beat: 1.5,
+    memory: 300,
+    max: 60,
+    /** from this fireball on it is a 'huge' blast (satellites, tall column, far shake). */
+    hugeFrom: 17,
+    /** damage reach = fireball × reachK (at least the pile, ≤ 60 m), Δv at the centre; the chain blasts' Δv. */
+    reachK: 2.2,
+    impulse: 15,
+    chainImpulse: 9,
+    /** afterwards: vehicles within the pile + `pad` m die without their own blast for `hush` s (everything else for
+     *  3 s); only blasts up to `hushMax` m reach are swallowed (a tanker still ruptures). */
+    hush: 60,
+    pad: 25,
+    hushMax: 20,
+    /** s the burning fuel pool lasts (0 = none). */
+    fire: 30,
+  },
   /** Push of free bodies (DEBRIS group + registered pushBody): Δv = impulse × falloff, capped; up-bias. */
   pushCap: 60,
   pushUpBias: 0.4,

@@ -347,7 +347,8 @@ export class BlastKit {
           reportError('[blast] blastTrees threw', err);
         }
       }
-      if (tc.cookoffs[1] > 0 && agl < cfg.groundMax * R) this.queueCookoffs(p, R, tc, style);
+      // T6 hook (FR-0033): `cookoffs: false` = no small blasts after this one (the pile-up finale stays the last)
+      if (o.cookoffs !== false && tc.cookoffs[1] > 0 && agl < cfg.groundMax * R) this.queueCookoffs(p, R, tc, style);
       if (camera) this.queueShake(p, tc);
       if ((tier === 'huge' || tier === 'nuke') && GLOBAL_UNIFORMS.uNight.value > 0.3) {
         const env = this.ctx.env as unknown as EnvFlash;
