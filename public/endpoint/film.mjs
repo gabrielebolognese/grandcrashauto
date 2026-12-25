@@ -117,6 +117,10 @@
  *                           tick exactly as recorded
  *                         Outputs like a take: MP4 + contact sheet per camera, .txt, .events.json (the take's events on
  *                         the new frames, their place in every new camera), the take's .wav / .sfx.wav copied.
+ * CUE SOUNDS (recorder v15, game endpoint v1269+; nothing to add to the command line): in the .wav every fire_start has an ignition
+ *   whoomph and every part_torn_off a metal tear ON its frame, mixed for the film camera. Those events carry "cue" in
+ *   events.json; audio.cueSync = this recorder's measurement of the finished .wav (events that stand alone: how many have
+ *   their sound within 2 frames; "off" lists the others and should be empty).
  * Last stdout line: one JSON object {"ok", "video", "events", "audio", "sfx", "sheet", "log", "cameras", "tape", "missing", "error", "took"}.
  * With --batch each shot prints its object (plus "take", "of", "name") when it is done; the last line is {"ok", "takes": [...]}.
  * Exit codes: 0 = every requested file written · 1 = setup / browser / game failure · 2 = --strict stopped the take ·
@@ -134,7 +138,7 @@ import { createGunzip, createGzip, inflateRawSync } from 'node:zlib';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RECORDER_VERSION = 14;
+const RECORDER_VERSION = 15;
 const args = process.argv.slice(2);
 /** Option readers over several argument lists: the first list that has the option wins. */
 const reader = (...lists) => ({
@@ -459,6 +463,62 @@ async function servedVersion() {
 /** The first endpoint version with events.json / .wav / --seed (older builds film as before, those files are missing). */
 const MIN_VERSION = 1213;
 const round3 = (v) => Math.round(v * 1000) / 1000;
+
+/**
+ * v15 (FR-0034): are the cue sounds where their events are? Measured in the finished .wav the way an editor's onset
+ * check does it: the loudness every 5 ms (RMS of the mono mix, smoothed over 3 hops), and around each cued event
+ * (`cue`: a fire start's whoomph, a torn part's metal tear) the steepest rise within ± 0.3 s. Only events ALONE in
+ * that window count (another event's sound would be measured instead). null = nothing rose there (< 2 % of the loudest hop).
+ */
+function cueSync(wav, events, fps) {
+  if (!wav || wav.length < 44 + 4800 || wav.toString('latin1', 0, 4) !== 'RIFF') return null;
+  const ch = wav.readUInt16LE(22) || 2, sr = wav.readUInt32LE(24) || 48000;
+  const pcm = new Int16Array(wav.buffer.slice(wav.byteOffset + 44, wav.byteOffset + 44 + Math.floor((wav.length - 44) / (2 * ch)) * 2 * ch));
+  const HOP = 0.005, hop = Math.round(sr * HOP), hops = Math.floor(pcm.length / ch / hop);
+  if (hops < 4) return null;
+  const raw = new Float64Array(hops);
+  for (let h = 0, o = 0; h < hops; h++) {
+    let sum = 0;
+    for (let i = 0; i < hop; i++) {
+      let m = 0;
+      for (let c = 0; c < ch; c++) m += pcm[o++];
+      m /= ch * 32768;
+      sum += m * m;
+    }
+    raw[h] = Math.sqrt(sum / hop);
+  }
+  const env = new Float64Array(hops);
+  let max = 0;
+  for (let h = 0; h < hops; h++) {
+    env[h] = ((h > 0 ? raw[h - 1] : 0) + raw[h] + (h + 1 < hops ? raw[h + 1] : 0)) / 3;
+    if (env[h] > max) max = env[h];
+  }
+  const onset = (t) => {
+    const i0 = Math.max(1, Math.floor((t - 0.3) / HOP)), i1 = Math.min(hops - 1, Math.floor((t + 0.3) / HOP));
+    let k = -1, best = 0;
+    for (let i = i0; i < i1; i++) {
+      const d = env[i] - env[i - 1];
+      if (d > best) {
+        best = d;
+        k = i;
+      }
+    }
+    return k < 0 || best < 0.02 * (max + 1e-9) ? null : k * HOP;
+  };
+  const tol = 2 / fps + HOP;
+  const cued = events.filter((e) => e.cue);
+  const alone = cued.filter((e) => !events.some((o) => o !== e && Math.abs(o.t - e.t) < 0.3));
+  const off = [];
+  let onFrame = 0, worst = 0;
+  for (const e of alone) {
+    const on = onset(e.t);
+    const d = on === null ? null : round3(on - e.t);
+    if (d !== null && Math.abs(d) <= tol) onFrame++;
+    else off.push({ frame: e.frame, t: e.t, type: e.type, cue: e.cue, offsetS: d });
+    if (d !== null) worst = Math.max(worst, Math.abs(d));
+  }
+  return { cued: cued.length, ignite: cued.filter((e) => e.cue === 'ignite').length, tear: cued.filter((e) => e.cue === 'tear').length, alone: alone.length, onFrame, toleranceS: round3(tol), worstS: round3(worst), off: off.slice(0, 12) };
+}
 const SLOTS = Number(process.env.SMOKE_SLOTS || 1);
 let lockPath = null;
 let lockedAt = 0;
@@ -2066,9 +2126,17 @@ function finishTake(t, c) {
       cameras: cams.length ? cameraList() : null,
       repeat,
       prerollEvents: logData.prerollEvents || [],
-      audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), carAlarms: audio.alarms ?? null, soundSync: flag('sound-sync') } : null,
+      audio: audio ? { file: basename(wavFile), sfx: basename(sfxFile), sampleRate: 48000, channels: 2, bits: 16, seconds: audio.seconds, peak: audio.peak, sfxPeak: audio.sfxPeak, music: flag('music'), voices: flag('voices'), alarms: flag('alarms'), carAlarms: audio.alarms ?? null, soundSync: flag('sound-sync'), cueSync: null } : null,
       pageErrors,
     };
+    // v15 (FR-0034): the cue sounds (fire start = whoomph, torn part = metal tear) measured in the finished .wav
+    if (audio) {
+      try {
+        doc.audio.cueSync = cueSync(Buffer.from(audio.wav, 'base64'), doc.events, fps);
+      } catch (e) {
+        note(`sound   cue check failed: ${e.message}`);
+      }
+    }
     writeFileSync(eventsFile, JSON.stringify(doc, null, 1) + '\n');
     written.events = eventsFile;
     const ev = doc.events;
@@ -2076,6 +2144,9 @@ function finishTake(t, c) {
       (doc.biggest ? `\n        biggest: ${doc.biggest.type} at frame ${doc.biggest.frame} (${doc.biggest.t} s), size ${doc.biggest.size}` : '') +
       (doc.targets.length ? `\n        bombs: ${doc.targets.map((b) => `${b.id} (${b.kind}) ${b.landed} of ${b.asked}${b.preroll ? `, ${b.preroll} before frame 0` : ''}`).join(' · ')}` : '') +
       (doc.flags.length ? `\n        FLAGS (never use): ${doc.flags.map((f) => `${f.kind} @ frame ${f.frame}: ${f.what}`).join(' · ')}` : '\n        flags: none'));
+    const cs = doc.audio?.cueSync;
+    if (cs && cs.cued) note(`        cue sounds: ${cs.ignite} whoomph (fire starts) · ${cs.tear} metal tear (torn parts) · ${cs.onFrame} of ${cs.alone} events that stand alone have their sound within ${Math.round(cs.toleranceS * 1000)} ms` +
+      (cs.off.length ? ` · off: ${cs.off.slice(0, 4).map((o) => `${o.type} at ${o.t} s (${o.offsetS === null ? 'no rise' : `${o.offsetS} s`})`).join(', ')}` : ''));
   }
   if (audio) {
     writeFileSync(wavFile, Buffer.from(audio.wav, 'base64'));
@@ -2259,6 +2330,8 @@ async function replayTake(t) {
       ...src, recorder: RECORDER_VERSION, replay: { file: basename(t.replay), of: basename(stem0), start, end: round3(tapeEnd), slow: sl ?? undefined, smooth: t.smooth || undefined, mixed: state?.mixed, recordedFps: src.fps, recordedSize: src.size, tape: info }, endpointVersion: page.version, url: page.url, quality, gpu, fps, size: `${t.W}x${t.H}`, width: t.W, height: t.H,
       seconds, frames: total, dry, events, cameras: camList, timing: { loop: 'replay', totalS: round3(took()), openS: round3(openS), shotS: round3(shotS), shot: d.timing }, pageErrors: pageErrors.slice(),
     };
+    // v15: the take's cue check was measured on the take's own times: gone when this render cuts or slows the sound
+    if (doc.audio && (start !== 0 || times)) doc.audio = { ...doc.audio, cueSync: null };
     writeFileSync(t.eventsFile, JSON.stringify(doc, null, 1) + '\n');
     written.events = t.eventsFile;
     note(`\nevents  ${t.eventsFile}\n        ${events.length} events of the take on the new frames · in frame: ${camList.map((c) => `${c.name} ${c.eventsInFrame}`).join(' · ')}`);

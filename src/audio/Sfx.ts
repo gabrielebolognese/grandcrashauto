@@ -716,6 +716,40 @@ export class Sfx {
   /** Z13: film sound leaves car alarms (every alarm() call) out unless the recorder asks for them (--alarms). */
   noAlarms = false;
 
+  // T2 hook (FR-0034): a film take's event cues: the ignition WHOOMPH of a `fire_start`, the metal TEAR of a
+  // `part_torn_off`. Both start on the event's own frame with their sharpest rise first (no suck-in, no travel delay)
+  // and carry to the film camera (ref 45 m). `size` = the event's size (m); level 0..1 = how alone it is (a pile-up
+  // lights ten fires a second: those get the body only, quieter, short and at a low priority: ≤ 0.5 s of a voice each,
+  // never stealing a boom's).
+  filmCue(kind: 'ignite' | 'tear', pos: Vec3Like, size: number, level: number): boolean {
+    const m = clamp(level, 0.12, 1);
+    const light = m < 0.6;
+    const v = this.voice('sfx', light ? 5 : 9, pos, { send: light ? 0.15 : 0.3, ref: 45, maxDist: 2500 });
+    if (!v) return false;
+    this.count(kind === 'ignite' ? 'filmIgnite' : 'filmTear');
+    const t = this.now + 0.003;
+    const d = this.farLp(v, this.sp.dist);
+    if (kind === 'ignite') {
+      const k = clamp((size - 2) / 6, 0, 1);
+      const a = (0.75 + 0.25 * k) * m;
+      // the flame front: a dark rush that opens bright and falls, on a sub thump; then the flames' hiss
+      this.noise(v, d, t, 'brown', 'lowpass', 1500 + 500 * k, 150, 0.7, a, 0.005, light ? 0.07 : 0.12 + 0.08 * k, light ? 0 : 0.02);
+      this.thump(v, d, t, a * 0.7, 96, 36, light ? 0.06 : 0.12 + 0.06 * k);
+      if (!light) this.noise(v, d, t + 0.012, 'white', 'highpass', 2400, 1600, 0.5, a * 0.13, 0.01, 0.12 + 0.1 * k);
+    } else {
+      const k = clamp((size - 1) / 4, 0, 1);
+      const a = (0.7 + 0.3 * k) * m;
+      // the crack of the mounts, the sheet ringing as it rips (stutter), a body thud
+      this.noise(v, d, t, 'white', 'bandpass', 3000 - 600 * k, 1100, 2.2, a, 0.001, light ? 0.04 : 0.045 + 0.03 * k);
+      this.thump(v, d, t, a * 0.55, 120 - 30 * k, 58, light ? 0.05 : 0.06 + 0.04 * k);
+      if (!light) {
+        this.partials(v, d, t, rnd(430, 620) * (1 - 0.3 * k), [1, 1.47, 2.09, 2.56, 3.9], [1, 0.7, 0.55, 0.4, 0.25], [0.2, 0.14, 0.11, 0.08, 0.05], a * 0.2);
+        this.grains(v, d, t + 0.03, 'white', 'bandpass', 2600, 3.2, [[0, a * 0.5, 0.016], [0.045, a * 0.42, 0.014], [0.085, a * 0.34, 0.014], [0.14, a * 0.24, 0.02], [0.2, a * 0.14, 0.03]]);
+      }
+    }
+    return true;
+  }
+
   vocal(pos: Vec3Like, kind: VocalKind, delay = 0, gainMul = 1): void {
     if (this.noVocals) return;
     const N = CONFIG.audio.npc;

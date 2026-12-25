@@ -2153,3 +2153,24 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - **Left**: the inset's picture still steps with the ticks (in slow motion it updates 30 × speed times a second) · sizes / colours
   / alpha of CPU particles step · one debris chunk near the camera was in a take frame and not in the replay (not chased) · cockpit
   on a car shows a lot of hood (eye 0, 1.05, 1.0).
+
+## FR-0034 · fire starts and torn parts heard on their frame (recorder v15)
+- **Why the review failed** ("sounds within 2 frames", instagramReels `pipeline/lib/crash/crash_review.py` `sound_sync`: RMS every
+  5 ms smoothed over 3 hops, steepest rise within ±0.3 s of an event that has no other event within 0.3 s, needs ≥ 2 % of the
+  loudest hop and ≤ 2 frames + 5 ms off): the pile-up's `fire_start`s are `wildfire.ignite` (sources `fleet.fire`,
+  `damage.secondary`, `vehicle.fuel`, `api`), voiced only by `cine/FireSounds.onIgnite` (≥ 6 cells, token bucket 1/s, suck-in
+  0.2–0.45 s before the whoomp, `d / 343` hardcoded: `--sound-sync` did not remove it); `traffic.carFire` has no sound at all.
+  `part_torn_off` = `partDetached` (`fleet:N`) → `Sfx.partDetached` at the default spatial ref 7 m / max 190 m: at a film camera
+  35–110 m away it is 5–20× quieter than the crash.
+- **Built**: `Sfx.filmCue(kind, pos, size, level)` + `Audio.filmCue` (T2 hooks, only while `this.film` records; IAudio
+  `filmCue?`), called by `FilmLog.cue()` from `add()` for every NEW `fire_start` / `engine_fire` (ignite) and `part_torn_off`
+  (tear): one voice per kind per engine frame (same-frame events share it), `level = 1 / (1 + 0.6 × heat)`, heat decays with
+  0.25 s (below 0.6 = light: body only, prio 5, ≤ 0.5 s of a voice; the pool cap is 22 at medium). Voice ref 45 m, maxDist
+  2500. Events get `cue`. `Audio` skips `cineFire.onIgnite` during a take (T2 hook).
+- **Recorder** `cueSync(wav, events, fps)` in film.mjs = the review's measure on the take's own wav → `audio.cueSync`
+  (`alone`, `onFrame`, `off[]`) + a "cue sounds:" line in the `.txt`; null in a cut / slowed replay. Ran it on the old
+  takes' wavs in node (40–130 ms per take).
+- **NOT heard, NOT filmed**: typecheck only (user rule). The levels (ignite 0.75–1, tear 0.7–1 before distance) are a guess
+  at what beats a crash crunch 0.15 s earlier; if `audio.cueSync.off` is not empty in the planner's next take, raise the
+  amps or the ref in `Sfx.filmCue`, or shorten the heat memory in `FilmLog.cue`.
+- The review's "alone" uses its cut's `destructive` events; mine uses every event of the take (stricter: fewer measured).

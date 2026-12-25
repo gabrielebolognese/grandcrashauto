@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1268 · 2026-12-25
+Endpoint version: 1269 · 2026-12-25
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -525,6 +525,9 @@ KEYS    …
 - `.wav` + `.sfx.wav` (v1213+): the game's own sound, 48 kHz 16-bit stereo, exactly as long as the video and
   sample-aligned (a sound triggered on frame N starts at N / fps s), rendered offline frame by frame. No music,
   UI sounds, voices or car alarms unless asked. `.sfx.wav` = one-shots only (no engine loops or ambience beds).
+  Recorder v15: every `fire_start` has an ignition whoomph and every `part_torn_off` a metal tear **on its own frame**,
+  mixed for the film camera; such events carry `"cue"`, and `audio.cueSync` in `events.json` is the recorder's own
+  measurement of the `.wav` (`off` should be `[]`). See "FR-0034 · Fire starts and torn parts are heard on their frame".
 - **Several cameras, one run** (recorder v9): a scene that names extra cameras (`cams add low freecam at … look …; cams add hood cam hood`)
   also gets `<name>-<cam>.mp4` and `<name>-<cam>.sheet.jpg` per camera, frame for frame in step with the main video; one
   `.events.json` (`cameras`, and each event's place in every frame: `where.cams.<cam>`), one `.wav`. The last line gains
@@ -6367,6 +6370,80 @@ director off; autoslowmo off; traffic density 0; cars off; day; weather clear; c
 Not filmed here: this was built and checked by reading the code and the type check only. Your next `--dry` rehearsal
 is the first picture of it; the numbers to look at are the `size` and `t` of the `pileup.finale` event and that no
 `explosion` follows it.
+
+### FR-0034 · Fire starts and torn parts are heard on their frame
+
+**In a take's `.wav`, every `fire_start` now has a short ignition whoomph and every `part_torn_off` a metal tear, and
+both start on the event's own frame.** Recorder v15, nothing to add to the command line.
+
+Why it failed before (the `1 car vs 10` take, 2026-12-22):
+
+- **Fire starts had no sound of their own.** The game only voiced a fire that caught in 6 cells or more at once, at most
+  one a second, and that sound began with 0.2 to 0.45 s of air being sucked in before the whoomph, plus the travel
+  time of the sound, which `--sound-sync` did not remove for it. A car fire in a pile-up, a fuel fire, a burning wreck
+  lighting the next one: silent, or late.
+- **A torn part was a clank mixed for a player sitting in the car**: at a film camera 35 to 110 m away it was 5 to 20
+  times quieter than the crash that tore it off, so the loudest rise near it was the crash, 0.15 to 0.3 s earlier.
+
+What a take does now:
+
+| Event in `events.json` | Its cue sound | Starts |
+|---|---|---|
+| `fire_start`, `engine_fire` | ignition **whoomph**: a dark rush that opens and falls on a low thump, then the hiss of the flames (about half a second, bigger fires longer) | on the event's frame + 3 ms |
+| `part_torn_off` | **metal tear**: the crack of the mounts, the sheet ringing as it rips, a thud (about 0.3 s, plane parts deeper than car parts) | on the event's frame + 3 ms |
+
+- The sharpest rise of each cue is its first 5 ms: an onset check finds it on the frame.
+- **Mixed for the film camera**, not for the driver: full level up to 45 m, half at about 95 m, a quarter at 190 m,
+  heard up to 2.5 km. Panned to where the event is in the picture.
+- **Never delayed**, with or without `--sound-sync` (like the crack of a blast). `soundT` = `t` is true for them.
+- Several events of one kind in the same frame share one cue. In a burst each next cue is quieter and shorter (a
+  50 car pile-up lights ten fires a second: full ones would drum over the blasts). An event that stands alone for a
+  second plays in full.
+- The game's own late fire whoomp is left out of takes (the cue replaces it). The roar and crackle of the fire that
+  follows is unchanged. Live play is unchanged: cues exist only while a take records sound.
+
+**In `events.json`:**
+
+- Each cued event has `"cue": "ignite"` or `"cue": "tear"`. No `cue` field = no cue sound for it: the take ran with
+  `--no-audio`, the event was more than 2.5 km from the camera, or the mix was full of louder sounds (22 at a time
+  at quality medium).
+- `audio.cueSync`: the recorder measures the finished `.wav` (loudness every 5 ms, the steepest rise within ±0.3 s of
+  the event, the same way an editor's onset check does it):
+
+```json
+"cueSync": { "cued": 37, "ignite": 36, "tear": 1, "alone": 6, "onFrame": 6, "toleranceS": 0.072, "worstS": 0.005,
+             "off": [ { "frame": 187, "t": 6.233, "type": "fire_start", "cue": "ignite", "offsetS": null } ] }
+```
+
+  `cued` = events with a cue · `alone` = those with no other event within 0.3 s (only these can be measured: a blast
+  in the same third of a second is louder than any cue) · `onFrame` = of these, the ones whose sound rises within 2
+  frames (+ 5 ms) · `off` = the others (`offsetS` in seconds, `null` = nothing rose there). `off` should be empty; the
+  `.txt` has the same in one line ("cue sounds: …"). A replay render that cuts or slows the sound has `cueSync: null`.
+
+**The command** for the 1 car and 10 car rounds of `runs/2026-12-22_2239_a-1-car-vs-10` (each shot's scene is its
+`crash-film/shot-N.scene.txt`; the game must be v1269 or newer, restart the dev server once so `--local` serves it):
+
+```
+node public/endpoint/film.mjs --local --vertical --fps 30 --quality medium --seconds 10 --preroll 17 --sound-sync --strict --no-open --scene-file runs/2026-12-22_2239_a-1-car-vs-10/crash-film/shot-2.scene.txt --out runs/2026-12-22_2239_a-1-car-vs-10/crash-film/shot-2.mp4
+```
+
+`shot-2` is the 1 car round (10 s), `shot-6` the 10 car round (`--seconds 18`); the other shots the same way, or all of
+them in one page load with `--out-dir <folder> --batch shot-2.scene.txt shot-6.scene.txt …`. Use the `--preroll` and
+`--seconds` your shot list has for each shot. Outputs as always: `.mp4`, `.wav`, `.sfx.wav`, `.events.json`.
+
+**What to check in the result:** in `shot-2.events.json` the `part_torn_off` and the `fire_start` each carry `cue`, and
+`audio.cueSync.off` is `[]`.
+
+**Filmable scene** (one car into a stalled truck, the part and the fire a second apart, camera 35 m away):
+
+```
+director off; autoslowmo off; traffic density 0; cars off; day; weather clear; car; teleport at -40 -1560 heading 183 exact; wait 5; brake 2; freecam at -16 -1630 up 5 look -1.5 -1688 up 2 fov 58; wait 2; fleet spawn sedan at 3.6 -1800; wait 1; fleet goto -64 -700 speed 30; spawn fleet.boxtruck at -5 -1660 yaw 90; wait 9
+```
+
+**Limits.** A cue does not make its event the loudest thing around: a blast within 0.3 s of a fire start still rises
+harder (such events are not `alone` and are not counted). `breakup`, `crash`, `explosion`, `collapse` have the game's
+own sounds and no cue; with `--sound-sync` those start on their frame too, without it they arrive after `dist / 343` s
+(`boomT`).
 
 ### G01 · God menu
 
@@ -17249,6 +17326,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1269 · 2026-12-25:** In a film take's .wav every fire_start now has an ignition whoomph and every part_torn_off a metal tear on its own frame, mixed for the film camera (recorder v15: events carry cue, audio.cueSync measures it). Film as before: node public/endpoint/film.mjs --local --vertical --sound-sync --scene-file <shot>.scene.txt, see FR-0034.
 
 - **v1268 · 2026-12-25:** A pile of 20+ wrecked cars now ends in one fuel blast, the biggest fireball of the scene, after a chain of growing blasts; then the pile burns out without more explosions. Try: pileup crash 50 (god menu: Chaos > Vehicles > 50 cars into a stalled truck), pileup finale now, pileup finale in 40; events.json cause pileup.finale.
 

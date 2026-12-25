@@ -850,6 +850,9 @@ export class Audio implements IAudio {
       if (this.live()) this.cineFire?.onWhirl(e);
     });
     ev.on('wildfire.ignite', (e) => {
+      // T2 hook (FR-0034): in a film take every fire start has its ignition cue on its own frame (filmCue); this
+      // whoomp (suck-in first, the front 0.2-0.45 s + d / 343 later) would be a second, late one
+      if (this.film && !this.film.finished) return;
       if (this.live() && this.state === 'driving') this.cineFire?.onIgnite(e);
     });
     // ── F11 · thin ice (T6 ask, T6-N05): booms / pings come through thinice/sound.ts (hook) while cineIce.active
@@ -1673,6 +1676,17 @@ export class Audio implements IAudio {
     }
     this.filmAlarms.played++;
     return true;
+  }
+
+  /**
+   * T2 hook (FR-0034): the sound of a film event on the event's own frame (the film log calls it once per logged
+   * `fire_start` / `part_torn_off`): an ignition whoomph / a metal tear. Nothing outside a recording take.
+   */
+  filmCue(kind: 'ignite' | 'tear', pos: { x: number; y: number; z: number }, size: number, level = 1): boolean {
+    const f = this.film;
+    if (!f || f.finished || !this.sfx || !this.ac) return false;
+    this.listener.update(this.ctx.engine.camera);
+    return this.sfx.filmCue(kind, pos, size, level);
   }
 
   filmAudioBegin(o: { fps: number; frames: number; skipFrames: number; holdFrames?: number; music?: boolean; voices?: boolean; alarms?: boolean; ui?: boolean; sync?: boolean }): string {

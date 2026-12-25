@@ -963,6 +963,12 @@ export interface IAudio extends GameSystem {
    * `--alarms`. Feature synths that voice a car alarm themselves skip just the sound when it says false.
    */
   carAlarmSound?(): boolean;
+  /**
+   * FR-0034 (T2): the sound of a film event ON its frame, only while a take records sound: `ignite` = the whoomph of
+   * a fire start, `tear` = metal ripping off. `size` = the event's size (m), `level` 0..1 (default 1) = quieter when
+   * many of that kind come at once. False = not voiced (no take, the voice cap, out of earshot).
+   */
+  filmCue?(kind: 'ignite' | 'tear', pos: { x: number; y: number; z: number }, size: number, level?: number): boolean;
   /** Z13: the bakes the mix needs are in (start the scene). */
   filmAudioReady?(): boolean;
   /** Z13: recording film sound now. */

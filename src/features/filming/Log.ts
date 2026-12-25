@@ -49,8 +49,15 @@ export interface FilmEvent {
   N?: number;
   round?: number;
   merged?: boolean;
+  /**
+   * FR-0034: the event's own cue sound starts in the take's WAV on this very frame: `ignite` = an ignition whoomph
+   * (fire_start, engine_fire), `tear` = a metal tear (part_torn_off). Absent = no cue (no sound recorded, out of earshot).
+   */
+  cue?: FilmCue;
   detail?: Record<string, unknown>;
 }
+
+export type FilmCue = 'ignite' | 'tear';
 
 export interface FilmFlag {
   frame: number;
@@ -122,6 +129,11 @@ export class FilmLog {
   private prefixN = new Map<string, number>();
   private typeN = new Map<string, number>();
   private flagKey = new Map<string, number>();
+  /** FR-0034: the engine frame of the last cue of each kind, and whether it was voiced (events of one frame share it). */
+  private cueStep: Record<FilmCue, number> = { ignite: -9, tear: -9 };
+  private cueOk: Record<FilmCue, boolean> = { ignite: false, tear: false };
+  /** FR-0034: cues of that kind in the last quarter second or so (decays): the busier, the quieter the next one. */
+  private cueHeat: Record<FilmCue, number> = { ignite: 0, tear: 0 };
 
   /** The bombs command's round whose target `pos` (LOCAL) is on. */
   private runAt(pos: THREE.Vector3): BombRun | null {
@@ -249,6 +261,9 @@ export class FilmLog {
     this.prefixN.clear();
     this.typeN.clear();
     this.flagKey.clear();
+    this.cueStep.ignite = this.cueStep.tear = -9;
+    this.cueOk.ignite = this.cueOk.tear = false;
+    this.cueHeat.ignite = this.cueHeat.tear = 0;
     this.markStep = -1;
     this.bombs.clear(); // their subjects are gone too
   }
@@ -363,7 +378,28 @@ export class FilmLog {
     const p: Pending = { step, gameT: this.ctx.engine.time, local: pos.clone(), out: e };
     if (o.bomb) p.bomb = true;
     this.unproj.push(p);
+    this.cue(e, pos);
     return e;
+  }
+
+  /**
+   * FR-0034: a fire start / a torn part is HEARD on its frame: one whoomph / one metal tear per kind and frame (events
+   * of the same frame share it). One that stands alone plays in full; in a burst each next one is quieter and shorter
+   * (a pile-up lights ten fires a second: full ones would be a drum roll over the blasts).
+   */
+  private cue(e: FilmEvent, pos: THREE.Vector3): void {
+    const kind: FilmCue | null = e.type === 'fire_start' || e.type === 'engine_fire' ? 'ignite' : e.type === 'part_torn_off' ? 'tear' : null;
+    if (!kind) return;
+    const step = this.ctx.engine.frame;
+    const last = this.cueStep[kind];
+    if (last !== step) {
+      // a quarter second of memory: 0.3 s after one cue the next is full again, ten a second settle near a third
+      const heat = this.cueHeat[kind] * Math.exp(-Math.max(0, step - last) / (0.25 * this.fps));
+      this.cueStep[kind] = step;
+      this.cueHeat[kind] = heat + 1;
+      this.cueOk[kind] = this.ctx.audio.filmCue?.(kind, pos, e.size, 1 / (1 + 0.6 * heat)) ?? false;
+    }
+    if (this.cueOk[kind]) e.cue = kind;
   }
 
   /** FR-0018: bomb `run.landed` of `run.N` exploded at `pos` (LOCAL): one event, on the target it was dropped on. */

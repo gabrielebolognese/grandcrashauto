@@ -397,7 +397,8 @@ camera's picture-in-picture inset, the replay does not.
  "flags": [ { "frame": 230, "t": 7.667, "kind": "aircraft_structure", "what": "aircraft crashed into a building", "where": { "…": "…" } } ],
  "counts": { "engine_explode": 2 },
  "prerollEvents": [],
- "audio": { "file": "x.wav", "sfx": "x.sfx.wav", "sampleRate": 48000, "channels": 2, "bits": 16, "seconds": 15, "peak": 0.84, "sfxPeak": 0.99, "music": false, "voices": false, "alarms": false, "carAlarms": { "played": 0, "leftOut": 6 }, "soundSync": true },
+ "audio": { "file": "x.wav", "sfx": "x.sfx.wav", "sampleRate": 48000, "channels": 2, "bits": 16, "seconds": 15, "peak": 0.84, "sfxPeak": 0.99, "music": false, "voices": false, "alarms": false, "carAlarms": { "played": 0, "leftOut": 6 }, "soundSync": true,
+            "cueSync": { "cued": 3, "ignite": 2, "tear": 1, "alone": 2, "onFrame": 2, "toleranceS": 0.072, "worstS": 0.005, "off": [] } },
  "pageErrors": []
 }
 ```
@@ -429,6 +430,9 @@ Event fields:
   `what` for lightning failures: "right wing tip off", "fuselage split"…).
 - `soundT`: when its first sound starts in the WAV (= `t`: the game's crack / cinematic layer is immediate);
   `boomT`: when the main boom arrives (`t + dist / 343`; = `t` with `--sound-sync`).
+- `cue` (recorder v15): `"ignite"` on a `fire_start` / `engine_fire`, `"tear"` on a `part_torn_off` = the event has
+  its own cue sound in the WAV, starting on this frame (§4). Absent = no cue for it (`--no-audio`, further than
+  2.5 km from the camera, or the mix was full of louder sounds).
 
 `subjects[]`: `state` (`intact` · `damaged` · `burning` · `broken up` · `destroyed`), `partsLost`, `hits`,
 `destroyedFrame` (null = it survived the take), `brokenUpFrame` (first split / tail or fuselage lost), `firstFrame`. `biggest` = the largest in-frame event (ties: the busiest
@@ -460,6 +464,19 @@ Flags in the preroll also count. The game cannot see real-world text or brands (
   shredder's overload beeps, stuck car horns.
 - **Distance delay:** like the game, sound travels at 343 m/s (a bolt 700 m away thunders 2 s later); close blasts
   also have an immediate crack. `--sound-sync` removes the delay for the take: everything lands on its frame.
+- **Cue sounds (v15, FR-0034): every `fire_start` has an ignition whoomph and every `part_torn_off` a metal tear, on
+  the event's own frame** (+ 3 ms), with or without `--sound-sync`. Their first 5 ms are their steepest rise, and they
+  are mixed for the film camera (full level up to 45 m, half at 95 m, a quarter at 190 m), not for the driver: before,
+  a torn part 80 m from the camera was 10 times quieter than the crash that tore it off, and most fire starts had no
+  sound at all (the game's own fire whoomp came 0.2–0.45 s late and only for big fires; takes leave it out now).
+  Events of one kind in the same frame share one cue; in a burst (a pile-up lights ten fires a second) each next one
+  is quieter and shorter, one that stands alone plays in full. Only in takes: live play is unchanged.
+- **`audio.cueSync`** = the recorder's own measurement of the finished `.wav` (loudness every 5 ms, the steepest rise
+  within ±0.3 s of the event, as an editor's onset check does it): `cued` events with a cue (`ignite` / `tear` of
+  them) · `alone` = those with no other event within 0.3 s (only these can be measured: a blast in the same third of
+  a second rises harder than any cue) · `onFrame` = of these, the ones whose sound rises within 2 frames + 5 ms
+  (`toleranceS`) · `worstS` · `off` = the others (`offsetS`, `null` = nothing rose). **`off` should be `[]`**; the
+  `.txt` says the same in its "cue sounds:" line. `null` in a replay render that cuts or slows the sound.
 - `.sfx.wav`: one-shots only = the sfx bus (post volume) + feature synths (weapons, whistles), through their own
   limiter: no engine loops, no ambience beds (feature synths that hum, e.g. a weather bed, can still be in it).
 - Written for `--dry` too (cheap: rendering 15 s of audio takes ~1 s of the take).
