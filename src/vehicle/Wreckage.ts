@@ -128,9 +128,10 @@ export class Wreckage {
     return true;
   }
 
-  /** Rupture the tank: leak for `leakTime` s (again = refill the timer). */
-  startLeak(): void {
+  /** Rupture the tank: leak for `leakTime` s (again = refill the timer). `forced` = asked for (`wreck leak`): also with `fuel leaks off`. */
+  startLeak(forced = false): void {
     if (this.host.exploded) return;
+    if (!forced && !this.fuel.leaks) return; // FR-0032
     const fresh = this.leakT <= 0;
     this.leakT = CONFIG.vehicle.damage2.leakTime;
     if (!fresh && this.chain) return;
@@ -185,6 +186,7 @@ export class Wreckage {
     if (!this.host.tankPoint(_g)) return;
     const gy = this.host.tankGround();
     if (Number.isFinite(gy)) this.fuel.drop(this.chain, _g.x, gy, _g.z);
+    else this.fuel.lift(this.chain); // FR-0032: airborne = no segment across the jump
     // drips
     this.dripT -= dt;
     if (this.dripT <= 0) {

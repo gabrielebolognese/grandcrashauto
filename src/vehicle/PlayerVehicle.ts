@@ -2725,7 +2725,7 @@ export class PlayerVehicle implements IPlayerVehicle, DamageHost, StuntHost, Pan
         this.wreckage.stopLeak();
         return 'leak stopped';
       }
-      this.wreckage.startLeak();
+      this.wreckage.startLeak(true);
       return `leaking fuel for ${Math.round(this.wreckage.leakT)} s: a trail every ${CONFIG.vehicle.fuel.spacing} m (wreck ignite lights its far end)`;
     }
     if (sub === 'ignite' || sub === 'light') {

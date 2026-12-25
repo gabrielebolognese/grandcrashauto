@@ -15,6 +15,9 @@ import { sfxWhoomph } from './sfx';
  * the flame outruns it; when the front reaches the tank of the vehicle still drawing the chain, its `caught` callback
  * runs (the player car explodes). Burning segments glow and flicker in the shader, every 4th one lights an fx fuel
  * fire (+ D05 `ctx.fire.ignite` when it exists) and a D01 'fire' hit, then they char into a scorch line.
+ * FR-0032: a line lies ON the ground, always. `drop()` wants the ground height under the leak; a leaker in the air
+ * calls `lift()` (no segment up to it, none across the jump), and a step steeper than 45° between two drops is a gap
+ * too. Before that, cars thrown up by a pile-up drew their trail through the air: dark ribbons standing over the wreck.
  * Floating origin: the mesh is `noOriginShift`; the LOCAL segment data and instance matrices are shifted here.
  */
 
@@ -43,7 +46,12 @@ interface Chain {
   tank: (() => THREE.Vector3 | null) | null;
   /** Width multiplier of its segments (a ruptured tanker draws a river). */
   widthK: number;
+  /** FR-0032: the source left the ground since its last drop: the next drop starts a new piece. */
+  air: boolean;
 }
+
+/** FR-0032: (rise / run)² above which two drops are not joined (45°: a ledge, a ramp end, a wreck's roof). */
+const STEEP2 = 1;
 
 const byCtx = new WeakMap<GameContext, FuelTrail>();
 
@@ -86,6 +94,8 @@ export class FuelTrail {
   private src = new Float32Array(8 * 4);
   private nSrc = 0;
   private inited = false;
+  /** FR-0032 `fuel leaks off`: crashes and blasts rupture no tank (session only; `wreck leak` still works). */
+  leaks = true;
 
   private constructor(private ctx: GameContext) {
     const geo = new THREE.PlaneGeometry(1, 1, 1, 1).rotateX(-Math.PI / 2);
@@ -140,7 +150,7 @@ export class FuelTrail {
   /** A source starts leaking: a new chain. `caught` runs once when the flame reaches `tank()` (≤ catchR m). */
   begin(caught: (() => void) | null, tank: (() => THREE.Vector3 | null) | null, widthK = 1): number {
     const id = this.nextChain++;
-    this.chains.set(id, { id, front: Infinity, headS: 0, last: new THREE.Vector3(), hasLast: false, active: true, caught, tank, widthK });
+    this.chains.set(id, { id, front: Infinity, headS: 0, last: new THREE.Vector3(), hasLast: false, active: true, caught, tank, widthK, air: false });
     return id;
   }
 
@@ -154,8 +164,28 @@ export class FuelTrail {
   }
 
   /**
-   * The leak at LOCAL point (x, y = ground height, z): drops a segment from the last drop once it is `spacing` m away
-   * (a gap > 4 m, a jump or teleport, starts a new piece of the chain without a segment across it).
+   * The source is `spacing` m (XZ) from its last drop, or has none yet: a drop now would do something. Ask before a
+   * ground probe so a leaker pays for one per segment, not per frame.
+   */
+  due(id: number, x: number, z: number): boolean {
+    const c = this.chains.get(id);
+    if (!c) return false;
+    if (!c.hasLast) return true;
+    const dx = x - c.last.x, dz = z - c.last.z;
+    const sp = CONFIG.vehicle.fuel.spacing;
+    return dx * dx + dz * dz >= sp * sp;
+  }
+
+  /** FR-0032: the source is in the air (thrown, tumbling, on top of a pile): its next drop starts a new piece. */
+  lift(id: number): void {
+    const c = this.chains.get(id);
+    if (c) c.air = true;
+  }
+
+  /**
+   * The leak at LOCAL point (x, y = GROUND height under it, z): drops a segment from the last drop once it is
+   * `spacing` m away. A jump (`lift()`), a gap > `gap` m (teleport) or a step steeper than 45° starts a new piece of
+   * the chain without a segment across it. Never pass the height of a body that may be in the air.
    */
   drop(id: number, x: number, y: number, z: number): void {
     const c = this.chains.get(id);
@@ -164,16 +194,18 @@ export class FuelTrail {
     if (!c.hasLast) {
       c.last.set(x, y, z);
       c.hasLast = true;
+      c.air = false;
       return;
     }
     const dx = x - c.last.x, dy = y - c.last.y, dz = z - c.last.z;
     const d2 = dx * dx + dz * dz;
     if (d2 < F.spacing * F.spacing) return;
     const d = Math.sqrt(d2 + dy * dy);
-    if (d > F.gap) {
-      // jumped / teleported: no segment across the gap, the chain continues from here
+    if (c.air || d > F.gap || dy * dy > d2 * STEEP2) {
+      // jumped / teleported / fell off a ledge: no segment across the gap, the chain continues from here
       c.last.set(x, y, z);
       c.headS += d;
+      c.air = false;
       return;
     }
     const i = this.head;
@@ -417,6 +449,40 @@ export class FuelTrail {
     for (const c of this.chains.values()) (c.last.x -= dx), (c.last.z -= dz);
     this.mesh.instanceMatrix.needsUpdate = true;
     this.aFuel.needsUpdate = true;
+  }
+
+  /** Chains alive (leaking sources + lines not yet evaporated). */
+  get chainCount(): number {
+    return this.chains.size;
+  }
+
+  /**
+   * FR-0032 `fuel clear`: every line gone now (wet, burning, burnt). Sources still leaking keep their chain and start
+   * a fresh, unlit line at their next drop. Flames already lit burn out by themselves. Returns the segments removed.
+   */
+  wipe(): number {
+    let n = 0;
+    for (let i = 0; i < this.used; i++) {
+      if (this.chainOf[i] >= 0) n++;
+      this.chainOf[i] = -1;
+      this.burnAt[i] = WET;
+      this.lit[i] = 0;
+    }
+    this.used = this.head = this.litCount = 0;
+    this.nSrc = 0;
+    this.mesh.count = 0;
+    this.mesh.visible = false;
+    for (const [id, c] of this.chains) {
+      if (!c.active) {
+        this.chains.delete(id);
+        continue;
+      }
+      c.front = Infinity;
+      c.headS = 0;
+      c.hasLast = false;
+      c.air = false;
+    }
+    return n;
   }
 
   /** Everything gone (not used by reset: trails stay on the road and evaporate). */

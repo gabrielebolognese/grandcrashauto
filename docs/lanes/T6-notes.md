@@ -1824,3 +1824,18 @@ Keep it short and current: what exists and where, gotchas, decisions, follow-ups
 - Checked: typecheck, a Node check of the streams (extra draws and longer loading change nothing after a sync). NOT filmed: no 10 fps / 30 fps pair
   was compared. First real pair with `--like` tells. Suspects if it says `different`: features with own ms budgets (towns, airports, biomes stream
   by performance.now), roads that load late, clocks a feature counts itself since boot (trains, cranes, signals follow uTime = aligned).
+
+## IN-my2r0bzj45 / FR-0032 (dark streaks standing over a pile-up, 2026-12-25)
+- The streaks = V05 fuel lines drawn in the AIR. `FleetDamage.update` dropped `FuelTrail` segments at `v.position.y` whenever the car was
+  upright (never checked the ground): a leaking car thrown over the pile drew ribbons up from the road, pinwheels where it tumbled (drops joined
+  across < 12 m), every 4th burning segment lit an fx fuel fire up there. Seen in the channel's shots 15–17 (crops at full resolution).
+- Rule now: a fuel line lies on the ground. `FuelTrail.drop(id, x, GROUND y, z)`; `lift(id)` = the source is in the air (next drop starts a new
+  piece, no segment across); `due(id, x, z)` = ask before a ground probe; a step steeper than 45° between two drops is a gap (`STEEP2`).
+  Fleet: one ray down from the tank point against G.WORLD only (`FLEET.leakDrop` 1.4 m of air), only when `due`. Player (`Wreckage.frame`):
+  wheel contacts as before + `lift` while airborne. A new dropper must do the same.
+- `fuel leaks off|on` (`FuelTrail.leaks`, session only: `FleetDamage.leak` and `Wreckage.startLeak(forced)` gate on it; a tanker still ignites),
+  `fuel clear` (`wipe()`: segments gone, leaking chains restart unlit), `fuel` stats, state `vehicle.fuel`, god items `vehicle.fuel.leaks / .clear`
+  (all in `src/vehicle/damage2.ts`).
+- The long thin dark line along the lane in the same shots is the real fuel line on the road burning to its scorch line: by design, `fuel leaks off` removes it.
+- Not seen on screen (build rule): diagnosis from the channel's takes, typecheck and code reading only. Player wheel rays can touch another car's
+  roof (line at roof height while driving over wrecks): not handled, rare.

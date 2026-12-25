@@ -44,6 +44,9 @@ export const FLEET = defineFeatureConfig('fleet', {
   hingeSim: 16,
   /** V05 fuel: rear-half damage points that rupture a fleet tank (≥, and ≥ the scaled leakDp); a tanker at this many dp. */
   leakMin: 25,
+  /** FR-0032: m of air under the body within which a leak still reaches the road (the line is drawn on the ground
+   *  below); higher than that (thrown, on top of a pile) it draws nothing. */
+  leakDrop: 1.4,
   tankerRupture: 120,
   /** V05: one hit of this many dp (× hp / 120) tears a car in two: the rear slice tumbles away on its own body. */
   splitDp: 150,

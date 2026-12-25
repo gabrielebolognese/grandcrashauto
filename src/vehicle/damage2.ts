@@ -1,5 +1,6 @@
 import type { GameContext } from '../game/contracts';
-import { registerAgentState, registerCodex, registerGodItem } from '../game/registry';
+import { registerAgentCommand, registerAgentState, registerCodex, registerGodItem } from '../game/registry';
+import { FuelTrail } from './FuelTrail';
 
 /**
  * Damage 2.0 (T6 · V05) registrations: Codex, god-menu buttons, agent state. The model itself lives in Damage.ts
@@ -116,7 +117,7 @@ registerCodex({
   id: 'vehicle.fuse',
   title: 'The fuse chase',
   pitch:
-    'A ruptured tank draws a glossy fuel line on the road. One spark lights it (your own scraping bumper, a sparking rim, a shot, a blast, turbo flames) and the flame races along it at 12 m/s in both directions, chasing the car that drew it. Drive faster than the fire or blow up.',
+    'A ruptured tank draws a glossy fuel line on the road. One spark lights it (your own scraping bumper, a sparking rim, a shot, a blast, turbo flames) and the flame races along it at 12 m/s in both directions, chasing the car that drew it. Drive faster than the fire or blow up. The line lies on the road only: a car in the air draws nothing. For a pile-up without burning lines: Chaos → Vehicles → Crashes rupture fuel tanks (off), or Wipe fuel lines.',
   category: 'Destruction',
   feature: 'vehicle',
   controls: {
@@ -138,4 +139,68 @@ registerAgentState('vehicle.damage', (ctx) => {
     leaking: Math.round(s.leaking ?? 0),
     split: !!s.split,
   };
+});
+
+// ─────────────────────────────── FR-0032: the fuel lines themselves ───────────────────────────────
+const DOC_FUEL =
+  'fuel [stats] | fuel clear | fuel leaks on|off: the fuel lines leaking cars draw on the road. `clear` removes every line now ' +
+  '(wet, burning, burnt). `leaks off` = crashes and blasts rupture no tank, so a pile-up leaves no line and no flame racing along one ' +
+  '(session only; `wreck leak` still works; a ruptured tanker still burns).';
+
+function fuelStats(ctx: GameContext): { segments: number; burning: number; chains: number; leaks: boolean } {
+  const f = FuelTrail.of(ctx);
+  return { segments: f.segments, burning: f.burning, chains: f.chainCount, leaks: f.leaks };
+}
+
+function fuelCommand(args: string[], _raw: string, ctx: GameContext): string {
+  const f = FuelTrail.of(ctx);
+  const sub = (args[0] ?? 'stats').toLowerCase();
+  if (sub === 'stats') return JSON.stringify(fuelStats(ctx));
+  if (sub === 'clear' || sub === 'wipe') {
+    const n = f.wipe();
+    return n ? `${n} fuel line segment${n === 1 ? '' : 's'} wiped (wet, burning and burnt)` : 'no fuel lines';
+  }
+  if (sub === 'leaks' || sub === 'leak') {
+    const w = (args[1] ?? '').toLowerCase();
+    if (w === 'on' || w === 'off') f.leaks = w === 'on';
+    else if (w) return 'error: fuel leaks on|off';
+    return f.leaks
+      ? 'fuel leaks on: rear hits and blasts rupture tanks, the cars draw fuel lines'
+      : 'fuel leaks off: no crash or blast ruptures a tank (lines already on the road stay: fuel clear)';
+  }
+  return 'error: fuel stats | fuel clear | fuel leaks on|off';
+}
+
+registerAgentCommand('fuel', fuelCommand, DOC_FUEL, { feature: 'vehicle' });
+registerAgentState('vehicle.fuel', fuelStats);
+
+registerGodItem({
+  id: 'vehicle.fuel.leaks',
+  tab: 'chaos',
+  section: 'Vehicles',
+  label: 'Crashes rupture fuel tanks',
+  icon: '⛽',
+  feature: 'vehicle',
+  kind: 'toggle',
+  get: () => (live ? FuelTrail.of(live).leaks : true),
+  set: (v) => {
+    if (live) FuelTrail.of(live).leaks = !!v;
+  },
+  command: 'fuel leaks off',
+});
+
+registerGodItem({
+  id: 'vehicle.fuel.clear',
+  tab: 'chaos',
+  section: 'Vehicles',
+  label: 'Wipe fuel lines',
+  icon: '🧽',
+  feature: 'vehicle',
+  kind: 'button',
+  onPress: () => {
+    if (!live) return;
+    const n = FuelTrail.of(live).wipe();
+    live.events.emit('toast', { text: n ? '🧽 Fuel lines wiped' : '🧽 No fuel lines', ms: 1400 });
+  },
+  command: 'fuel clear',
 });

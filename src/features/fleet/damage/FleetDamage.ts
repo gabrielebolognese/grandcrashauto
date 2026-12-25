@@ -3,6 +3,7 @@ import { CONFIG } from '../../../config';
 import type { GameContext } from '../../../game/contracts';
 import type { DamageHit } from '../../damage/types';
 import { FuelTrail } from '../../../vehicle/FuelTrail';
+import { G, groups } from '../../../core/Physics';
 import { FLEET } from '../config';
 import { LIGHT, PART } from '../types';
 import { F_NOWHEELS, F_PART } from '../render/FleetRenderer';
@@ -32,6 +33,9 @@ const HINGED: readonly number[] = [PART.hood, PART.trunk, PART.doorL, PART.doorR
 const DEG = Math.PI / 180;
 const AX_Y = new THREE.Vector3(0, 1, 0);
 const AX_X = new THREE.Vector3(1, 0, 0);
+const DOWN = new THREE.Vector3(0, -1, 0);
+/** FR-0032: the leak's ground probe sees the static world only (roads, terrain, decks), never another vehicle. */
+const G_GROUND = groups(G.ALL, G.WORLD);
 
 interface Hinge {
   part: number;
@@ -282,12 +286,17 @@ export class FleetDamage {
   /** Rupture the tank (a tanker also burns). */
   leak(v: FleetVehicle, tanker = false): void {
     if (!v.alive || v.dead) return;
+    const fuel = FuelTrail.of(this.ctx);
+    if (!fuel.leaks) {
+      // FR-0032 `fuel leaks off`: no line on the road; a ruptured tanker still burns
+      if (tanker && !this.host.burning(v)) this.host.ignite(v);
+      return;
+    }
     const st = this.state(v);
     if (!st) return;
     const fresh = st.leakT <= 0;
     st.leakT = CONFIG.vehicle.damage2.leakTime * (tanker ? 1 : 0.5);
     if (!fresh && st.chain) return;
-    const fuel = FuelTrail.of(this.ctx);
     st.chain = fuel.begin(
       () => {
         if (v.alive && !v.dead) v.explode();
@@ -483,12 +492,20 @@ export class FleetDamage {
           this.drop(st);
           continue;
         }
-        // drop under the tank while upright on the ground
+        // drop under the tank while upright on the ground. FR-0032: "on the ground" = the static world within
+        // `leakDrop` m under the tank, and the line goes down THERE: a car thrown into the air (or resting on a pile)
+        // used to draw its trail at its own height, dark ribbons standing over the wreck.
         const upY = 1 - 2 * (v.quaternion.x * v.quaternion.x + v.quaternion.z * v.quaternion.z);
-        if (upY > 0.7 && !v.frozen) {
+        if (v.frozen) {
+          /* parked for the budget: nothing moves */
+        } else if (upY > 0.7) {
           this.tankPoint(v, _tank);
-          fuel.drop(st.chain, _tank.x, v.position.y, _tank.z);
-        }
+          if (fuel.due(st.chain, _tank.x, _tank.z)) {
+            const hit = this.ctx.physics.raycast(_tank, DOWN, 0.35 * v.scale + FLEET.leakDrop, G_GROUND);
+            if (hit) fuel.drop(st.chain, _tank.x, _tank.y - hit.toi, _tank.z);
+            else fuel.lift(st.chain);
+          }
+        } else fuel.lift(st.chain);
         // a burning leaker lights its own trail a moment later
         if (this.host.burning(v)) {
           st.burnT += dt;

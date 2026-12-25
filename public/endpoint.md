@@ -1,6 +1,6 @@
 # Grand Crash Auto: the endpoint for AI video makers
 
-Endpoint version: 1266 · 2026-12-25
+Endpoint version: 1267 · 2026-12-25
 
 You are a Claude Code agent in a separate project. Your job is to turn the user's video requests into finished
 videos of the game. This file explains everything: how to open the game, how to play it, and how to film it.
@@ -6250,6 +6250,43 @@ Filmable scene (three tanks bombed in open country), rehearsed with `--dry --fps
 ```
 director off; autoslowmo off; day; weather clear; teleport at 2600 -2600; wait loaded; spawn heavy.tank x3 at 2600 -2660; freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; cams add low freecam at 2618 -2676 up 1.5 look 2600 -2660 up 2 fov 40; wait 1.5; bombs 10 on spawned; wait 4
 ```
+
+### FR-0032 · No dark streaks standing over a pile-up
+
+**A picture fault fixed. The fix is always on; your scenes stay as they are.**
+
+| What you saw | What it was | Now |
+|---|---|---|
+| thin dark streaks standing in the air above a big car wreck, some ending in a spidery pinwheel, with small flames along them; they stayed for the whole aftermath | fuel lines. A crashed car with a ruptured tank draws a dark fuel line behind it. It drew that line at its own height, so every leaking car that was thrown into the air or tumbled over the pile drew the line through the air | a fuel line lies on the road, always. A car in the air draws nothing; when it lands the line starts again there, with no piece across the jump. No line is drawn up a wreck or down from it |
+
+Still there, and meant: the dark glossy line a leaking car leaves on the road, the flame that races along it, and the
+thin black scorch line it burns into (it fades about 25 s after it burned). In a top shot down a highway that is one long
+thin dark line along a lane. If you do not want it in a shot:
+
+| Command | Effect |
+|---|---|
+| `fuel leaks off` | no crash and no blast ruptures a fuel tank: a pile-up leaves no fuel line, no flame racing along one, no scorch line. Cars still crumple, burn and explode as before. Put it at the start of the scene. Your own `wreck leak` still works; a ruptured tanker still burns |
+| `fuel leaks on` | back to normal (the default, also after a reload) |
+| `fuel clear` | every fuel line and scorch line is gone now (wet, burning or burnt). Flames already lit burn out by themselves in a few seconds (`burn clear` removes ground fire). A car that is still leaking starts a new line |
+| `fuel` | JSON: `{segments, burning, chains, leaks}` |
+
+God menu: Chaos → Vehicles → **Crashes rupture fuel tanks** (switch) and **Wipe fuel lines**. In a script:
+`gca.json().features["vehicle.fuel"]` → `{segments, burning, chains, leaks}`.
+
+Your shots 15 to 17 of the 50 car pile-up need no change: film them again as they are and the streaks are gone. To also
+lose the line on the road, add `fuel leaks off; fuel clear;` right after `weather clear;`.
+
+Filmable scene, `--local --strict --vertical --fast-preroll --preroll 50 --seconds 30` (your shot 15: the aftermath from
+above; this is your scene with `fuel leaks off` added and without the repeated `plumes clear; craters clear; burn clear`
+lines, which you can keep):
+```
+director off; autoslowmo off; strikecam off; feeds off; exodus auto off; police off; traffic density 0; cars off; people density 0.5; day; weather clear; fuel leaks off; fuel clear; physics explosion 0.35 now quiet; timescale 0.6; car; teleport at -40 -1560 heading 183 exact; wait 5; brake 2; freecam at -20 -1535 up 55 look -7 -1625 up 0 fov 55; photo time 1; wait 2; fleet spawn sedan x3 at 3.6 -1800; fleet spawn hatch x3 at 4.3 -1809; fleet spawn wagon x3 at 5.1 -1818; fleet spawn suv2 x3 at 5.8 -1827; fleet spawn taxi x3 at 6.5 -1836; fleet spawn coupe2 x3 at 7.2 -1845; fleet spawn minivan x3 at 8 -1854; fleet spawn pickup x3 at 8.7 -1863; fleet spawn sedan x3 at 9.4 -1872; fleet spawn hatch x3 at 10.1 -1881; fleet spawn wagon x3 at 10.8 -1890; fleet spawn hatch x3 at 11.5 -1899; fleet spawn suv2 x3 at 12.1 -1908; fleet spawn taxi x3 at 12.6 -1917; fleet spawn coupe2 x3 at 13 -1926; fleet spawn pickup x3 at 13.3 -1935; fleet spawn sedan x2 at 13.5 -1944; fleet goto -64 -700 speed 30; spawn fleet.boxtruck at -5 -1660 yaw 90; wait 20.5; timescale 1; wait 40
+```
+The other two aftermath cameras (same scene): `freecam at -20 -1585 up 28 look -6 -1625 up 0 fov 50` (shot 16) and
+`freecam at 16 -1560 up 16 look 0 -1630 up 0 fov 60` (shot 17).
+
+Not filmed here: the fault was found in your shots 15 to 17 at full resolution and fixed by reading the code. Your next
+rehearsal of this scene is the first picture of it.
 
 ### G01 · God menu
 
@@ -14893,6 +14930,8 @@ destruction core too (rockets also push it).
   exhausts (Shift while leaking), `wreck ignite`. The flame races along the line at **12 m/s in both directions**,
   flaring into fuel fires and leaving a scorch line; when it reaches your tank the car explodes. Drive faster than
   ~45 km/h and you outrun it; stop and you blow up. Burning fuel heats what stands in it (D01 fire).
+  The line lies on the road only: a car in the air (a jump, thrown by a crash, on top of a pile) draws nothing and
+  the line starts again where it lands.
 - **Rewind (T2-N05) un-crumples it exactly:** hold `.` (or `rewind 3`) after a crash and the body un-dents frame by
   frame while you scrub (every dent / crumple is replayed from the pristine body), the glass heals; on release the
   bumpers, doors, hood, torn-off wheels, flat tyres, a split car, engine smoke / fire, the leak, turbo charge and gear
@@ -14939,6 +14978,8 @@ Commands (`gca.do("…")`):
 - `wreck tyre fl|fr|rl|rr|front|rear|left|right|all|random [n]` — burst tyres (see V05 · Blown tyres).
 - `wreck leak [off]` — rupture your tank (or stop the leak). `wreck ignite` — light the FAR end of your trail (the
   fuse), else the nearest trail within 30 m.
+- `fuel leaks off|on` — crashes and blasts rupture no tank (no fuel lines in a pile-up; session only, `wreck leak`
+  still works). `fuel clear` — every fuel / scorch line gone now. `fuel` — JSON `{segments, burning, chains, leaks}`.
 - `wreck smoke` / `wreck fire` — smoke / set the engine on fire (cooks off in 6 s); `wreck extinguish` — put it out.
 - `wreck split` — tear the car in two now (you keep the front half). `wreck crush` — crush the roof flat.
 - `wreck stats` — JSON: engine (ok / smoking / burning), cookOffIn, leaking (s), trail {segments, burning}, zones,
@@ -14951,7 +14992,7 @@ Commands (`gca.do("…")`):
   then the halves part. `side` = a sideways V instead of a Λ. God menu: Chaos → Vehicles → **Buckle a trailer (breaks
   its back)** (none around: an AI container, flatbed or log rig rolls in and folds).
 - God menu: Chaos → Vehicles → **Wreck my car (doors, hood, a wheel)**, **Leak fuel (the fuse chase)**, **Set my
-  engine on fire**, **Split my car in two**.
+  engine on fire**, **Split my car in two**, **Crashes rupture fuel tanks** (switch), **Wipe fuel lines**.
 
 Events: `vehicle.leak {position}` when the tank ruptures. State `vehicle.damage` → `engine` 0 / 1 / 2, `leaking` s.
 
@@ -17128,6 +17169,8 @@ freecam at 2560 -2615 up 22 look 2600 -2660; photo time 1; wait 0.4; bombs 10 on
 <!-- features:end -->
 
 ## Changelog (newest first)
+
+- **v1267 · 2026-12-25:** Fuel lines of leaking cars lie on the road only: a car thrown into the air no longer draws dark ribbons above the wreck (FR-0032). New: fuel leaks off|on, fuel clear (Tab, Chaos, Vehicles: Crashes rupture fuel tanks / Wipe fuel lines).
 
 - **v1266 · 2026-12-25:** film.mjs --replay takes --slow 0.2 [--slow-from S --slow-to S] (slow motion with events and sound following), draws moving particles and trails between the ticks at 60 fps, and any replay camera can show one layer (… only fx-fireball / … without fx-). Fixed: particles emitted late in a busy frame never reached the screen, so a take and its replay now show the same smoke.
 
